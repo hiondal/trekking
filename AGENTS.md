@@ -304,4 +304,4 @@ status
 - create: Done
 ### plan
 - 진행 모드: 단계별 승인
-- 마지막 완료 Phase/Step: Phase 2/Step 2
+- 마지막 완료 Phase/Step: Phase 2/Step 4-1 (문제가설 작성, 최종 승인 대신 중단 선택 — 재개 시 문제가설.md 검토부터)
