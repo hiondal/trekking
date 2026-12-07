@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!--
+  화면: 60 운영자 로그인 (uiux 3.3 · 5.9)
+  스토리: AFR-COMM-010, NFR-COMM-050
+  들어옴: 운영자 주소 · 61 ~ 64 [로그아웃]
+  나감: 61 코스 등록(코스 관리 역할) · 64 권리 요청 목록(개인정보 열람 역할)
+  머리줄: 운영자 화면(컴퓨터 1280 기준). 로그인 전이라 메뉴 없음
+  글자: 운영자 화면은 16px 허용(D-15, body.admin)
+  프로토타입: 실제 회사 계정 로그인(외부 로그인 서비스)은 하지 않음. 입력 칸 없음.
+              시험 도구 상태로 어떤 역할의 계정으로 들어갈지 고름 → Store 'operator' 에 저장(61 ~ 64 가 읽음)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>운영자 로그인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .login { min-height: calc(100dvh - var(--proto-h)); display: flex; align-items: center; justify-content: center; padding: var(--space-xl) var(--space-l); }
+  .login__box { width: 100%; max-width: 480px; background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-l); box-shadow: var(--shadow-1); padding: var(--space-xxl) var(--space-xl); display: flex; flex-direction: column; gap: var(--space-l); }
+  .login__title { font: var(--font-h1); }
+  .login .btn { font: var(--font-admin); font-weight: 600; min-height: 48px; }
+  .login__roles { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .login__roles li { padding-left: var(--space-m); position: relative; }
+  .login__roles li::before { content: '·'; position: absolute; left: 0; font-weight: 700; }
+  .login__err { display: flex; align-items: flex-start; gap: var(--space-xs); color: var(--color-error); font-weight: 600; background: var(--color-error-soft); border-radius: var(--radius-s); padding: var(--space-sm) var(--space-m); }
+  .login__err svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+</style>
+</head>
+<body class="admin">
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(코스 관리 계정으로 들어감)|privacy:개인정보 열람 계정으로 들어감|norole:역할이 없는 계정"
+  quick="privacy|norole"></proto-tools>
+
+<div class="app">
+  <main class="login" id="main">
+    <section class="login__box" aria-labelledby="login-title">
+      <h1 class="login__title" id="login-title">같이걷길 운영</h1>
+      <p class="login__err" id="err" role="alert" hidden></p>
+      <button type="button" class="btn btn--primary" id="login">회사 계정으로 로그인</button>
+      <hr class="divider">
+      <div class="stack-s">
+        <p class="t-strong">역할에 따라 보이는 메뉴가 달라요</p>
+        <ul class="login__roles">
+          <li>코스 관리: 코스 등록 · 쉼터 확인 · 통제 정보</li>
+          <li>개인정보 열람: 권리 요청</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, icon = GW.icon;
+  var err = document.getElementById('err');
+  var current = 'default';
+
+  function showNoRole() {
+    err.innerHTML = icon('warning') + '<span>이 계정에는 받은 역할이 없어요. 관리자에게 요청해 주세요</span>';
+    err.hidden = false;
+  }
+  // 역할 없는 계정: 로그인을 마친 뒤 돌아온 모습(메뉴 없이 안내만)
+  function render(state) {
+    current = state;
+    err.hidden = true;
+    err.innerHTML = '';
+    if (state === 'norole') showNoRole();
+  }
+
+  document.getElementById('login').addEventListener('click', function () {
+    if (current === 'norole') { showNoRole(); return; }
+    var op = GW.operatorOf(current === 'privacy' ? 'privacy' : 'course');
+    Store.set('operator', op);
+    GW.navigateTo(op.role === 'privacy' ? '64-권리요청목록.html' : '61-코스등록.html');
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

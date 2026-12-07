@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!--
+  화면: 21 쉬는 중 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-080 · 090
+  들어옴: 20 함께 걷기(쉼터 가까이에서 정한 시간 넘게 머물면 저절로, 누를 단추 없음)
+  나감: 20(다시 움직이면 저절로) · 22 '우리 쉼'(쉬고 싶어요) · 23(화장실) · 26 / 27(마치기) · 25(119)
+  머리줄: 없음(20과 같은 걷는 중 틀, 예외 2)
+  꼭 지킬 것: 큰 단추 넷은 <walk-buttons> 부품 그대로(20 · 21 · 22 같은 자리 · 크기 · 색)
+              한 분 휴대폰만 바뀜(배우자 화면은 그대로). 응원 카드 포인트 사유는 '자녀 응원 메시지'만
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쉬는 중 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .rest-body { padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-m); }
+  .rest-title { font: var(--font-h1); display: flex; align-items: center; gap: var(--space-s); }
+  .rest-title shelter-icon { flex: none; }
+  .cheer__from { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .cheer__text { font: var(--font-h3); }
+  .cheer__point { font: var(--font-h2); color: var(--color-rest-pressed); }
+  .cheer__note { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .cheer-alt { font: var(--font-h3); color: var(--color-text-sub); }
+  .next-line {
+    background: var(--color-surface); border-radius: var(--radius-l); box-shadow: var(--shadow-1);
+    padding: var(--space-m) var(--space-l); display: flex; flex-direction: column; gap: var(--space-xs);
+    transition: opacity var(--motion-base);
+  }
+  .next-line__label { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .next-line__body { font: var(--font-h3); display: flex; align-items: center; gap: var(--space-s); flex-wrap: wrap; }
+  .next-line__min { font: var(--font-h2); }
+  .settings-note { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools moves="20-함께걷기.html:다시 움직임(→ 20 함께 걷기)"
+  states="default:기본(응원 열림)|nocheer:열 응원 없음 · 직전 쉼과 20분 안 됨|pointmax:포인트 한도 넘음(응원 글은 보임)|weak:전파 약함"
+  quick="nocheer|pointmax"></proto-tools>
+
+<div class="app walk-layout">
+  <walk-status id="status" location="on" signal="good" last="10:42"></walk-status>
+
+  <main class="screen" id="main">
+    <div class="rest-body">
+      <h1 class="rest-title" id="title"></h1>
+      <section class="card card--cheer" id="cheer" aria-labelledby="cheer-title"></section>
+      <section class="next-line" aria-label="다음 쉴곳">
+        <p class="next-line__label">다음 쉴곳</p>
+        <p class="next-line__body" id="next"></p>
+      </section>
+    </div>
+  </main>
+
+  <walk-buttons></walk-buttons>
+</div>
+
+<!-- [설정] 아래 창: 20과 같은 내용(uiux 5.5) -->
+<bottom-sheet id="walk-settings" title="설정">
+  <button type="button" class="btn btn--secondary" id="pause-loc"><app-icon name="pause"></app-icon>내 위치 잠깐 멈추기</button>
+  <div class="switch-row">
+    <span id="pv-label">배우자에게 내 위치 보임</span>
+    <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="pv-label" id="pv-switch">
+      <span class="switch__track" aria-hidden="true"></span><span class="switch__text" aria-hidden="true">꺼짐</span>
+    </button>
+  </div>
+  <p class="settings-note">글씨는 휴대폰 설정에서 키울 수 있어요. 키워도 큰 단추 넷은 그대로 보여요</p>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc;
+  var course = Store.course();
+  var w0 = Store.get('walk');
+  var idx = typeof w0.nextIndex === 'number' ? w0.nextIndex : D.walk.nextIndex;
+  var here = course.shelters[idx] || course.shelters[1];          // 지금 쉬는 쉼터(솔숲 벤치 쉼터)
+  var next = course.shelters[idx + 1];                             // 다음 쉴곳(소나무 그늘 쉼터 · 22분)
+  var cheerPoint = D.points.history.filter(function (h) { return h.reason === '자녀 응원 메시지'; })[0].point;
+
+  var statusEl = document.getElementById('status');
+  var cheerEl = document.getElementById('cheer');
+
+  document.getElementById('title').innerHTML =
+    '<shelter-icon kind="' + here.kind + '" no-label></shelter-icon><span>' + esc(here.name) + '에서 쉬는 중이에요</span>';
+  document.getElementById('next').innerHTML = next
+    ? '<shelter-icon kind="' + next.kind + '" status="' + next.status + '" no-label></shelter-icon>' +
+      '<span>' + esc(next.name) + '까지</span><span class="next-line__min">' + next.fromPrev + '분</span>'
+    : '<span>마지막 쉼터를 지났어요</span>';
+
+  function render(state) {
+    var sig = state === 'weak' ? 'weak' : 'good';
+    statusEl.setAttribute('location', 'on');
+    statusEl.setAttribute('signal', sig);
+    statusEl.setAttribute('last', D.walk.lastFix);
+
+    if (state === 'nocheer') {
+      cheerEl.className = 'card card--cheer';
+      cheerEl.innerHTML = '<h2 class="sr-only" id="cheer-title">응원</h2><p class="cheer-alt">오늘도 잘 걷고 있어요</p>';
+    } else {
+      // 응원 카드: 보낸 사람 호칭 + 응원 글 + 포인트(사유는 '자녀 응원 메시지'만)
+      cheerEl.className = 'card card--cheer';
+      cheerEl.innerHTML =
+        '<h2 class="card__title" id="cheer-title">응원이 열렸어요</h2>' +
+        '<p class="cheer__from">' + esc(D.cheer.from) + '이 보낸 응원</p>' +
+        '<p class="cheer__text">"' + esc(D.cheer.text) + '"</p>' +
+        (state === 'pointmax'
+          ? '<p class="cheer__note">오늘은 포인트를 다 받으셨어요</p>'
+          : '<p class="cheer__point">+' + cheerPoint + '점</p>');
+    }
+
+    // 쉬는 중 표시(이 휴대폰만). 배우자 화면 · 자녀 화면에는 남기지 않음
+    var w = Store.get('walk');
+    w.resting = true;
+    w.cheerOpened = state !== 'nocheer';
+    Store.set('walk', w);
+  }
+
+  // 내 위치 멈추기 · 배우자에게 내 위치 보임(20 설정과 같은 동작)
+  var sheet = document.getElementById('walk-settings');
+  document.getElementById('pause-loc').addEventListener('click', function () {
+    sheet.close();
+    var w = Store.get('walk'); w.paused = true; Store.set('walk', w);
+    GW.navigateTo(GW.WALK + '#state=paused');
+  });
+  var sw = document.getElementById('pv-switch');
+  function paintSwitch(on) {
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.querySelector('.switch__text').textContent = on ? '켜짐' : '꺼짐';
+  }
+  paintSwitch(!!w0.partnerVisible);
+  sw.addEventListener('click', function () {
+    var w = Store.get('walk');
+    w.partnerVisible = !w.partnerVisible;
+    Store.set('walk', w);
+    paintSwitch(w.partnerVisible);
+    GW.UI.toast(C.saved);
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

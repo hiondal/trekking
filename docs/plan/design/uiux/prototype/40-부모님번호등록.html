@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<!--
+  화면: 40 부모님 번호 등록 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-010
+  들어옴: 시범 모집 안내 문자 속 주소 · 41([아니에요, 고칠게요])
+  나감: 41 번호 다시 확인([다음], 두 칸 체크 + 번호 확인 뒤)
+  머리줄: 단계 1/4만(문자 링크 첫 화면이라 [← 뒤로] · [⌂ 처음으로] 없음)
+  넘겨 주는 값: Store 'proxy' = { people:[{call, phone}], me, skipped:[{call, phone}] }
+  시험: 이미 가입된 번호 = 010-9999-0000(DATA.childDemo.registered 가상 값)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>부모님 번호 등록 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .person { display: flex; flex-direction: column; gap: var(--space-sm); }
+  .person__legend { font: var(--font-h3); padding: 0; }
+  .agree-wrap { display: flex; flex-direction: column; gap: var(--space-s); }
+  .agree-row span { flex: 1 1 auto; min-width: 0; }
+  .more-sheet p { font: var(--font-body); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(빈 칸)|filled:두 분 번호 채움|invalid:번호 모자람|same:같은 번호 두 번|registered:이미 가입된 번호"
+  quick="invalid|same|registered|filled"></proto-tools>
+
+<div class="app">
+  <app-header title="부모님 번호 등록" back="none" home="none" step="1/4"></app-header>
+
+  <main class="screen" id="main">
+    <div>
+      <h2 class="screen-question">부모님 두 분 번호를<br>넣어 주세요</h2>
+      <p class="t-body t-sub">두 분이 각자 휴대폰으로 써요</p>
+    </div>
+
+    <form id="reg-form" class="stack-m" novalidate>
+      <fieldset class="person" data-i="0">
+        <legend class="person__legend">첫째 분</legend>
+        <div class="chips" role="group" aria-label="첫째 분 호칭">
+          <button type="button" class="chip" aria-pressed="true" data-call="엄마">엄마</button>
+          <button type="button" class="chip" aria-pressed="false" data-call="아빠">아빠</button>
+          <button type="button" class="chip" aria-pressed="false" data-call="custom">직접 쓰기</button>
+        </div>
+        <div class="field" data-custom hidden>
+          <label class="field__label" for="call-0">호칭 직접 쓰기</label>
+          <input class="input" id="call-0" type="text" maxlength="6" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="field__label" for="phone-0">첫째 분 휴대폰 번호</label>
+          <input class="input" id="phone-0" type="tel" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="010-0000-0000" aria-describedby="err-0">
+          <p class="field__error" id="err-0" role="alert" hidden></p>
+        </div>
+      </fieldset>
+
+      <fieldset class="person" data-i="1">
+        <legend class="person__legend">둘째 분</legend>
+        <div class="chips" role="group" aria-label="둘째 분 호칭">
+          <button type="button" class="chip" aria-pressed="false" data-call="엄마">엄마</button>
+          <button type="button" class="chip" aria-pressed="true" data-call="아빠">아빠</button>
+          <button type="button" class="chip" aria-pressed="false" data-call="custom">직접 쓰기</button>
+        </div>
+        <div class="field" data-custom hidden>
+          <label class="field__label" for="call-1">호칭 직접 쓰기</label>
+          <input class="input" id="call-1" type="text" maxlength="6" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="field__label" for="phone-1">둘째 분 휴대폰 번호</label>
+          <input class="input" id="phone-1" type="tel" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="010-0000-0000" aria-describedby="err-1">
+          <p class="field__error" id="err-1" role="alert" hidden></p>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="field__label" for="phone-me">내 번호</label>
+        <input class="input" id="phone-me" type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="010-0000-0000" aria-describedby="err-me">
+        <p class="field__error" id="err-me" role="alert" hidden></p>
+      </div>
+    </form>
+
+    <hr class="divider">
+
+    <div class="agree-wrap">
+      <label class="agree-row"><input type="checkbox" id="agree-1"><span>내 휴대폰 번호를 모으고 쓰는 데 동의해요</span></label>
+      <button type="button" class="text-btn" data-open-sheet="more">자세히 보기</button>
+      <label class="agree-row"><input type="checkbox" id="agree-2"><span>부모님께 알리고 넣는 정보예요</span></label>
+    </div>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="next" aria-disabled="true" aria-describedby="next-reason">다음</button>
+    <p class="btn-reason t-center" id="next-reason">두 칸에 모두 체크하면 다음으로 갈 수 있어요</p>
+  </div>
+</div>
+
+<bottom-sheet id="more" title="내 번호는 이렇게 써요">
+  <p>내 번호는 부모님 연결 요청과 응원 안내 문자를 보내는 데만 써요</p>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var REGISTERED = D.childDemo.registered; // 이미 가입된 번호(가상, 시험용)
+  var MSG_FORMAT = '010으로 시작하는 11자리를 넣어 주세요';
+  var MSG_SAME = '두 분 번호가 같아요. 다시 확인해 주세요';
+  var MSG_REG = '이미 가입되어 있어요';
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+
+  var phones = [document.getElementById('phone-0'), document.getElementById('phone-1')];
+  var errs = [document.getElementById('err-0'), document.getElementById('err-1')];
+  var me = document.getElementById('phone-me'), errMe = document.getElementById('err-me');
+  var persons = Array.prototype.slice.call(document.querySelectorAll('.person'));
+  var a1 = document.getElementById('agree-1'), a2 = document.getElementById('agree-2');
+  var next = document.getElementById('next'), reason = document.getElementById('next-reason');
+  var regShown = false;
+
+  function digits(v) { return String(v || '').replace(/\D/g, ''); }
+  function validPhone(v) { return /^010\d{8}$/.test(digits(v)); }
+  function show(el, input, text) { el.innerHTML = ERRSVG + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; input.setAttribute('aria-invalid', 'true'); }
+  function hide(el, input) { el.hidden = true; el.textContent = ''; input.removeAttribute('aria-invalid'); }
+  function clearErrors() { phones.forEach(function (p, i) { hide(errs[i], p); }); hide(errMe, me); regShown = false; }
+
+  function setCall(p, call) {
+    var chips = p.querySelectorAll('.chip');
+    chips.forEach(function (c) { c.setAttribute('aria-pressed', String(c.getAttribute('data-call') === call)); });
+    p.querySelector('[data-custom]').hidden = call !== 'custom';
+  }
+  function getCall(p) {
+    var on = p.querySelector('.chip[aria-pressed="true"]');
+    var c = on ? on.getAttribute('data-call') : '엄마';
+    if (c === 'custom') return p.querySelector('[data-custom] input').value.trim() || '부모님';
+    return c;
+  }
+  persons.forEach(function (p) {
+    p.querySelectorAll('.chip').forEach(function (c) {
+      c.addEventListener('click', function () { setCall(p, c.getAttribute('data-call')); if (c.getAttribute('data-call') === 'custom') p.querySelector('[data-custom] input').focus(); });
+    });
+  });
+
+  function updateNext() {
+    var ok = a1.checked && a2.checked;
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    reason.hidden = ok;
+  }
+  a1.addEventListener('change', updateNext); a2.addEventListener('change', updateNext);
+
+  function fill(vals) {
+    phones[0].value = vals[0] || ''; phones[1].value = vals[1] || ''; me.value = vals[2] || '';
+  }
+  function reset() {
+    clearErrors();
+    setCall(persons[0], '엄마'); setCall(persons[1], '아빠');
+    fill(['', '', '']); a1.checked = false; a2.checked = false; updateNext();
+    UI.busy(next, false);
+  }
+
+  function validate(finalSubmit) {
+    clearErrors();
+    var ok = true;
+    var ds = phones.map(function (p) { return digits(p.value); });
+    phones.forEach(function (p, i) { if (!validPhone(p.value)) { show(errs[i], p, MSG_FORMAT); ok = false; } });
+    if (!validPhone(me.value)) { show(errMe, me, MSG_FORMAT); ok = false; }
+    if (ok && ds[0] === ds[1]) { show(errs[1], phones[1], MSG_SAME); ok = false; }
+    return ok;
+  }
+
+  function render(state) {
+    reset();
+    if (state === 'filled') { fill([D.people.wife.phone, D.people.husband.phone, D.people.child.phone]); a1.checked = a2.checked = true; updateNext(); }
+    if (state === 'invalid') {
+      fill(['010-1234-56', D.people.husband.phone, '']); a1.checked = a2.checked = true; updateNext();
+      validate();
+    }
+    if (state === 'same') {
+      fill([D.people.wife.phone, D.people.wife.phone, D.people.child.phone]); a1.checked = a2.checked = true; updateNext();
+      validate();
+    }
+    if (state === 'registered') {
+      fill([D.people.wife.phone, '010-9999-0000', D.people.child.phone]); a1.checked = a2.checked = true; updateNext();
+      show(errs[1], phones[1], MSG_REG); regShown = true;
+    }
+  }
+
+  phones.concat([me]).forEach(function (el) {
+    el.addEventListener('input', function () {
+      el.value = UI.formatPhone(el.value);
+      var i = phones.indexOf(el);
+      if (i >= 0) { hide(errs[i], el); regShown = false; } else hide(errMe, me);
+    });
+  });
+
+  next.addEventListener('click', function () {
+    if (next.getAttribute('aria-disabled') === 'true' || next.getAttribute('aria-busy') === 'true') return;
+    if (!validate()) { var bad = document.querySelector('[aria-invalid="true"]'); if (bad) bad.focus(); return; }
+    var list = phones.map(function (p, i) { return { call: getCall(persons[i]), phone: UI.formatPhone(p.value) }; });
+    var reg = list.filter(function (x) { return REGISTERED.indexOf(digits(x.phone)) >= 0; });
+    var fresh = list.filter(function (x) { return REGISTERED.indexOf(digits(x.phone)) < 0; });
+    if (reg.length && !regShown) {
+      phones.forEach(function (p, i) { if (REGISTERED.indexOf(digits(p.value)) >= 0) show(errs[i], p, MSG_REG); });
+      regShown = true; return;
+    }
+    if (!fresh.length) { phones[0].focus(); return; }
+    Store.set('proxy', { people: fresh, me: UI.formatPhone(me.value), skipped: reg });
+    UI.busy(next, true, '확인하는 중');
+    setTimeout(function () { GW.navigateTo('41-번호다시확인.html'); }, 400);
+  });
+
+  // 41 에서 [아니에요, 고칠게요]로 돌아오면 넣었던 값을 되살림(기본 상태일 때만)
+  GW.Proto.onState(function (s) {
+    render(s);
+    if (s === 'default') {
+      var d = Store.get('proxy', null);
+      if (d && d.people && d.people.length === 2) {
+        d.people.forEach(function (x, i) {
+          phones[i].value = x.phone;
+          var known = x.call === '엄마' || x.call === '아빠';
+          setCall(persons[i], known ? x.call : 'custom');
+          if (!known) persons[i].querySelector('[data-custom] input').value = x.call;
+        });
+        me.value = d.me || ''; a1.checked = a2.checked = true; updateNext();
+      }
+    }
+  });
+});
+</script>
+</body>
+</html>

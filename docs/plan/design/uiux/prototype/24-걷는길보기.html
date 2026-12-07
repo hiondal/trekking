@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<!--
+  화면: 24 걷는 길 보기 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-140 · 100 · 120b
+  들어옴: 23 [길 보기] · 다른 곳 줄(purpose: toilet) / 20 하산 띠 [내려가는 길 보기] · 통제 띠(C)(purpose: descend) /
+          20 벗어남 띠 [돌아가는 길 보기](purpose: return) / 27 중간 마침 [가까운 하산 길 보기](purpose: descend, from: finish)
+  나감: 20([걷는 화면으로 돌아가기] · [← 걷는 화면으로]) · 27(나들이를 마친 뒤 들어왔을 때만)
+  머리줄: [← 걷는 화면으로](22 ~ 26 공통). 27 에서 들어오면 [← 나들이 결과로](27)
+  꼭 지킬 것: 운영자가 확인한 길만 선으로 그림. 확인 안 된 길은 "경로를 확인할 수 없어요"(직선 화살표 · 직선길 0건)
+              길 안내 글(1. 2.)은 운영자가 접근로에 글을 넣은 경우만(D-12). 지도 서비스 호출 없음(SVG 그림)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>걷는 길 보기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .route-head { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .route-head__time { font: var(--font-h3); color: var(--color-text-sub); }
+  .guide-map { position: relative; border-radius: var(--radius-l); overflow: hidden; background: var(--color-map-fallback); aspect-ratio: 4 / 3; }
+  .guide-map svg { width: 100%; height: 100%; }
+  .guide-map .contour { fill: none; stroke: var(--color-divider); stroke-width: 2; }
+  .guide-map .route-case { fill: none; stroke: var(--color-surface); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+  .guide-map .route { fill: none; stroke: var(--color-accent); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+  .guide-map .me { fill: var(--map-me); stroke: var(--color-surface); stroke-width: 4; }
+  .guide-map .dest-ring { fill: var(--color-surface); stroke: var(--color-accent); stroke-width: 5; }
+  .guide-map .dest-dot { fill: var(--color-accent); }
+  .guide-map__none {
+    position: absolute; inset: auto var(--space-m) var(--space-m) var(--space-m);
+    background: var(--color-surface); border: 2px solid var(--color-warning-border); border-radius: var(--radius-m);
+    padding: var(--space-m); font: var(--font-h3); color: var(--color-warning);
+    display: flex; align-items: center; gap: var(--space-s);
+  }
+  .guide-map__none svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-l); font: var(--font-body-sm); color: var(--color-text-sub); }
+  .legend span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; flex: none; }
+  .legend .l-me { background: var(--map-me); }
+  .legend .l-dest { background: var(--color-surface); border: 4px solid var(--color-accent); }
+  .legend .l-route { width: 28px; height: 8px; border-radius: var(--radius-pill); background: var(--color-accent); }
+  .steps { display: flex; flex-direction: column; gap: var(--space-sm); counter-reset: step; }
+  .steps li { display: flex; gap: var(--space-sm); font: var(--font-body); }
+  .steps li::before {
+    counter-increment: step; content: counter(step) '.';
+    font-weight: 700; color: var(--color-accent); flex: none; min-width: 1.4em;
+  }
+  .course-toilets { display: flex; flex-direction: column; gap: var(--space-s); }
+  .course-toilets li { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--size-row); padding: var(--space-s) var(--space-m);
+    background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); }
+  .course-toilets__body { display: flex; flex-direction: column; }
+  .course-toilets__name { font: var(--font-h3); }
+  .course-toilets__sub { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(들어온 까닭대로 · 바로 열면 화장실 가는 길)|toilet:화장실 가는 길|descend:내려가는 길(하산 안내)|return:코스로 돌아가는 길(벗어남)|nosteps:길 안내 글 없음(지도만)|noroute:경로를 확인할 수 없어요|finish:나들이 마친 뒤 하산 길(27에서 들어옴)"
+  quick="descend|return|noroute"></proto-tools>
+
+<div class="app">
+  <app-header title="걷는 길 보기" home="walk"></app-header>
+
+  <main class="screen" id="main">
+    <div class="route-head">
+      <h2 class="screen-question" id="route-title"></h2>
+      <p class="route-head__time" id="route-time"></p>
+    </div>
+    <figure class="stack-s">
+      <div class="guide-map" id="map"></div>
+      <figcaption class="legend" id="legend"></figcaption>
+    </figure>
+    <section class="section" id="extra" aria-label="길 안내"></section>
+  </main>
+
+  <div class="bottom-bar">
+    <a class="btn btn--primary" id="back-btn" href="20-함께걷기.html">걷는 화면으로 돌아가기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+  var course = Store.course();
+  var input = GW.getPageData() || { purpose: 'toilet', toiletIndex: 0 };
+
+  /* 운영자가 확인한 걷는 길(가상 · 보충). 걸음 시간은 DATA.walk(toilets · descendRouteMin · returnRouteMin),
+     길 모양 점 좌표는 이 화면 그림 칸(0 ~ 400 × 0 ~ 300) 기준이라 여기 둠 */
+  var ROUTES = {
+    toilet0: {
+      confirmed: true, min: D.walk.toilets[0].min,
+      pts: [[300, 70], [270, 110], [285, 150], [230, 185], [190, 175], [140, 215], [95, 240]],
+      steps: ['오른쪽 나무 계단으로 내려가요', "갈림길에서 '들머리' 표지판 쪽"]   // uiux 5.5 24 와이어프레임 글
+    },
+    toilet1: { confirmed: false },                       // 산 아래 찻집 화장실: 이용 미확인 · 걷는 길 확인 안 됨(예시)
+    descend: { confirmed: true, min: D.walk.descendRouteMin, pts: [[300, 70], [320, 120], [290, 160], [310, 205], [250, 245], [180, 255]], steps: [] },
+    'return': { confirmed: true, min: D.walk.returnRouteMin, pts: [[120, 90], [150, 120], [190, 125], [230, 150]], steps: [] }
+  };
+
+  function routeFor(purpose, idx) {
+    if (purpose === 'toilet') return ROUTES['toilet' + (idx || 0)] || ROUTES.toilet0;
+    return ROUTES[purpose] || ROUTES.descend;
+  }
+
+  function mapSvg(r, noRoute) {
+    var svg = '<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">' +
+      '<ellipse class="contour" cx="120" cy="120" rx="110" ry="70"/><ellipse class="contour" cx="290" cy="90" rx="90" ry="55"/>' +
+      '<ellipse class="contour" cx="240" cy="230" rx="130" ry="50"/>';
+    if (noRoute) {
+      // 확인 안 된 길: 선 · 화살표 없이 지금 위치만
+      svg += '<circle class="me" cx="200" cy="110" r="12"/>';
+    } else {
+      var p = r.pts.map(function (q) { return q.join(','); }).join(' ');
+      var a = r.pts[0], b = r.pts[r.pts.length - 1];
+      svg += '<polyline class="route-case" points="' + p + '"/><polyline class="route" points="' + p + '"/>' +
+        '<circle class="dest-ring" cx="' + b[0] + '" cy="' + b[1] + '" r="16"/><circle class="dest-dot" cx="' + b[0] + '" cy="' + b[1] + '" r="6"/>' +
+        '<circle class="me" cx="' + a[0] + '" cy="' + a[1] + '" r="12"/>';
+    }
+    return svg + '</svg>';
+  }
+
+  function courseToiletsHtml() {
+    var t = course.shelters.filter(function (s) { return s.kind === 'toilet'; });
+    return '<h3 class="section-title">이 코스 화장실</h3><ul class="course-toilets">' + t.map(function (s) {
+      return '<li><shelter-icon kind="toilet" status="' + s.status + '" no-label></shelter-icon>' +
+        '<span class="course-toilets__body"><span class="course-toilets__name">' + esc(s.name) + '</span>' +
+        '<span class="course-toilets__sub">' + (s.checked ? '확인 ' + esc(s.checked) : '? 미확인') +
+        (s.hours ? ' · ' + esc(s.hours) : '') + '</span></span></li>';
+    }).join('') + '</ul>';
+  }
+
+  function render(state) {
+    var purpose = input.purpose || 'toilet';
+    var idx = input.toiletIndex || 0;
+    var fromFinish = input.from === 'finish';
+    if (state === 'toilet' || state === 'nosteps') { purpose = 'toilet'; idx = 0; }
+    if (state === 'descend') purpose = 'descend';
+    if (state === 'return') purpose = 'return';
+    if (state === 'finish') { purpose = 'descend'; fromFinish = true; }
+    if (state !== 'default' && state !== 'finish') fromFinish = false;
+
+    var r = routeFor(purpose, idx);
+    var noRoute = state === 'noroute' || !r.confirmed;
+    if (state === 'noroute' && purpose === 'toilet') idx = 0;
+    var toilet = D.walk.toilets[idx] || D.walk.toilets[0];
+    var dest = purpose === 'toilet' ? toilet.name : purpose === 'descend' ? '하산 길 입구' : '코스';
+
+    // 제목은 들어온 까닭대로: '○○까지 가는 길' · '내려가는 길' · '코스로 돌아가는 길'
+    var title = purpose === 'toilet' ? toilet.name + '까지 가는 길' : purpose === 'descend' ? '내려가는 길' : '코스로 돌아가는 길';
+    document.getElementById('route-title').textContent = title;
+    var timeEl = document.getElementById('route-time');
+    timeEl.textContent = noRoute ? '' : '지금 걸음으로 ' + r.min + '분';
+    timeEl.hidden = noRoute;
+
+    var map = document.getElementById('map');
+    map.innerHTML = mapSvg(r, noRoute) +
+      (noRoute ? '<p class="guide-map__none" role="status">' + icon('warning') + esc(C.error.noRoute) + '</p>' : '');
+    map.setAttribute('role', 'img');
+    map.setAttribute('aria-label', noRoute
+      ? '지도: 지금 위치만 표시. ' + C.error.noRoute
+      : '지도: 지금 위치에서 ' + dest + '까지 운영자가 확인한 걷는 길');
+
+    document.getElementById('legend').innerHTML = noRoute
+      ? '<span><i class="l-me"></i>지금 위치</span>'
+      : '<span><i class="l-me"></i>지금 위치</span><span><i class="l-dest"></i>도착</span><span><i class="l-route"></i>확인한 걷는 길</span>';
+
+    var extra = document.getElementById('extra');
+    var steps = state === 'nosteps' ? [] : (r.steps || []);
+    if (noRoute) extra.innerHTML = purpose === 'toilet' ? courseToiletsHtml() : '';
+    else extra.innerHTML = steps.length ? '<ol class="steps">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' : '';
+    extra.hidden = !extra.innerHTML;
+
+    // 나들이를 마친 뒤(27 중간 마침)에 들어왔으면 결과 화면으로 돌아감
+    var back = document.getElementById('back-btn');
+    back.textContent = fromFinish ? '나들이 결과로 돌아가기' : '걷는 화면으로 돌아가기';
+    back.setAttribute('href', fromFinish ? '27-나들이결과.html' : '20-함께걷기.html');
+    back.onclick = fromFinish ? function (e) { e.preventDefault(); GW.navigateTo('27-나들이결과.html', { mode: 'mid' }); } : null;
+    // 머리줄 [←]도 같은 곳으로: 마친 뒤(27 에서 옴)면 [← 나들이 결과로], 아니면 [← 걷는 화면으로]
+    var hd = document.querySelector('app-header');
+    if (fromFinish) {
+      hd.setAttribute('walk-to', '27-나들이결과.html');
+      hd.setAttribute('walk-label', '나들이 결과로');
+      hd.setAttribute('back-data', JSON.stringify({ mode: 'mid' }));
+    } else {
+      hd.removeAttribute('walk-to'); hd.removeAttribute('walk-label'); hd.removeAttribute('back-data');
+    }
+  }
+
+  GW.clearPageData();
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

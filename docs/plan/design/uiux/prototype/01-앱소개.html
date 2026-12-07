@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!--
+  화면: 01 앱 소개 (uiux 3.1 · 5.1)
+  스토리: UFR-MEMB-060
+  들어옴: 앱 처음 실행 · 03 '동의하지 않을게요'(앱 처음으로) · 02([← 뒤로])
+  나감: 02 휴대폰 연결([다음] 3장째 [시작하기] · [건너뛰기]) — 어디서든 02로
+  머리줄: 없음(위 줄에 [건너뛰기]만. 예외 1: 01 ~ 06은 메인에 못 가므로 [⌂ 메인으로] 없음)
+  장 넘김: 그림 3장(IMG-01 · 02 · 03). 다음 실행부터 다시 안 보임 → Store 'introSeen'
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>앱 소개 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .intro-top { display: flex; justify-content: flex-end; align-items: center; min-height: var(--size-header); padding: var(--space-s) var(--space-sm); border-bottom: 1px solid var(--color-divider); }
+  .intro-slide { display: flex; flex-direction: column; gap: var(--space-l); }
+  .intro-slide__sub { font: var(--font-body); color: var(--color-text-sub); }
+  /* 3장 중 몇 장째: 찬 동그라미 = 지금 장, 빈 동그라미 = 다른 장(색만으로 구분하지 않음) */
+  .intro-dots { display: flex; justify-content: center; gap: var(--space-m); padding: var(--space-xs) 0; }
+  .intro-dot { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--color-border-strong); background: var(--color-surface); }
+  .intro-dot.is-on { background: var(--color-primary); border-color: var(--color-primary); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools states="s1:1장 쉼터(기본)|s2:2장 같은 길|s3:3장 추억(시작하기)" quick="s2|s3"></proto-tools>
+
+<div class="app">
+  <header class="intro-top">
+    <button type="button" class="header-btn" id="skip">건너뛰기</button>
+  </header>
+
+  <main class="screen" id="main">
+    <h1 class="sr-only">앱 소개</h1>
+
+    <section class="intro-slide" aria-live="polite" aria-atomic="true">
+      <proto-img id="slide-img" name="img-01" ratio="4/3"></proto-img>
+      <div class="stack-s">
+        <h2 class="screen-question" id="slide-title"></h2>
+        <p class="intro-slide__sub" id="slide-sub"></p>
+      </div>
+    </section>
+
+    <div class="intro-dots" id="dots" role="img" aria-label=""></div>
+
+    <p class="medical-note" id="medical"></p>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="next">다음</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+
+  // 3장. 1장 글은 와이어프레임 그대로, 2 · 3장은 제목만(uiux 5.1 01 아래 설명)
+  var SLIDES = [
+    { img: 'img-01', title: '쉼터가 길에 미리 들어 있어요', sub: '누구도 먼저 쉬자고 말하지 않아도 돼요' },
+    { img: 'img-02', title: '두 분이 각자 휴대폰으로 같은 길을 걸어요', sub: '' },
+    { img: 'img-03', title: '함께 걸은 날이 추억으로 남아요', sub: '' }
+  ];
+  var idx = 0;
+  var nextBtn = document.getElementById('next');
+  document.getElementById('medical').textContent = C.medical; // 늘 고정
+
+  function go02() { Store.set('introSeen', true); GW.navigateTo('02-휴대폰연결.html'); }
+
+  function draw() {
+    var s = SLIDES[idx];
+    var holder = document.getElementById('slide-img');
+    holder.innerHTML = '';
+    holder.removeAttribute('data-done');
+    var fresh = document.createElement('proto-img');
+    fresh.setAttribute('name', s.img);
+    fresh.setAttribute('ratio', '4/3');
+    fresh.id = 'slide-img';
+    holder.replaceWith(fresh);
+    document.getElementById('slide-title').textContent = s.title;
+    var sub = document.getElementById('slide-sub');
+    sub.textContent = s.sub;
+    sub.hidden = !s.sub;
+    var dots = document.getElementById('dots');
+    dots.setAttribute('aria-label', SLIDES.length + '장 중 ' + (idx + 1) + '장째');
+    dots.innerHTML = SLIDES.map(function (x, i) { return '<span class="intro-dot' + (i === idx ? ' is-on' : '') + '"></span>'; }).join('');
+    nextBtn.textContent = idx === SLIDES.length - 1 ? '시작하기' : '다음';
+  }
+
+  nextBtn.addEventListener('click', function () {
+    if (idx < SLIDES.length - 1) { idx++; draw(); } else go02();
+  });
+  document.getElementById('skip').addEventListener('click', go02);
+
+  GW.Proto.onState(function (state) {
+    idx = { s1: 0, s2: 1, s3: 2 }[state] || 0;
+    draw();
+  });
+});
+</script>
+</body>
+</html>

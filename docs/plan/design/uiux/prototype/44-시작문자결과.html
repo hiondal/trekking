@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<!--
+  화면: 44 시작 문자 결과 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-030 · 100
+  들어옴: 43([준비 끝])
+  나감: 45 부모님 연결 요청([연결 요청하러 가기])
+  머리줄: 단계 4/4만(대리가입 끝 화면, [← 뒤로] 없음)
+  시험: 받지 못한 번호 [다시 보내기] → 새 시작번호로 '발송 완료'. 문자 발송 서비스 멈춤 상태에선 다시 보내도 받지 못함
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>시작 문자 결과 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .res { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-m); background: var(--color-surface); border: 2px solid var(--color-border-strong); border-radius: var(--radius-m); }
+  .res__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-m); flex-wrap: wrap; }
+  .res__who { font: var(--font-h3); }
+  .res__no { font: var(--font-body); color: var(--color-text-sub); }
+  .res__state { display: flex; align-items: center; gap: var(--space-s); font: var(--font-body); font-weight: 700; }
+  .res__state svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+  .res--ok .res__state { color: var(--color-success); }
+  .res--fail { border-color: var(--color-error); }
+  .res--fail .res__state { color: var(--color-error); }
+  .res__note { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .guide { display: flex; gap: var(--space-m); align-items: center; padding: var(--space-m); background: var(--color-primary-soft); border-radius: var(--radius-l); }
+  .guide proto-img { width: 96px; flex: none; }
+  .guide__text { display: flex; flex-direction: column; gap: var(--space-s); font: var(--font-body); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:엄마 발송 완료 · 아빠 받지 못함|allok:두 분 모두 발송 완료|allfail:문자 발송 서비스 멈춤(모두 받지 못함)"
+  quick="allok|allfail"></proto-tools>
+
+<div class="app">
+  <app-header title="시작 문자 결과" back="none" home="none" step="4/4"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q">부모님께 시작 문자를<br>보냈어요</h2>
+    <div id="rows" class="stack-m"></div>
+
+    <section class="guide">
+      <proto-img name="img-11" ratio="1/1" alt=""></proto-img>
+      <div class="guide__text">
+        <p>문자 속 링크로 앱을 깔고 시작하시면 돼요</p>
+        <p>응원을 보내려면 부모님께 연결 요청을 해 주세요. 안내 문자를 따로 보내 드려요</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="bottom-bar">
+    <a class="btn btn--primary" href="45-부모님연결요청.html">연결 요청하러 가기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var proxy = Store.get('proxy', null);
+  var people = (proxy && proxy.people && proxy.people.length) ? proxy.people : [
+    { call: D.people.wife.call, phone: D.people.wife.phone }, { call: D.people.husband.call, phone: D.people.husband.phone }
+  ];
+  var rows = document.getElementById('rows'), q = document.getElementById('q');
+  var OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + GW.ICONS.check + '</svg>';
+  var BAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var ok = [], serviceDown = false;
+
+  function mask(p) { return '010-****-' + String(p).replace(/\D/g, '').slice(-4); }
+
+  function draw() {
+    var anyOk = ok.some(Boolean);
+    q.innerHTML = anyOk ? '부모님께 시작 문자를<br>보냈어요' : '시작 문자가<br>가지 않았어요';
+    rows.innerHTML = people.map(function (x, i) {
+      var good = ok[i];
+      return '<section class="res ' + (good ? 'res--ok' : 'res--fail') + '" aria-label="' + UI.esc(x.call) + '">' +
+        '<div class="res__head"><span class="res__who">' + UI.esc(x.call) + '</span><span class="res__no">' + UI.esc(mask(x.phone)) + '</span></div>' +
+        '<p class="res__state">' + (good ? OK + '<span>발송 완료</span>' : BAD + '<span>받지 못한 번호</span>') + '</p>' +
+        (good ? '' : '<button type="button" class="btn btn--secondary" data-resend="' + i + '">다시 보내기</button>' +
+          '<p class="res__note" id="note-' + i + '" role="status"></p>') +
+        '</section>';
+    }).join('');
+  }
+
+  rows.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-resend]');
+    if (!b || b.getAttribute('aria-busy') === 'true') return;
+    var i = +b.getAttribute('data-resend');
+    UI.busy(b, true, '보내는 중');
+    setTimeout(function () {
+      if (serviceDown) {
+        UI.busy(b, false);
+        document.getElementById('note-' + i).textContent = '아직 보내지 못했어요. 잠시 뒤에 다시 눌러 주세요';
+        return;
+      }
+      ok[i] = true; draw();
+      UI.toast('새 시작번호를 보냈어요');
+    }, 800);
+  });
+
+  GW.Proto.onState(function (s) {
+    serviceDown = (s === 'allfail');
+    ok = people.map(function (x, i) {
+      if (s === 'allok') return true;
+      if (s === 'allfail') return false;
+      return i === 0;   // 기본: 첫째 분만 발송 완료
+    });
+    if (people.length === 1 && s === 'default') ok = [false];
+    draw();
+  });
+});
+</script>
+</body>
+</html>

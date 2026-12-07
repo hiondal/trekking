@@ -1,0 +1,121 @@
+<svg width="900" height="800" viewBox="0 0 900 800" xmlns="http://www.w3.org/2000/svg" font-family="Apple SD Gothic Neo, Noto Sans KR, sans-serif">
+<rect width="900" height="800" fill="#ffffff"/>
+<text x="450" y="32" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">같이걷길 솔루션 우선순위 평가 (10명 투표 · B 33표 · F 33표)</text>
+<rect x="110" y="60" width="340" height="190" fill="#ffd8a8" opacity="0.45"/>
+<rect x="450" y="60" width="340" height="190" fill="#b2f2bb" opacity="0.45"/>
+<rect x="110" y="250" width="340" height="190" fill="#e9ecef" opacity="0.7"/>
+<rect x="450" y="250" width="340" height="190" fill="#a5d8ff" opacity="0.45"/>
+<line x1="450" y1="60" x2="450" y2="440" stroke="#868e96" stroke-width="1.5" stroke-dasharray="6,4"/>
+<line x1="110" y1="250" x2="790" y2="250" stroke="#868e96" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="456" y="74" font-size="11" fill="#495057">경계 5표</text>
+<text x="786" y="244" text-anchor="end" font-size="11" fill="#495057">경계 5표</text>
+<line x1="110" y1="440" x2="790" y2="440" stroke="#333" stroke-width="2"/>
+<line x1="110" y1="440" x2="110" y2="60" stroke="#333" stroke-width="2"/>
+<line x1="140" y1="440" x2="140" y2="446" stroke="#333"/>
+<text x="140" y="460" text-anchor="middle" font-size="11" fill="#333">0</text>
+<line x1="104" y1="410" x2="110" y2="410" stroke="#333"/>
+<text x="98" y="414" text-anchor="end" font-size="11" fill="#333">0</text>
+<line x1="202" y1="440" x2="202" y2="446" stroke="#333"/>
+<text x="202" y="460" text-anchor="middle" font-size="11" fill="#333">1</text>
+<line x1="104" y1="378" x2="110" y2="378" stroke="#333"/>
+<text x="98" y="382" text-anchor="end" font-size="11" fill="#333">1</text>
+<line x1="264" y1="440" x2="264" y2="446" stroke="#333"/>
+<text x="264" y="460" text-anchor="middle" font-size="11" fill="#333">2</text>
+<line x1="104" y1="346" x2="110" y2="346" stroke="#333"/>
+<text x="98" y="350" text-anchor="end" font-size="11" fill="#333">2</text>
+<line x1="326" y1="440" x2="326" y2="446" stroke="#333"/>
+<text x="326" y="460" text-anchor="middle" font-size="11" fill="#333">3</text>
+<line x1="104" y1="314" x2="110" y2="314" stroke="#333"/>
+<text x="98" y="318" text-anchor="end" font-size="11" fill="#333">3</text>
+<line x1="388" y1="440" x2="388" y2="446" stroke="#333"/>
+<text x="388" y="460" text-anchor="middle" font-size="11" fill="#333">4</text>
+<line x1="104" y1="282" x2="110" y2="282" stroke="#333"/>
+<text x="98" y="286" text-anchor="end" font-size="11" fill="#333">4</text>
+<line x1="450" y1="440" x2="450" y2="446" stroke="#333"/>
+<text x="450" y="460" text-anchor="middle" font-size="11" fill="#333">5</text>
+<line x1="104" y1="250" x2="110" y2="250" stroke="#333"/>
+<text x="98" y="254" text-anchor="end" font-size="11" fill="#333">5</text>
+<line x1="512" y1="440" x2="512" y2="446" stroke="#333"/>
+<text x="512" y="460" text-anchor="middle" font-size="11" fill="#333">6</text>
+<line x1="104" y1="218" x2="110" y2="218" stroke="#333"/>
+<text x="98" y="222" text-anchor="end" font-size="11" fill="#333">6</text>
+<line x1="574" y1="440" x2="574" y2="446" stroke="#333"/>
+<text x="574" y="460" text-anchor="middle" font-size="11" fill="#333">7</text>
+<line x1="104" y1="186" x2="110" y2="186" stroke="#333"/>
+<text x="98" y="190" text-anchor="end" font-size="11" fill="#333">7</text>
+<line x1="636" y1="440" x2="636" y2="446" stroke="#333"/>
+<text x="636" y="460" text-anchor="middle" font-size="11" fill="#333">8</text>
+<line x1="104" y1="154" x2="110" y2="154" stroke="#333"/>
+<text x="98" y="158" text-anchor="end" font-size="11" fill="#333">8</text>
+<line x1="698" y1="440" x2="698" y2="446" stroke="#333"/>
+<text x="698" y="460" text-anchor="middle" font-size="11" fill="#333">9</text>
+<line x1="104" y1="122" x2="110" y2="122" stroke="#333"/>
+<text x="98" y="126" text-anchor="end" font-size="11" fill="#333">9</text>
+<line x1="760" y1="440" x2="760" y2="446" stroke="#333"/>
+<text x="760" y="460" text-anchor="middle" font-size="11" fill="#333">10</text>
+<line x1="104" y1="90" x2="110" y2="90" stroke="#333"/>
+<text x="98" y="94" text-anchor="end" font-size="11" fill="#333">10</text>
+<text x="450" y="482" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">실현 가능성 (F 표 수, 낮음 → 높음)</text>
+<text x="62" y="250" text-anchor="middle" font-size="14" font-weight="bold" fill="#222" transform="rotate(-90, 62, 250)">비즈니스 영향도 (B 표 수, 낮음 → 높음)</text>
+<text x="300" y="150" text-anchor="middle" font-size="15" font-weight="bold" fill="#343a40">Bit Bets (크게 걸어 볼 일)</text>
+<text x="300" y="168" text-anchor="middle" font-size="12" fill="#495057">2순위 · 가치 높음 · 만들기 어려움</text>
+<text x="620" y="150" text-anchor="middle" font-size="15" font-weight="bold" fill="#343a40">No Brainers (바로 할 일)</text>
+<text x="620" y="168" text-anchor="middle" font-size="12" fill="#495057">1순위 · 이번 투표에서도 비어 있음</text>
+<text x="350" y="274" text-anchor="middle" font-size="15" font-weight="bold" fill="#343a40">Unwise (미뤄 둘 일)</text>
+<text x="350" y="292" text-anchor="middle" font-size="12" fill="#495057">4순위 · 가치 낮음 · 만들기 어려움</text>
+<text x="620" y="290" text-anchor="middle" font-size="15" font-weight="bold" fill="#343a40">Utilities (쉽게 보탤 일)</text>
+<text x="620" y="308" text-anchor="middle" font-size="12" fill="#495057">3순위 · 만들기 쉬움 · 가치 낮음</text>
+<circle cx="140" cy="112" r="7" fill="#1c7ed6" stroke="#0b1f3a" stroke-width="3.5"/>
+<text x="152" y="116" font-size="12" font-weight="bold" fill="#111">S-01</text>
+<circle cx="140" cy="132" r="7" fill="#1c7ed6" stroke="#0b1f3a" stroke-width="3.5"/>
+<text x="152" y="136" font-size="12" font-weight="bold" fill="#111">S-02</text>
+<circle cx="698" cy="378" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="710" y="382" font-size="12" fill="#111">S-12</text>
+<circle cx="698" cy="410" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="710" y="414" font-size="12" fill="#111">S-09</text>
+<circle cx="574" cy="410" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="574" y="397" text-anchor="middle" font-size="12" fill="#111">S-10</text>
+<circle cx="326" cy="410" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="326" y="397" text-anchor="middle" font-size="12" fill="#111">S-19</text>
+<circle cx="202" cy="305" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="214" y="309" font-size="12" fill="#111">S-03</text>
+<circle cx="202" cy="323" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="214" y="327" font-size="12" fill="#111">S-07</text>
+<circle cx="140" cy="346" r="6" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="152" y="350" font-size="12" fill="#111">S-17</text>
+<circle cx="202" cy="378" r="7" fill="#1c7ed6" stroke="#0b1f3a" stroke-width="3.5"/>
+<text x="214" y="382" font-size="12" font-weight="bold" fill="#111">S-29 (승인자 선정)</text>
+<circle cx="202" cy="403" r="5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="214" y="407" font-size="12" fill="#111">S-15</text>
+<circle cx="202" cy="417" r="5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<text x="214" y="421" font-size="12" fill="#111">S-28</text>
+<circle cx="133" cy="371" r="4.5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<circle cx="147" cy="371" r="4.5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<circle cx="140" cy="378" r="4.5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<circle cx="133" cy="385" r="4.5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<circle cx="147" cy="385" r="4.5" fill="#74c0fc" stroke="#1864ab" stroke-width="1"/>
+<line x1="152" y1="370" x2="246" y2="352" stroke="#495057" stroke-width="1"/>
+<text x="250" y="352" font-size="11" fill="#111">S-04 · S-08 · S-20 · S-21 · S-26</text>
+<text x="250" y="366" font-size="10" fill="#495057">(왼쪽 점 5개 묶음, 모두 B 1 · F 0)</text>
+<text x="40" y="514" font-size="13" font-weight="bold" fill="#222">범례 — 번호: 이름(B 표 · F 표) / ★ · 굵은 테두리 · 굵은 글씨 = 핵심 솔루션(S-29는 승인자 선정)</text>
+<text x="40" y="540" font-size="12" font-weight="bold" fill="#222">★ S-01: 쉼이 순서에 든 '쉼 정류장 길'(B 9 · F 0)</text>
+<text x="40" y="562" font-size="12" font-weight="bold" fill="#222">★ S-02: 말 대신 누르는 '우리 쉼' 신호(B 9 · F 0)</text>
+<text x="40" y="584" font-size="12" font-weight="bold" fill="#222">★ S-29: 쉬면 쌓이는 '자식들의 적립금'(B 1 · F 1) (승인자 선정)</text>
+<text x="40" y="606" font-size="12" fill="#222">S-09: 출발 전 1분 '쉼 약속'(B 0 · F 9)</text>
+<text x="40" y="628" font-size="12" fill="#222">S-10: 30분마다 '물 한 모금 시간'(B 0 · F 7)</text>
+<text x="40" y="650" font-size="12" fill="#222">S-03: 센 쪽에게만 오는 '먼저 쉬자' 알림(B 3 · F 1)</text>
+<text x="40" y="672" font-size="12" fill="#222">S-07: 쉬면 쌓이는 '부부 쉼 도장'(B 3 · F 1)</text>
+<text x="40" y="694" font-size="12" fill="#222">S-19: 돌아갈 시각 미리 정해 두기(B 0 · F 3)</text>
+<text x="40" y="716" font-size="12" fill="#222">S-17: 지금 쓸 수 있는 화장실 확인판(B 2 · F 0)</text>
+<text x="470" y="540" font-size="12" fill="#222">S-12: 정차역 순서표 한 장(B 1 · F 9)</text>
+<text x="470" y="562" font-size="12" fill="#222">S-04: 따로 걷고 다시 만나는 '덤 코스'(B 1 · F 0)</text>
+<text x="470" y="584" font-size="12" fill="#222">S-08: 길 위에 진짜 쉼표를 세우는 '인증 길'(B 1 · F 0)</text>
+<text x="470" y="606" font-size="12" fill="#222">S-20: 아무도 누르지 않는 쉼(B 1 · F 0)</text>
+<text x="470" y="628" font-size="12" fill="#222">S-21: 모두가 쉬어 간 자리 지도(B 1 · F 0)</text>
+<text x="470" y="650" font-size="12" fill="#222">S-26: 나이 · 체력 맞춤 준비물 확인(B 1 · F 0)</text>
+<text x="470" y="672" font-size="12" fill="#222">S-15: 오늘의 고마움 한 줄(B 0 · F 1)</text>
+<text x="470" y="694" font-size="12" fill="#222">S-28: '열 번 같이 가 주면' 소원 들어주기(B 0 · F 1)</text>
+<text x="40" y="746" font-size="11" fill="#495057">표를 받지 못한 후보(12개, Unwise): S-05, S-06, S-11, S-13, S-14, S-16, S-18, S-22, S-23, S-24, S-25, S-27</text>
+<text x="40" y="766" font-size="11" fill="#868e96">점 위치 = 실제 표 수(축마다 0 ~ 10표, AI 팀원 9명 + 사람 팀원 1명). 같은 자리의 점은 조금 비켜 그림:</text>
+<text x="40" y="784" font-size="11" fill="#868e96">S-01 · S-02 / S-03 · S-07 / S-15 · S-28 / S-04 · S-08 · S-20 · S-21 · S-26</text>
+</svg>

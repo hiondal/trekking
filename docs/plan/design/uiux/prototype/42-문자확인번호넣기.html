@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<!--
+  화면: 42 문자 확인번호 넣기 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-010
+  들어옴: 41(번호마다 '맞아요' 뒤)
+  나감: 43 두 분 정보 준비([다음], 모든 분이 '문자 수신 확인 완료'일 때만) · 40([← 뒤로])
+  머리줄: [← 뒤로] + 단계 2/4
+  시험: 확인번호 715204(uiux 10.1) 아니면 틀림. 3번 틀리면 10분 잠김, 다시 보내기 하루 3번
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>문자 확인번호 넣기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .code-field digit-input { margin: 0 calc(-1 * (var(--space-l) - var(--space-s))); }
+  .code-field .digits { gap: 4px; justify-content: center; }
+  @media (min-width: 400px) {
+    .code-field digit-input { margin: 0; }
+    .code-field .digits { gap: var(--space-s); justify-content: flex-start; }
+  }
+  .who { display: flex; flex-direction: column; gap: var(--space-sm); padding-bottom: var(--space-l); border-bottom: 1px solid var(--color-divider); }
+  .who:last-of-type { border-bottom: 0; }
+  .who__name { font: var(--font-h3); }
+  .who__done { display: flex; align-items: center; gap: var(--space-s); font: var(--font-body); font-weight: 700; color: var(--color-success); }
+  .who__done svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+  .who__resend { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-s) var(--space-m); }
+  .who__resend .btn { width: auto; min-width: 160px; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(빈 칸)|wrong:엄마 1번 틀림(2번 더)|locked:엄마 3번 틀림 · 10분 잠김|onedone:엄마만 완료|alldone:두 분 모두 완료|resendfull:다시 보내기 하루 3번 모두 씀"
+  quick="wrong|locked|onedone|alldone"></proto-tools>
+
+<div class="app">
+  <app-header title="문자 확인번호 넣기" back="40-부모님번호등록.html" home="none" step="2/4"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">부모님 휴대폰에 온 숫자 6자리를<br>받아서 넣어 주세요</h2>
+    <div id="list" class="stack-m"></div>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="next" aria-disabled="true" aria-describedby="next-reason">다음</button>
+    <p class="btn-reason t-center" id="next-reason" aria-live="polite"></p>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var MAX_TRY = 3, MAX_RESEND = 3, LOCK_SEC = 10 * 60;
+  var proxy = Store.get('proxy', null);
+  var people = (proxy && proxy.people && proxy.people.length) ? proxy.people : [
+    { call: D.people.wife.call }, { call: D.people.husband.call }
+  ];
+  var list = document.getElementById('list');
+  var next = document.getElementById('next'), reason = document.getElementById('next-reason');
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + GW.ICONS.check + '</svg>';
+  var st = [], timers = [];
+
+  function mmss(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  function build() {
+    timers.forEach(clearInterval); timers = [];
+    list.innerHTML = people.map(function (x, i) {
+      return '<section class="who" data-i="' + i + '" aria-label="' + UI.esc(x.call) + '">' +
+        '<h3 class="who__name">' + UI.esc(x.call) + '</h3>' +
+        '<div class="field code-field"><digit-input id="code-' + i + '" length="6" label="' + UI.esc(x.call) + ' 확인번호 6자리"></digit-input>' +
+        '<p class="field__error" id="err-' + i + '" role="alert" hidden></p></div>' +
+        '<p class="who__done" id="done-' + i + '" hidden>' + CHECK + '<span>' + UI.esc(C.smsConfirmed) + '</span></p>' +
+        '<div class="who__resend" id="resend-wrap-' + i + '"><button type="button" class="btn btn--secondary" id="resend-' + i + '">다시 보내기</button>' +
+        '<span class="t-sm t-sub" id="left-' + i + '"></span></div>' +
+        '</section>';
+    }).join('');
+    people.forEach(function (x, i) {
+      var c = document.getElementById('code-' + i);
+      c.addEventListener('complete', function () { check(i); });
+      c.addEventListener('digitchange', function () { if (!st[i].lockLeft) hideErr(i); });
+      document.getElementById('resend-' + i).addEventListener('click', function () { resend(i); });
+    });
+  }
+
+  function showErr(i, text) { var e = document.getElementById('err-' + i); e.innerHTML = ERRSVG + '<span>' + UI.esc(text) + '</span>'; e.hidden = false; }
+  function hideErr(i) { var e = document.getElementById('err-' + i); e.hidden = true; e.textContent = ''; }
+
+  function paint(i) {
+    var s = st[i], c = document.getElementById('code-' + i);
+    var done = document.getElementById('done-' + i), wrap = document.getElementById('resend-wrap-' + i);
+    var btn = document.getElementById('resend-' + i), left = document.getElementById('left-' + i);
+    done.hidden = !s.confirmed;
+    wrap.hidden = s.confirmed;
+    c.toggleAttribute('locked', s.confirmed || s.lockLeft > 0);
+    if (s.confirmed) { hideErr(i); c.setInvalid(false); }
+    if (s.lockLeft > 0) { c.setInvalid(false); showErr(i, C.fill(C.error.pinLocked, { time: mmss(s.lockLeft) + ' 남음' })); }
+    var full = s.left <= 0;
+    btn.setAttribute('aria-disabled', (full || s.lockLeft > 0) ? 'true' : 'false');
+    left.textContent = full ? '오늘은 더 보낼 수 없어요. 내일 다시 해 주세요' : '오늘 ' + s.left + '번 남음';
+    updateNext();
+  }
+
+  function updateNext() {
+    var missing = people.filter(function (x, i) { return !st[i].confirmed; });
+    var ok = missing.length === 0;
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    reason.textContent = ok ? '' : missing.map(function (x) { return x.call; }).join(' · ') + ' 번호를 아직 확인하지 못했어요';
+    reason.hidden = ok;
+  }
+
+  function startLock(i, sec) {
+    st[i].lockLeft = sec; paint(i);
+    timers.push(setInterval(function () {
+      if (st[i].lockLeft > 0) { st[i].lockLeft--; if (st[i].lockLeft === 0) { st[i].tries = 0; hideErr(i); } paint(i); }
+    }, 1000));
+  }
+
+  function check(i) {
+    var s = st[i], c = document.getElementById('code-' + i);
+    if (s.confirmed || s.lockLeft > 0) return;
+    if (c.value === D.confirmCode) { s.confirmed = true; paint(i); return; }
+    s.tries++;
+    if (s.tries >= MAX_TRY) { c.value = ''; startLock(i, LOCK_SEC); return; }
+    c.setInvalid(true);
+    showErr(i, C.fill(C.error.codeWrongLeft, { n: MAX_TRY - s.tries }));
+    c.value = ''; c.focus();
+  }
+
+  function resend(i) {
+    var s = st[i];
+    if (s.confirmed || s.lockLeft > 0) return;
+    if (s.left <= 0) { UI.toast('오늘은 더 보낼 수 없어요. 내일 다시 해 주세요'); return; }
+    s.left--; paint(i);
+    UI.toast('확인번호를 다시 보냈어요');
+  }
+
+  function render(state) {
+    build();
+    st = people.map(function () { return { confirmed: false, tries: 0, lockLeft: 0, left: MAX_RESEND }; });
+    var second = people.length > 1 ? 1 : 0;
+    if (state === 'wrong') { st[0].tries = 1; }
+    if (state === 'onedone') { st[0].confirmed = true; st[second].left = 2; }
+    if (state === 'alldone') { st.forEach(function (s) { s.confirmed = true; }); }
+    if (state === 'resendfull') { st[0].left = 0; }
+    people.forEach(function (x, i) { paint(i); });
+    if (state === 'wrong') {
+      var c = document.getElementById('code-0'); c.value = '123456'; c.setInvalid(true);
+      showErr(0, C.fill(C.error.codeWrongLeft, { n: MAX_TRY - 1 }));
+    }
+    if (state === 'locked') { st[0].tries = MAX_TRY; startLock(0, LOCK_SEC - 2); }
+  }
+
+  next.addEventListener('click', function () {
+    if (next.getAttribute('aria-disabled') === 'true') return;
+    var p = Store.get('proxy', null) || { people: people };
+    p.smsConfirmed = true; Store.set('proxy', p);
+    GW.navigateTo('43-두분정보준비.html');
+  });
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

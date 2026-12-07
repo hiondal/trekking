@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!--
+  화면: 46 응원 보내기 (uiux 3.2 · 5.8)
+  스토리: UFR-WALK-330, UFR-MEMB-120
+  들어옴: 45([응원 보내기], 연결된 분이 있을 때) · 47([응원 하나 더 보내기]) · 49(확인 뒤)
+  나감: 47 응원 저장 완료([보내기]) · 45(아직 연결 전 [연결 요청하기] · [← 뒤로])
+  머리줄: [← 뒤로] + [⌂ 처음으로]
+  연결을 수락한 분께만 보냄. 부모님 위치 · 쉰 이유 · 체력 단계는 이 화면에 없음. 돈 · 선물 칸 없음
+  저장값: Store 'cheerLeft'(이번 나들이에 더 보낼 수 있는 응원 수, 기본 2), 'cheerSent'
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>응원 보내기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .who-box { display: flex; flex-direction: column; gap: var(--space-s); padding: var(--space-m); background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); font: var(--font-body); }
+  .who-box__row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); flex-wrap: wrap; }
+  .who-box__label { color: var(--color-text-sub); }
+  .who-box__name { font-weight: 700; }
+  .preset { display: flex; flex-direction: column; gap: var(--space-s); }
+  .preset .chip { text-align: left; border-radius: var(--radius-m); padding: var(--space-sm) var(--space-m); }
+  .counter { text-align: right; font: var(--font-body-sm); color: var(--color-text-sub); }
+  .meta { display: flex; flex-direction: column; gap: var(--space-xs); font: var(--font-body); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:엄마만 수락(2개 남음)|both:두 분 모두 수락|full:응원이 가득 참|none:연결된 분 없음|long:한 줄이 40자에 가까움"
+  quick="both|full|none|long"></proto-tools>
+
+<div class="app">
+  <app-header title="응원 보내기" back="45-부모님연결요청.html" home="child"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">다음 나들이에서<br>쉴 때 열려요</h2>
+
+    <section class="who-box" id="who" aria-label="받는 분"></section>
+
+    <form id="cheer-form" class="stack-m" novalidate>
+      <fieldset class="field">
+        <legend class="field__label">응원 문구 고르기</legend>
+        <div class="preset" id="presets" role="group" aria-label="응원 문구"></div>
+      </fieldset>
+      <div class="field">
+        <label class="field__label" for="line">직접 한 줄 쓰기</label>
+        <input class="input" id="line" type="text" maxlength="40" autocomplete="off" aria-describedby="count line-err">
+        <p class="counter" id="count" aria-live="off">0 / 40자</p>
+        <p class="field__error" id="line-err" role="alert" hidden></p>
+      </div>
+    </form>
+
+    <hr class="divider">
+
+    <div class="meta">
+      <p>보내는 사람: <strong id="from"></strong></p>
+      <p id="left-text" role="status"></p>
+    </div>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="send">보내기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var who = document.getElementById('who'), presets = document.getElementById('presets');
+  var line = document.getElementById('line'), count = document.getElementById('count'), lineErr = document.getElementById('line-err');
+  var leftText = document.getElementById('left-text'), send = document.getElementById('send');
+  var conn, left, chosen = '';
+
+  document.getElementById('from').textContent = Store.get('childCall', null) || D.people.child.call;
+  presets.innerHTML = D.cheerPresets.map(function (t) {
+    return '<button type="button" class="chip" aria-pressed="false" data-t="' + UI.esc(t) + '">' + UI.esc(t) + '</button>';
+  }).join('');
+
+  function names(state) {
+    return [['wife', D.people.wife.call], ['husband', D.people.husband.call]].filter(function (k) { return conn[k[0]] === state; }).map(function (k) { return k[1]; });
+  }
+  function drawWho() {
+    var ok = names('connected'), notYet = [].concat(names('none'), names('declined'));
+    var html = '';
+    if (ok.length) html += '<p class="who-box__row"><span class="who-box__label">보낼 수 있어요</span><span class="who-box__name">' + UI.esc(ok.join(' · ')) + '</span></p>';
+    if (notYet.length) html += '<p class="who-box__row"><span><span class="who-box__label">아직 연결 전</span> <span class="who-box__name">' + UI.esc(notYet.join(' · ')) + '</span></span>' +
+      '<a class="text-btn" href="45-부모님연결요청.html">연결 요청하기</a></p>';
+    who.innerHTML = html;
+  }
+  function paint() {
+    var none = !names('connected').length, full = left <= 0;
+    drawWho();
+    send.setAttribute('aria-disabled', (none || full) ? 'true' : 'false');
+    leftText.textContent = none ? '연결된 부모님이 생기면 응원을 보낼 수 있어요'
+      : full ? '다음 나들이에 열릴 응원이 가득 찼어요'
+      : '이번 나들이에 열릴 응원 ' + left + '개 더 보낼 수 있어요';
+    line.disabled = none || full;
+    presets.querySelectorAll('.chip').forEach(function (c) { c.disabled = none || full; });
+  }
+  function updateCount() { count.textContent = line.value.length + ' / 40자'; }
+  function hideErr() { lineErr.hidden = true; lineErr.textContent = ''; line.removeAttribute('aria-invalid'); }
+
+  presets.addEventListener('click', function (e) {
+    var c = e.target.closest('.chip'); if (!c) return;
+    var on = c.getAttribute('aria-pressed') !== 'true';
+    presets.querySelectorAll('.chip').forEach(function (x) { x.setAttribute('aria-pressed', String(x === c && on)); });
+    chosen = on ? c.getAttribute('data-t') : '';
+    if (on) { line.value = ''; updateCount(); }
+    hideErr();
+  });
+  line.addEventListener('input', function () {
+    updateCount(); hideErr();
+    if (line.value) { chosen = ''; presets.querySelectorAll('.chip').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); }); }
+  });
+
+  send.addEventListener('click', function () {
+    if (send.getAttribute('aria-disabled') === 'true' || send.getAttribute('aria-busy') === 'true') return;
+    var text = chosen || line.value.trim();
+    if (!text) {
+      lineErr.innerHTML = ERRSVG + '<span>응원 문구를 고르거나 한 줄을 써 주세요</span>'; lineErr.hidden = false;
+      line.setAttribute('aria-invalid', 'true'); line.focus(); return;
+    }
+    UI.busy(send, true, '보내는 중');
+    setTimeout(function () {
+      Store.set('cheerLeft', left - 1);
+      Store.set('cheerSent', { text: text, to: names('connected'), from: Store.get('childCall', null) || D.people.child.call });
+      GW.navigateTo('47-응원저장완료.html');
+    }, 600);
+  });
+
+  GW.Proto.onState(function (s) {
+    var saved = Store.get('childConn', null) || { wife: 'connected', husband: 'none' };
+    conn = s === 'both' ? { wife: 'connected', husband: 'connected' }
+         : s === 'none' ? { wife: 'none', husband: 'none' } : saved;
+    left = s === 'full' ? 0 : Store.get('cheerLeft', 2);
+    if (s === 'full') left = 0;
+    chosen = ''; line.value = ''; hideErr(); UI.busy(send, false);
+    presets.querySelectorAll('.chip').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+    if (s === 'long') line.value = '엄마 아빠 오늘도 천천히 쉬엄쉬엄 재밌게 다녀오세요 사랑해요';
+    line.value = line.value.slice(0, 40);
+    updateCount(); paint();
+    if (s === 'long') updateCount();
+  });
+});
+</script>
+</body>
+</html>

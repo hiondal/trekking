@@ -1,0 +1,21 @@
+{
+  "assets": [
+    {
+      "contentType": "image/png",
+      "id": "fc20534927999bf4",
+      "kind": "image",
+      "name": "image",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/baecb2c0-0d00-4f85-ae36-32a75c430803/fc20534927999bf4",
+      "url": "https://uibowl.io/_next/image?url=https%3A%2F%2Fd31var7gpnk8lm.cloudfront.net%2Fsplash%2F142c5d9b-f984-4fee-84f4-4777ca360e78%2Fapp_walkon_202609_62.png&w=1920&q=75"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "7967baee19d770a8",
+      "kind": "image",
+      "name": "image",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/baecb2c0-0d00-4f85-ae36-32a75c430803/7967baee19d770a8",
+      "url": "https://uibowl.io/_next/image?url=https%3A%2F%2Fd31var7gpnk8lm.cloudfront.net%2Fsplash%2F607a683d-8916-4f22-a236-79c5f1358376%2Fapp_medicoach_202607_23.png&w=1920&q=75"
+    }
+  ],
+  "failures": []
+}

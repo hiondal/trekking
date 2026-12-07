@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!--
+  화면: 45 부모님 연결 요청 (uiux 3.2 · 5.8) — 자녀 [⌂ 처음으로] 도착점
+  스토리: UFR-MEMB-100 · 110
+  들어옴: 44([연결 요청하러 가기]) · 47~50 머리줄 [⌂ 처음으로] · 안내 문자 속 주소 · 49(확인 뒤)
+  나감: 46 응원 보내기(연결된 분이 있을 때) · 50 부모님 휴대폰 연결 끊기(연결된 분만) · 44([← 뒤로])
+  머리줄: [← 뒤로] + [⌂ 처음으로]
+  저장값: Store 'childConn' = { wife, husband } 각각 connected | declined | none, 'childCall' = 호칭, 'childName'
+  부모님별 상태 3가지: 연결됨 · 연결되지 않았어요(거절, 다시 요청 가능) · 아직 고르지 않으셨어요
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>부모님 연결 요청 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .agree-row.is-connected { background: var(--color-primary-soft); border-color: var(--color-primary); }
+  .agree-row.is-off { cursor: default; }
+  .agree-row__body { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+  .agree-row__name { font-weight: 700; }
+  .agree-row__state { font: var(--font-body-sm); color: var(--color-text-sub); display: flex; align-items: center; gap: var(--space-xs); }
+  .is-connected .agree-row__state { color: var(--color-success); font-weight: 700; }
+  .agree-row__state svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+  .agree-row input:disabled { opacity: 1; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .legend { font: var(--font-h3); padding: 0; margin-bottom: var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:엄마 연결됨 · 아빠 아직 고르지 않으심|none:연결된 분 없음|declined:아빠 연결되지 않았어요(거절)|both:두 분 모두 연결됨"
+  quick="none|declined|both"></proto-tools>
+
+<div class="app">
+  <app-header title="부모님 연결 요청" back="44-시작문자결과.html" home="child"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">부모님과 연결하면 나들이 응원을 보낼 수 있어요</h2>
+
+    <form id="req-form" class="stack-m" novalidate>
+      <fieldset class="stack-s">
+        <legend class="legend">연결할 부모님</legend>
+        <div id="parents" class="stack-s"></div>
+        <p class="field__error" id="pick-err" role="alert" hidden></p>
+      </fieldset>
+
+      <hr class="divider">
+
+      <div class="field">
+        <label class="field__label" for="my-name">내 이름</label>
+        <input class="input" id="my-name" type="text" autocomplete="name" maxlength="10" aria-describedby="name-err">
+        <p class="field__error" id="name-err" role="alert" hidden></p>
+      </div>
+
+      <fieldset class="field">
+        <legend class="field__label">호칭</legend>
+        <div class="chips" role="group" aria-label="호칭">
+          <button type="button" class="chip" data-call="딸" aria-pressed="true">딸</button>
+          <button type="button" class="chip" data-call="아들" aria-pressed="false">아들</button>
+          <button type="button" class="chip" data-call="custom" aria-pressed="false">직접 쓰기</button>
+        </div>
+        <input class="input" id="my-call" type="text" maxlength="6" aria-label="호칭 직접 쓰기" autocomplete="off" hidden>
+      </fieldset>
+    </form>
+
+    <div class="stack-s">
+      <a class="text-btn text-btn--block" id="cut-link" href="50-부모님휴대폰연결끊기.html" hidden>부모님 휴대폰 연결 끊기</a>
+    </div>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="send">연결 요청 보내기</button>
+    <a class="btn btn--secondary" id="cheer" href="46-응원보내기.html" hidden>응원 보내기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + GW.ICONS.check + '</svg>';
+  var TEXT = { connected: '연결됨', declined: '연결되지 않았어요', none: D.connection.husband };
+  var KEYS = [['wife', D.people.wife.call], ['husband', D.people.husband.call]];
+  var parents = document.getElementById('parents');
+  var pickErr = document.getElementById('pick-err');
+  var myName = document.getElementById('my-name'), nameErr = document.getElementById('name-err');
+  var myCall = document.getElementById('my-call');
+  var sendBtn = document.getElementById('send');
+  var chips = document.querySelectorAll('.chip');
+  var conn = {}, asked = {};
+
+  function sample() { return { wife: 'connected', husband: 'none' }; }
+  function anyConnected() { return KEYS.some(function (k) { return conn[k[0]] === 'connected'; }); }
+
+  function drawParents() {
+    parents.innerHTML = KEYS.map(function (k) {
+      var st = conn[k[0]], on = st === 'connected';
+      return '<label class="agree-row' + (on ? ' is-connected is-off' : '') + '">' +
+        '<input type="checkbox" name="parent" value="' + k[0] + '"' + (on ? ' checked disabled' : '') + '>' +
+        '<span class="agree-row__body"><span class="agree-row__name">' + UI.esc(k[1]) + '</span>' +
+        '<span class="agree-row__state">' + (on ? CHECK : '') + UI.esc(TEXT[st]) + '</span></span></label>';
+    }).join('');
+    document.getElementById('cheer').hidden = !anyConnected();
+    document.getElementById('cut-link').hidden = !anyConnected();
+  }
+
+  function hide(el, input) { el.hidden = true; el.textContent = ''; if (input) input.removeAttribute('aria-invalid'); }
+  function show(el, text, input) { el.innerHTML = ERRSVG + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; if (input) input.setAttribute('aria-invalid', 'true'); }
+  function callValue() {
+    var on = document.querySelector('.chip[aria-pressed="true"]');
+    var c = on.getAttribute('data-call');
+    return c === 'custom' ? (myCall.value.trim() || '자녀') : c;
+  }
+
+  chips.forEach(function (c) {
+    c.addEventListener('click', function () {
+      chips.forEach(function (x) { x.setAttribute('aria-pressed', String(x === c)); });
+      myCall.hidden = c.getAttribute('data-call') !== 'custom';
+      if (!myCall.hidden) myCall.focus();
+    });
+  });
+  parents.addEventListener('change', function () { hide(pickErr); });
+  myName.addEventListener('input', function () { hide(nameErr, myName); });
+
+  sendBtn.addEventListener('click', function () {
+    if (sendBtn.getAttribute('aria-busy') === 'true') return;
+    var picked = Array.prototype.slice.call(parents.querySelectorAll('input:checked:not(:disabled)')).map(function (i) { return i.value; });
+    var ok = true;
+    if (!myName.value.trim()) { show(nameErr, '내 이름을 넣어 주세요', myName); ok = false; }
+    if (!picked.length) { show(pickErr, '연결할 부모님을 골라 주세요'); ok = false; }
+    if (!ok) { (picked.length ? myName : parents.querySelector('input:not(:disabled)') || myName).focus(); return; }
+    var dup = picked.filter(function (k) { return asked[k]; });
+    var fresh = picked.filter(function (k) { return !asked[k]; });
+    Store.set('childName', myName.value.trim()); Store.set('childCall', callValue());
+    if (!fresh.length) { UI.toast('이미 요청을 보냈어요'); return; }   // 같은 부모님께 두 번 요청 → 한 건
+    UI.busy(sendBtn, true, '보내는 중');
+    setTimeout(function () {
+      UI.busy(sendBtn, false);
+      fresh.forEach(function (k) { asked[k] = true; });
+      Store.set('childAsked', asked);
+      UI.toast('요청을 보냈어요');
+    }, 700);
+  });
+
+  GW.Proto.onState(function (s) {
+    conn = s === 'none' ? { wife: 'none', husband: 'none' }
+         : s === 'declined' ? { wife: 'connected', husband: 'declined' }
+         : s === 'both' ? { wife: 'connected', husband: 'connected' }
+         : (Store.get('childConn', null) || sample());
+    if (s === 'default' && !Store.get('childConn', null)) conn = sample();
+    asked = {};
+    hide(pickErr); hide(nameErr, myName); UI.busy(sendBtn, false);
+    myName.value = Store.get('childName', null) || D.people.child.name;
+    var cur = Store.get('childCall', null) || D.people.child.call;
+    var known = cur === '딸' || cur === '아들';
+    chips.forEach(function (c) { c.setAttribute('aria-pressed', String(known ? c.getAttribute('data-call') === cur : c.getAttribute('data-call') === 'custom')); });
+    myCall.hidden = known; if (!known) myCall.value = cur;
+    drawParents();
+  });
+});
+</script>
+</body>
+</html>

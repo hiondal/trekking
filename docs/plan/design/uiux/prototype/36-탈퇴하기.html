@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!--
+  화면: 36 탈퇴하기 (uiux 3.1 · 5.7)
+  스토리: UFR-MEMB-130
+  들어옴: 34 내 정보([탈퇴하기])
+  나감: 34 내 정보([되돌아가기] · [← 뒤로]) · 01 앱 소개(탈퇴 마친 뒤) · 07 메인([⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  채운 단추는 [되돌아가기], [탈퇴할게요]는 빨강 글자 테두리. 한 번 더 묻는 확인 창 필수
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>탈퇴하기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .bullets { list-style: none; display: flex; flex-direction: column; gap: var(--space-xs); font: var(--font-body); }
+  .bullets li { display: flex; gap: var(--space-s); }
+  .bullets li::before { content: '·'; font-weight: 700; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본|confirm:한 번 더 묻는 확인 창|busy:탈퇴하는 중"
+  quick="confirm|busy"></proto-tools>
+
+<div class="app">
+  <app-header title="탈퇴하기" back="34-내정보.html"></app-header>
+  <main class="screen" id="main">
+    <h2 class="screen-question">정말 그만두시겠어요?</h2>
+
+    <section class="section" aria-labelledby="keep-title">
+      <h2 class="section-title" id="keep-title">남는 것</h2>
+      <ul class="bullets"><li>함께 쓴 후기 · 사진(작성자는 '탈퇴한 분')</li></ul>
+    </section>
+
+    <section class="section" aria-labelledby="del-title">
+      <h2 class="section-title" id="del-title">지우는 것</h2>
+      <ul class="bullets">
+        <li>내 위치 기록 · 내 정보</li>
+        <li>이 휴대폰에 받아 둔 길 정보</li>
+      </ul>
+    </section>
+
+    <hr class="divider">
+
+    <div class="btn-stack">
+      <a class="btn btn--primary" href="34-내정보.html">되돌아가기</a>
+      <button type="button" class="btn btn--danger" id="leave">탈퇴할게요</button>
+    </div>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var Store = GW.Store, UI = GW.UI, btn = document.getElementById('leave'), asking = false;
+
+  function ask() {
+    if (asking) return; asking = true;
+    UI.confirm({ title: '한 번 더 여쭤봐요. 탈퇴할까요?', ok: '탈퇴하기', cancel: '아니요', danger: true }).then(function (yes) {
+      asking = false;
+      if (!yes) return;
+      UI.busy(btn, true, '탈퇴하는 중');
+      setTimeout(function () { Store.reset(); location.href = '01-앱소개.html'; }, 700);
+    });
+  }
+  btn.addEventListener('click', ask);
+
+  GW.Proto.onState(function (state) {
+    UI.busy(btn, false); btn.removeAttribute('aria-busy');
+    if (state === 'confirm') ask();
+    if (state === 'busy') UI.busy(btn, true, '탈퇴하는 중');
+  });
+});
+</script>
+</body>
+</html>

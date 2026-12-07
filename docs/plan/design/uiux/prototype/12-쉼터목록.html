@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!--
+  화면: 12 쉼터 목록 (uiux 3.1 · 5.3)
+  스토리: UFR-CRSE-070
+  들어옴: 11 코스 상세 [쉼터 목록 보기]
+  나감: 13 쉼터 상세(행 누름) · 11([← 뒤로]) · 07([⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 코스 이름 + [⌂ 메인으로])
+  넘겨 받는 값: { courseId }  /  넘겨 주는 값: 13 에 { courseId, index }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쉼터 목록 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .shelter-list { list-style: none; display: flex; flex-direction: column; gap: var(--space-sm); }
+  .shelter-row { min-height: 64px; }
+  .shelter-row__icon { width: 64px; flex: none; display: flex; justify-content: center; }
+  .shelter-row__go { flex: none; color: var(--color-accent); }
+  .shelter-row__go svg { width: 24px; height: 24px; display: block; }
+  .mark { white-space: nowrap; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(확인됨 · 다시 확인 중 · 미확인)|allok:모두 확인됨(물소리 계곡길)|five:쉼터 5곳(단풍 능선 산책길)"
+  quick="allok|five"></proto-tools>
+
+<div class="app">
+  <app-header title="쉼터 목록" back="11-코스상세.html"></app-header>
+  <main class="screen" id="main">
+    <p class="t-body">출발점에서 걷는 순서예요</p>
+    <ul class="shelter-list" id="list"></ul>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, esc = GW.UI.esc;
+  var pd = GW.getPageData() || {};
+  var baseId = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[baseId]) baseId = 'sol';
+  Store.set('viewCourse', baseId);
+  GW.clearPageData();
+
+  function status(s) {
+    if (s.status === 'recheck') return '<span class="mark"><span aria-hidden="true">⟳</span> 다시 확인 중</span>';
+    if (s.status === 'unknown') return '<span class="mark"><span aria-hidden="true">?</span> 미확인</span>';
+    return '<span class="mark">확인 ' + esc(s.checked) + ' <span aria-hidden="true">✓</span></span>';
+  }
+
+  function render(state) {
+    var id = state === 'allok' ? 'water' : state === 'five' ? 'maple' : baseId;
+    var c = D.courses[id];
+    document.title = '쉼터 목록 - ' + c.name;
+    document.querySelector('app-header').setAttribute('title', c.name);
+    document.getElementById('list').innerHTML = c.shelters.map(function (s, i) {
+      var before = s.fromPrev === 0 ? '출발점 바로 앞' : '앞 쉼터에서 ' + s.fromPrev + '분';
+      return '<li><a class="list-row shelter-row" href="13-쉼터상세.html" data-i="' + i + '">' +
+        '<span class="shelter-row__icon"><shelter-icon kind="' + s.kind + '" status="' + s.status + '"></shelter-icon></span>' +
+        '<span class="list-row__body"><span class="list-row__title">' + (i + 1) + '. ' + esc(s.name) + '</span>' +
+        '<span class="list-row__sub">' + before + ' · ' + status(s) + '</span></span>' +
+        '<span class="shelter-row__go">' + GW.icon('chevronRight') + '</span></a></li>';
+    }).join('');
+    document.querySelectorAll('#list a').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        GW.navigateTo('13-쉼터상세.html', { courseId: id, index: +a.getAttribute('data-i') });
+      });
+    });
+  }
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

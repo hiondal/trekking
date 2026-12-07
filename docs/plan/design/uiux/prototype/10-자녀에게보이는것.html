@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!--
+  화면: 10 자녀에게 보이는 것 (uiux 3.1 · 5.2)
+  스토리: UFR-MEMB-120
+  들어옴: 09 자녀 연결 요청([수락하기]) · 34 내 정보([자녀에게 보이는 것])
+  나감: 07 메인([다 됐어요] · [⌂ 메인으로]) · 이전 화면([← 뒤로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  넘겨 주는 값: Store 'childVisible' = { cheer, finished, restCount }(스위치 바꿀 때마다 바로 저장)
+  '늘 보이지 않아요' 4개 목록은 와이어프레임 글 그대로(화장실 · 누가 쉬자고 했는지 글자는 이 목록에만 있음, 보고서 참고)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>자녀에게 보이는 것 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .switch-list > .switch-row + .switch-row { border-top: 1px solid var(--color-divider); }
+  .never-list { display: flex; flex-direction: column; gap: var(--space-s); font: var(--font-body); color: var(--color-text-sub); }
+  .never-list li::before { content: '· '; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(모두 꺼짐)|cheer:응원 받기만 켬|allon:셋 다 켬"
+  quick="cheer|allon"></proto-tools>
+
+<div class="app">
+  <app-header title="자녀에게 보이는 것"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q"></h2>
+
+    <section class="switch-list" aria-label="켤 수 있는 것" id="switches"></section>
+
+    <hr class="divider">
+
+    <section class="section" aria-labelledby="never-title">
+      <h3 class="section-title" id="never-title">늘 보이지 않아요</h3>
+      <ul class="never-list">
+        <li>지금 위치와 걸은 길</li>
+        <li>누가 쉬자고 했는지</li>
+        <li>화장실을 찾았는지</li>
+        <li>걸음 빠르기</li>
+      </ul>
+    </section>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="done">다 됐어요</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var $ = function (id) { return document.getElementById(id); };
+  var child = D.people.child;
+  $('q').innerHTML = UI.esc(child.call + '(' + child.name + ')에게 보일 것을') + '<br>골라 주세요';
+
+  var ITEMS = [
+    { key: 'cheer', label: '응원 받기' },
+    { key: 'finished', label: '나들이를 마쳤는지' },
+    { key: 'restCount', label: '끝난 뒤 쉰 횟수' }
+  ];
+  $('switches').innerHTML = ITEMS.map(function (it) {
+    return '<div class="switch-row"><span id="l-' + it.key + '">' + UI.esc(it.label) + '</span>' +
+      '<button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="l-' + it.key + '" data-key="' + it.key + '">' +
+      '<span class="switch__track" aria-hidden="true"></span><span class="switch__text" aria-hidden="true">꺼짐</span></button></div>';
+  }).join('');
+
+  function paint(vis) {
+    Array.prototype.forEach.call(document.querySelectorAll('.switch'), function (sw) {
+      var on = !!vis[sw.dataset.key];
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      sw.querySelector('.switch__text').textContent = on ? '켜짐' : '꺼짐';
+    });
+  }
+
+  // 바꾸면 바로 저장 + "저장했어요"
+  $('switches').addEventListener('click', function (e) {
+    var sw = e.target.closest('.switch');
+    if (!sw) return;
+    var vis = Store.get('childVisible');
+    vis[sw.dataset.key] = !vis[sw.dataset.key];
+    Store.set('childVisible', vis);
+    paint(vis);
+    UI.toast(C.saved);
+  });
+  $('done').addEventListener('click', function () { GW.navigateTo(GW.MAIN); });
+
+  GW.Proto.onState(function (state) {
+    var vis = { cheer: false, finished: false, restCount: false };
+    if (state === 'cheer') vis.cheer = true;
+    if (state === 'allon') { vis.cheer = true; vis.finished = true; vis.restCount = true; }
+    // 기본 상태는 저장값(09 에서 수락하면 모두 꺼진 채)을 따름
+    if (state === 'default') vis = Store.get('childVisible');
+    else Store.set('childVisible', vis);
+    paint(vis);
+  });
+});
+</script>
+</body>
+</html>

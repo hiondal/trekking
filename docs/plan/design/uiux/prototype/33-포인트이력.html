@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  화면: 33 포인트 이력 (uiux 3.1 · 5.6 · 8.4)
+  스토리: UFR-WALK-260 · 220
+  들어옴: 07 메인([포인트 이력])
+  나감: 07 메인([← 뒤로] · [⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  사유는 자녀 응원 메시지 · 트래킹 후기 · 사진 등록 세 가지만
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>포인트 이력 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .total { font: var(--font-display); color: var(--color-primary); }
+  .hist { list-style: none; display: flex; flex-direction: column; }
+  .hist__row { display: grid; grid-template-columns: 96px 1fr auto; gap: var(--space-s); align-items: baseline; min-height: var(--size-row); padding: var(--space-s) 0; border-bottom: 1px solid var(--color-divider); font: var(--font-body); }
+  .hist__date { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .hist__point { font-weight: 700; color: var(--color-primary); white-space: nowrap; }
+  .empty-note { font: var(--font-body); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(4줄 + [더 보기])|expanded:더 보기를 누른 뒤(전체)|empty:이력 0건(아직 모은 포인트 없음)"
+  quick="expanded|empty"></proto-tools>
+
+<div class="app">
+  <app-header title="포인트 이력" back="07-메인.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section" aria-labelledby="total-title">
+      <h2 class="section-title" id="total-title">모은 포인트</h2>
+      <p class="total"><span id="total">120</span>점</p>
+      <p class="t-body">포인트는 돈이 아니에요. 바꾸거나 남에게 줄 수 없어요</p>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section" id="list-sec" aria-label="받은 포인트 이력, 최근 순">
+      <ul class="hist" id="hist"></ul>
+      <button type="button" class="btn btn--secondary" id="more">더 보기</button>
+    </section>
+
+    <section class="empty" id="empty" hidden>
+      <proto-img name="img-04" ratio="1/1"></proto-img>
+      <p class="empty-note" id="empty-text"></p>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc;
+  var FIRST = 4, open = false;
+  // 방금 28 · 29 에서 받은 점수(Store.pointAdds)를 맨 위에 붙임
+  function rows() { return (Store.get('pointAdds', []) || []).concat(D.points.history); }
+
+  function draw(state) {
+    var empty = state === 'empty';
+    var all = empty ? [] : rows();
+    var show = (open || state === 'expanded') ? all : all.slice(0, FIRST);
+    document.getElementById('total').textContent = empty ? 0 : Store.get('points');
+    document.getElementById('hist').innerHTML = show.map(function (r) {
+      return '<li class="hist__row"><span class="hist__date">' + esc(r.date) + '</span><span>' + esc(r.reason) + '</span>' +
+        '<span class="hist__point">+' + r.point + '점</span></li>';
+    }).join('');
+    document.getElementById('list-sec').hidden = empty;
+    document.getElementById('more').hidden = show.length >= all.length;
+    document.getElementById('empty').hidden = !empty;
+    document.getElementById('empty-text').textContent = C.error.noPoint + '. 쉼터에서 쉬면 자녀분 응원이 열려요';
+  }
+  document.getElementById('more').addEventListener('click', function () { open = true; draw(GW.Proto.state); });
+  GW.Proto.onState(function (s) { open = false; draw(s); });
+});
+</script>
+</body>
+</html>

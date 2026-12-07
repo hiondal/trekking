@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<!--
+  화면: 03 개인정보 동의 (uiux 3.1 · 5.1)
+  스토리: UFR-MEMB-080 · NFR-COMM-100
+  들어옴: 02 휴대폰 연결(연결되면)
+  나감: 04 내 정보 확인([동의하고 다음]) · 02([← 뒤로]) · 01(동의하지 않을게요 → 확인 창 → 앱 처음으로)
+  머리줄: [← 뒤로] + 제목 + 단계 1/2(예외 1: [⌂ 메인으로] 없음)
+  넘겨 주는 값: Store 'consent' = { privacy: true }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>개인정보 동의 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .agree-row { align-items: flex-start; padding-top: var(--space-m); padding-bottom: var(--space-m); }
+  .agree-row input { margin-top: 2px; }
+  .agree-row__text { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .agree-row__title { font-weight: 700; }
+  .agree-row.is-error { border: 3px solid var(--color-error); }
+  .detail-btn { align-self: flex-end; }
+  .detail-btn svg { width: var(--size-icon); height: var(--size-icon); transition: transform var(--motion-fast); }
+  .detail-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .detail-box { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); padding: var(--space-m); display: flex; flex-direction: column; gap: var(--space-sm); }
+  .detail-box dt { font: var(--font-body-sm); font-weight: 700; }
+  .detail-box dd { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(체크 안 함)|checked:체크함|detail:[자세히] 펼침|needcheck:체크 없이 누름(안내)|decline:동의하지 않을게요(확인 창)"
+  quick="detail|needcheck|decline"></proto-tools>
+
+<div class="app">
+  <app-header title="개인정보 동의" back="02-휴대폰연결.html" home="none" step="1/2"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">같이걷길을 쓰려면<br>이것만 동의해 주세요</h2>
+
+    <section class="section">
+      <label class="agree-row" id="agree-row" for="agree">
+        <input type="checkbox" id="agree" aria-describedby="agree-desc agree-err">
+        <span class="agree-row__text">
+          <span class="agree-row__title">개인정보 이용에 동의해요(꼭)</span>
+          <span class="t-sm t-sub" id="agree-desc">이름 · 휴대폰 번호 · 연령대 · 걸음 빠르기<br>보관: 탈퇴할 때까지</span>
+        </span>
+      </label>
+      <p class="field__error" id="agree-err" role="alert" hidden></p>
+      <button type="button" class="text-btn detail-btn" id="detail-btn" aria-expanded="false" aria-controls="detail">
+        자세히<app-icon name="chevronDown"></app-icon>
+      </button>
+      <dl class="detail-box" id="detail" hidden>
+        <div><dt>쓰는 곳</dt><dd>두 분 걸음에 맞는 길을 고르고, 자녀분과 연결할 때만 써요</dd></div>
+        <div><dt>넣어 둔 정보</dt><dd>이름 · 휴대폰 번호 · 연령대 · 걸음 빠르기</dd></div>
+        <div><dt>보관</dt><dd>탈퇴할 때까지</dd></div>
+        <div><dt>동의하지 않으면</dt><dd>앱을 쓸 수 없고, 자녀분이 넣은 정보는 바로 지워요</dd></div>
+      </dl>
+    </section>
+
+    <p class="t-sm t-sub">위치 동의는 걷기를 시작할 때<br>따로 여쭤봐요</p>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="next">동의하고 다음</button>
+    <button type="button" class="text-btn text-btn--block" id="decline">동의하지 않을게요</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var agree = document.getElementById('agree');
+  var row = document.getElementById('agree-row');
+  var err = document.getElementById('agree-err');
+  var detailBtn = document.getElementById('detail-btn');
+  var detail = document.getElementById('detail');
+  var ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+
+  function showErr() {
+    err.innerHTML = ERR + '<span>같이걷길을 쓰려면 꼭 필요해요</span>';
+    err.hidden = false; row.classList.add('is-error'); agree.setAttribute('aria-invalid', 'true');
+  }
+  function hideErr() { err.hidden = true; err.textContent = ''; row.classList.remove('is-error'); agree.removeAttribute('aria-invalid'); }
+  function setDetail(open) {
+    detail.hidden = !open;
+    detailBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function closeDialogs() { document.querySelectorAll('dialog.confirm').forEach(function (d) { d.remove(); }); }
+
+  function askDecline() {
+    UI.confirm({
+      title: '자녀분이 넣은 정보는 바로 지워요',
+      body: '동의하지 않으면 처음 화면으로 돌아가요',
+      ok: '지우고 처음으로',
+      cancel: '다시 생각해 볼게요',
+      danger: true
+    }).then(function (yes) {
+      if (!yes) return;
+      // 자녀에게는 '아직 시작하지 않으셨어요'만 감(거부 사실 · 까닭은 알리지 않음)
+      Store.set('connected', false);
+      Store.remove('consent');
+      Store.remove('connectTries');
+      GW.navigateTo('01-앱소개.html');
+    });
+  }
+
+  function render(state) {
+    closeDialogs();
+    hideErr();
+    agree.checked = (state === 'checked');
+    setDetail(state === 'detail');
+    if (state === 'needcheck') showErr();
+    if (state === 'decline') askDecline();
+  }
+
+  agree.addEventListener('change', hideErr);
+  detailBtn.addEventListener('click', function () { setDetail(detail.hidden); });
+  document.getElementById('decline').addEventListener('click', askDecline);
+  document.getElementById('next').addEventListener('click', function () {
+    if (!agree.checked) { showErr(); agree.focus(); return; }
+    Store.set('consent', { privacy: true });
+    GW.navigateTo('04-내정보확인.html');
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

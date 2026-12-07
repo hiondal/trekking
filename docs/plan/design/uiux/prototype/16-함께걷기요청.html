@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!--
+  화면: 16 함께 걷기 요청 (uiux 3.1 · 5.4)
+  스토리: UFR-WALK-010, UFR-CRSE-010
+  들어옴: 11 코스 상세 [함께 걷기 시작] · [기다리는 중 보기]
+  나감: 18 위치 동의(배우자가 참여하면 저절로) · 11([코스 다시 보기] · [← 뒤로]) · 07([⌂ 메인으로])
+  머리줄: 기본. 요청 취소 · 참여 거절 단추 없음(뒤로 가기만, uiux D-8)
+  넘겨 받는 값: { courseId }  /  넘겨 주는 값: 11 · 18 에 { courseId }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>함께 걷기 요청 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .wait-art { width: 112px; margin: 0 auto; }
+  .ready { list-style: none; display: flex; flex-direction: column; gap: var(--space-sm); }
+  .ready li { display: flex; align-items: center; gap: var(--space-s); font: var(--font-h3); }
+  .ready li svg { width: 28px; height: 28px; flex: none; }
+  .ready .ok { color: var(--color-success); }
+  .ready .wait { color: var(--color-text-sub); }
+  .ready .state { font-weight: 600; }
+  .card--state .card__title { margin-bottom: var(--space-xs); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:배우자 참여를 기다림|notstarted:배우자가 아직 앱을 시작하지 않음|joined:배우자가 참여함(저절로 18로)"
+  quick="notstarted|joined"></proto-tools>
+
+<div class="app">
+  <app-header title="함께 걷기 요청" back="11-코스상세.html"></app-header>
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q"></h2>
+
+    <section class="card card--state" aria-label="준비 상태">
+      <div class="wait-art"><proto-img name="img-11" ratio="1/1"></proto-img></div>
+      <ul class="ready" id="ready"></ul>
+    </section>
+
+    <div id="info-band"></div>
+
+    <section class="section">
+      <p class="t-h3" id="course-line"></p>
+      <p class="t-body">기다리는 동안 코스를 보셔도 돼요</p>
+    </section>
+
+    <a class="btn btn--secondary" id="see" href="11-코스상세.html">코스 다시 보기</a>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var c = D.courses[id];
+  var me = Store.me(), other = Store.partner();
+  var timer = null;
+
+  document.getElementById('q').innerHTML = esc(other.call) + ' 휴대폰에 함께 걷자고<br>알렸어요';
+  document.getElementById('course-line').textContent = c.name + ' · ' + c.distance;
+  document.getElementById('see').addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('11-코스상세.html', { courseId: id }); });
+
+  function render(state) {
+    clearTimeout(timer);
+    var joined = state === 'joined';
+    document.getElementById('ready').innerHTML =
+      '<li class="ok">' + icon('check') + '<span>' + esc(me.call) + '(나)</span><span class="state">준비됐어요</span></li>' +
+      (joined
+        ? '<li class="ok">' + icon('check') + '<span>' + esc(other.call) + '</span><span class="state">준비됐어요</span></li>'
+        : '<li class="wait">' + icon('hourglass') + '<span>' + esc(other.call) + '</span><span class="state">참여를 기다려요</span></li>');
+    document.getElementById('info-band').innerHTML = state === 'notstarted'
+      ? '<notice-band type="info" text="' + esc(other.call + '가 아직 앱을 시작하지 않으셨어요. 시작하시면 함께 걸을 수 있어요') + '"></notice-band>' : '';
+    // 배우자가 참여하면 이 화면이 저절로 18 위치 동의로 바뀜
+    if (joined) timer = setTimeout(function () { GW.navigateTo('18-위치동의.html', { courseId: id, from: '16' }); }, 4000);
+  }
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

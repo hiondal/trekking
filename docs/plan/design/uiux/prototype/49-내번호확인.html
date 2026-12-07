@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!--
+  화면: 49 내 번호 확인 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-100, UFR-WALK-330
+  들어옴: 안내 문자 속 주소를 처음 연 휴대폰과 다른 휴대폰에서 엶
+  나감: 확인되면 원래 가려던 화면 — 45(기본) 또는 46(GW.getPageData().next 가 46일 때)
+  머리줄: 제목만(링크로 바로 들어온 확인 단계라 이동 단추 없음)
+  시험: 내 번호 010-3456-7890(uiux 10.1 자녀), 확인번호 715204(uiux 10.1). 3번 틀리면 10분 잠김
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 번호 확인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .code-field digit-input { margin: 0 calc(-1 * (var(--space-l) - var(--space-s))); }
+  .code-field .digits { gap: 4px; justify-content: center; }
+  @media (min-width: 400px) {
+    .code-field digit-input { margin: 0; }
+    .code-field .digits { gap: var(--space-s); justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(번호 넣기 전)|sent:확인번호 받음|wrong:1번 틀림(2번 더)|locked:3번 틀림 · 10분 잠김|mismatch:처음 등록한 번호와 다름|busy:확인하는 중"
+  quick="sent|wrong|locked|mismatch"></proto-tools>
+
+<div class="app">
+  <app-header title="내 번호 확인" back="none" home="none"></app-header>
+
+  <main class="screen" id="main">
+    <div>
+      <h2 class="screen-question">처음 연 휴대폰과 달라요</h2>
+      <p class="t-body t-sub">내 휴대폰 번호를 확인할게요</p>
+    </div>
+
+    <form id="verify-form" class="stack-m" novalidate>
+      <div class="field">
+        <label class="field__label" for="phone">내 휴대폰 번호</label>
+        <input class="input" id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="010-0000-0000" aria-describedby="phone-err">
+        <p class="field__error" id="phone-err" role="alert" hidden></p>
+      </div>
+
+      <button type="button" class="btn btn--secondary" id="get-code">확인번호 받기</button>
+
+      <div class="field code-field">
+        <span class="field__label" id="code-label">확인번호 6자리</span>
+        <digit-input id="code" length="6" label="확인번호 6자리" locked></digit-input>
+        <p class="field__hint" id="code-hint">확인번호를 받으면 넣을 수 있어요</p>
+        <p class="field__error" id="code-err" role="alert" hidden></p>
+      </div>
+    </form>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="confirm">확인</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var MAX = 3;
+  var pd = GW.getPageData() || {};
+  var NEXT = pd.next === '46-응원보내기.html' ? '46-응원보내기.html' : '45-부모님연결요청.html';
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var phone = document.getElementById('phone'), phoneErr = document.getElementById('phone-err');
+  var code = document.getElementById('code'), codeErr = document.getElementById('code-err'), hint = document.getElementById('code-hint');
+  var getBtn = document.getElementById('get-code'), ok = document.getElementById('confirm');
+  var tries = 0, sent = false;
+
+  function digits(v) { return String(v || '').replace(/\D/g, ''); }
+  function show(el, text, input) { el.innerHTML = ERRSVG + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; if (input) input.setAttribute('aria-invalid', 'true'); }
+  function hide(el, input) { el.hidden = true; el.textContent = ''; if (input) input.removeAttribute('aria-invalid'); }
+  function unlockTime() {
+    var t = new Date(Date.now() + 10 * 60 * 1000), h = t.getHours();
+    return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(t.getMinutes()).padStart(2, '0');
+  }
+  function setSent(on) {
+    sent = on; code.toggleAttribute('locked', !on); hint.hidden = false;
+    hint.textContent = on ? '문자로 보낸 숫자 6자리를 넣어 주세요' : '확인번호를 받으면 넣을 수 있어요';
+  }
+  function checkPhone() {
+    var d = digits(phone.value);
+    if (!/^010\d{8}$/.test(d)) { show(phoneErr, C.error.phoneShort, phone); return false; }
+    if (d !== digits(D.people.child.phone)) { show(phoneErr, '처음 등록한 번호와 달라요. 다시 확인해 주세요', phone); return false; }
+    hide(phoneErr, phone); return true;
+  }
+  function reset() {
+    tries = 0; code.value = ''; code.setInvalid(false); hide(codeErr); hide(phoneErr, phone);
+    phone.value = ''; setSent(false); UI.busy(ok, false); ok.removeAttribute('aria-disabled');
+  }
+
+  phone.addEventListener('input', function () { phone.value = UI.formatPhone(phone.value); hide(phoneErr, phone); });
+  code.addEventListener('digitchange', function () { if (!ok.hasAttribute('data-locked')) hide(codeErr); });
+
+  getBtn.addEventListener('click', function () {
+    if (!checkPhone()) { phone.focus(); return; }
+    setSent(true); code.focus();
+    UI.toast('확인번호를 문자로 보냈어요');
+  });
+
+  ok.addEventListener('click', function () {
+    if (ok.getAttribute('aria-busy') === 'true' || ok.getAttribute('aria-disabled') === 'true') return;
+    if (!checkPhone()) { phone.focus(); return; }
+    if (!sent) { show(codeErr, '먼저 확인번호를 받아 주세요'); getBtn.focus(); return; }
+    if (code.value.length !== 6) { code.setInvalid(true); show(codeErr, C.error.codeShort.replace('시작번호', '확인번호')); code.focus(); return; }
+    UI.busy(ok, true, '확인하는 중');
+    setTimeout(function () {
+      if (code.value === D.confirmCode) { Store.set('childVerified', true); GW.clearPageData(); GW.navigateTo(NEXT); return; }
+      UI.busy(ok, false); tries++;
+      code.value = '';
+      if (tries >= MAX) lock(); else wrong(MAX - tries);
+    }, 700);
+  });
+
+  function wrong(left) { code.setInvalid(true); hint.hidden = true; show(codeErr, C.fill(C.error.codeWrongLeft, { n: left })); }
+  function lock() {
+    code.setInvalid(false); code.setAttribute('locked', ''); hint.hidden = true;
+    show(codeErr, C.fill(C.error.codeLocked, { time: unlockTime() }));
+    ok.setAttribute('aria-disabled', 'true'); ok.setAttribute('data-locked', '');
+  }
+
+  GW.Proto.onState(function (s) {
+    reset(); ok.removeAttribute('data-locked');
+    if (s !== 'default') { phone.value = D.people.child.phone; }
+    if (s === 'sent' || s === 'wrong' || s === 'busy') setSent(true);
+    if (s === 'wrong') { tries = 1; code.value = '123456'; wrong(MAX - 1); }
+    if (s === 'locked') { setSent(true); tries = MAX; lock(); }
+    if (s === 'mismatch') { phone.value = '010-5555-0000'; setSent(false); checkPhone(); }
+    if (s === 'busy') { code.value = D.confirmCode; UI.busy(ok, true, '확인하는 중'); }
+  });
+});
+</script>
+</body>
+</html>

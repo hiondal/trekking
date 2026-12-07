@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!--
+  화면: 25 119 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-110
+  들어옴: 20 · 21 · 22 큰 단추 '119'(실제 앱: 확인 창 없이 휴대폰 기본 전화로 119가 바로 걸리고, 통화 화면 뒤에 이 화면)
+  나감: 휴대폰 기본 전화(tel:119) · 20([← 걷는 화면으로])
+  머리줄: [← 걷는 화면으로](22 ~ 26)
+  꼭 지킬 것: 119 는 휴대폰 기본 전화(tel:119)만. "이 서비스는 의료 서비스가 아니에요" 고정. 비행기 모드에서도 열림(휴대폰 안 값만 씀)
+  프로토타입: 화면을 열 때 전화를 저절로 걸지 않음(시험 중 실제 발신 방지). [119에 다시 전화하기]로 확인
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>119 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .calling { display: flex; align-items: center; gap: var(--space-sm); color: var(--color-emergency); }
+  .calling svg { width: var(--size-icon-walk); height: var(--size-icon-walk); flex: none; }
+  .calling .screen-question { margin: 0; }
+  .where { background: var(--color-surface); border: 2px solid var(--color-divider); border-radius: var(--radius-l); padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-s); }
+  .where__addr { font: var(--font-display); }
+  .where__row { font: var(--font-body); display: flex; flex-wrap: wrap; gap: 0 var(--space-s); }
+  .where__row dt { color: var(--color-text-sub); }
+  .where__row dd { font-weight: 700; }
+  .sign { font: var(--font-h3); }
+  .sms-note { font: var(--font-body); font-weight: 600; color: var(--color-warning); background: var(--color-warning-soft); border-radius: var(--radius-m); padding: var(--space-m); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(위치 있음)|weak:전파 약함 · 없음(문자 안내)|noloc:위치 없음(마지막 확인 시각 · 가까운 쉼터만)|nosign:표지판 없는 구간"
+  quick="weak|noloc|nosign"></proto-tools>
+
+<div class="app">
+  <app-header title="119" home="walk"></app-header>
+
+  <main class="screen" id="main">
+    <div class="calling"><app-icon name="phone"></app-icon><h2 class="screen-question">119에 전화하고 있어요</h2></div>
+
+    <section class="section" aria-labelledby="where-title">
+      <h3 class="section-title" id="where-title">지금 내 위치</h3>
+      <div class="where" id="where"></div>
+    </section>
+
+    <p class="sign" id="sign"></p>
+    <p class="sms-note" id="sms-note" hidden>전화가 안 되면 119에 문자로 알리세요</p>
+
+    <p class="medical-note" id="medical"></p>
+  </main>
+
+  <div class="bottom-bar">
+    <a class="btn btn--emergency" href="tel:119"><app-icon name="phone"></app-icon>119에 다시 전화하기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, esc = GW.UI.esc;
+  var sos = D.walk.sos;
+  document.getElementById('medical').textContent = C.medical;
+
+  function row(label, value) {
+    return '<dl class="where__row"><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></dl>';
+  }
+
+  function render(state) {
+    var hasLoc = state !== 'noloc';
+    document.getElementById('where').innerHTML =
+      (hasLoc
+        ? '<p class="where__addr">' + esc(sos.address) + '</p>' + row('국가지점번호', sos.grid)
+        : '') +   // 위치 없음: 마지막 위치 확인 시각 · 가까운 쉼터만(uiux 5.5)
+      row('가까운 쉼터', sos.nearShelter) +
+      '<p class="where__row">' + esc(C.fill(C.status.lastFix, { time: D.walk.lastFix })) + '</p>';
+    // 표지판 없는 구간은 표지판 줄을 빼고 '표지판 없음'
+    document.getElementById('sign').textContent = state === 'nosign' ? '표지판 없음' : '가까운 위치표지판 번호를 알려 주세요';
+    document.getElementById('sms-note').hidden = state !== 'weak';
+  }
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

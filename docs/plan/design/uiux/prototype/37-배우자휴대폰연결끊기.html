@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!--
+  화면: 37 배우자 휴대폰 연결 끊기 (uiux 3.1 · 5.7)
+  스토리: UFR-MEMB-090
+  들어옴: 34 내 정보([배우자 휴대폰 연결 끊기])
+  나감: 34 내 정보([← 뒤로]) · 07 메인([⌂ 메인으로] · 끊은 뒤)
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  끊으면 Store.bothConnected = false → 07 에 '두 분이 모두 연결되면…' 띠가 나타남
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>배우자 휴대폰 연결 끊기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .guide { display: flex; flex-direction: column; gap: var(--space-s); font: var(--font-body); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본|confirm:확인 창|busy:끊는 중|done:끊었어요|already:이미 끊어 둔 상태"
+  quick="confirm|done"></proto-tools>
+
+<div class="app">
+  <app-header title="배우자 휴대폰 연결 끊기" back="34-내정보.html"></app-header>
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q"></h2>
+
+    <section class="section" id="ask">
+      <div class="guide">
+        <p>끊으면 잃어버린 휴대폰에서<br>같이걷길이 보이지 않아요(1분 안)</p>
+        <p>새 휴대폰은 자녀분께 시작번호를 다시 받아 연결해요</p>
+      </div>
+      <hr class="divider">
+      <button type="button" class="btn btn--primary" id="cut">연결 끊기</button>
+    </section>
+
+    <section class="section" id="done" hidden role="status">
+      <div class="card card--state">
+        <p class="card__title">끊었어요</p>
+        <p class="card__reason" id="done-text"></p>
+      </div>
+      <a class="btn btn--primary" href="07-메인.html">메인으로</a>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var Store = GW.Store, UI = GW.UI, cut = document.getElementById('cut'), asking = false;
+  var call = Store.partner().call;
+
+  function finish() {
+    Store.set('bothConnected', false);
+    GW.Proto.setState('done');
+  }
+  function ask() {
+    if (asking) return; asking = true;
+    UI.confirm({ title: call + ' 휴대폰 연결을 끊을까요?', ok: '연결 끊기', cancel: '아니요', danger: true }).then(function (yes) {
+      asking = false;
+      if (!yes) return;
+      UI.busy(cut, true, '끊는 중');
+      setTimeout(finish, 700);
+    });
+  }
+  cut.addEventListener('click', ask);
+
+  GW.Proto.onState(function (state) {
+    document.getElementById('q').textContent = state === 'done' ? call + ' 휴대폰 연결' : call + ' 휴대폰을 잃어버리셨나요?';
+    UI.busy(cut, false); cut.removeAttribute('aria-busy');
+    var done = state === 'done' || state === 'already';
+    document.getElementById('ask').hidden = done;
+    document.getElementById('done').hidden = !done;
+    document.getElementById('done-text').textContent = '새 휴대폰은 자녀분께 시작번호를 다시 받아 연결해요';
+    if (state === 'confirm') ask();
+    if (state === 'busy') UI.busy(cut, true, '끊는 중');
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<!--
+  화면: 04 내 정보 확인 (uiux 3.1 · 5.1)
+  스토리: UFR-MEMB-080
+  들어옴: 03 개인정보 동의([동의하고 다음])
+  나감: 05 간편 핀 만들기([맞아요]) · 03([← 뒤로]) · 같은 화면([고칠게요] → 고칠 것만 고름)
+  머리줄: [← 뒤로] + 제목 + 단계 2/2(예외 1: [⌂ 메인으로] 없음)
+  넘겨 주는 값: Store 'profile' = { couple, age, pace } · Store 'paceConsent' = true
+  '상 · 중 · 하' 글자 없음. 배우자 체력 · 연령대는 보이지 않고 고칠 수 없음. 병명 · 통증 칸 없음
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 정보 확인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .info-list { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); }
+  .info-list > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-m); padding: var(--space-m); min-height: var(--size-row); }
+  .info-list > div + div { border-top: 1px solid var(--color-divider); }
+  .info-list dt { font: var(--font-body-sm); color: var(--color-text-sub); flex: none; }
+  .info-list dd { font: var(--font-h3); text-align: right; }
+  .agree-row { align-items: flex-start; padding-top: var(--space-m); padding-bottom: var(--space-m); }
+  .agree-row input { margin-top: 2px; }
+  .agree-row__text { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .agree-row__title { font-weight: 700; }
+  .agree-row.is-error { border: 3px solid var(--color-error); }
+  fieldset { border: 0; display: flex; flex-direction: column; gap: var(--space-s); min-width: 0; }
+  legend { font: var(--font-body-sm); font-weight: 600; margin-bottom: var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(그림대로)|edit:고칠게요(고칠 것만 고름)|nameerr:부부 이름 규칙 안내|needcheck:체크 없이 [맞아요]"
+  quick="edit|nameerr|needcheck"></proto-tools>
+
+<div class="app">
+  <app-header title="내 정보 확인" back="03-개인정보동의.html" home="none" step="2/2"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">자녀분이 이렇게 준비했어요<br>맞나요?</h2>
+
+    <!-- 보기 -->
+    <dl class="info-list" id="view">
+      <div><dt>부부 이름</dt><dd id="v-couple"></dd></div>
+      <div><dt>나이대</dt><dd id="v-age"></dd></div>
+      <div><dt>걸음 빠르기</dt><dd id="v-pace"></dd></div>
+    </dl>
+
+    <!-- 고치기: 부부 이름 · 걸음 빠르기만 -->
+    <section class="stack-m" id="edit" hidden aria-label="고칠 것 고르기">
+      <div class="field">
+        <label class="field__label" for="couple">부부 이름</label>
+        <input class="input" id="couple" type="text" maxlength="20" autocomplete="off" aria-describedby="couple-hint couple-err">
+        <p class="field__hint" id="couple-hint">10자 이하, 한글 · 영어 · 숫자로 적어 주세요</p>
+        <p class="field__error" id="couple-err" role="alert" hidden></p>
+      </div>
+      <fieldset id="pace-group">
+        <legend>걸음 빠르기</legend>
+      </fieldset>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section">
+      <label class="agree-row" id="agree-row" for="agree">
+        <input type="checkbox" id="agree" aria-describedby="agree-desc agree-err">
+        <span class="agree-row__text">
+          <span class="agree-row__title">걸음 빠르기 정보로 길을 고르는 데 동의해요(꼭)</span>
+          <span class="t-sm t-sub" id="agree-desc">두 분 걸음에 맞춘 길을 고를 때만 써요</span>
+        </span>
+      </label>
+      <p class="field__error" id="agree-err" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="ok">맞아요</button>
+    <button type="button" class="btn btn--secondary" id="fix">고칠게요</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var $ = function (id) { return document.getElementById(id); };
+  var me = Store.me();
+  var profile = Store.get('profile', null) || { couple: D.coupleName, age: me.age, pace: me.pace };
+  var editing = false;
+  var NAME_RULE = /^[가-힣A-Za-z0-9 ]{1,10}$/;
+
+  // 걸음 빠르기 3칸(큰 선택 행). 'D.paces' 문구 그대로
+  $('pace-group').insertAdjacentHTML('beforeend', D.paces.map(function (p, i) {
+    return '<label class="choice-row"><input type="radio" name="pace" value="' + UI.esc(p) + '"><span>' + UI.esc(p) + '</span></label>';
+  }).join(''));
+
+  function showErr(el, text) { el.innerHTML = ERR + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; }
+  function hideErr(el) { el.hidden = true; el.textContent = ''; }
+
+  function drawView() {
+    $('v-couple').textContent = profile.couple;
+    $('v-age').textContent = profile.age;
+    $('v-pace').textContent = profile.pace;
+  }
+  function setEditing(on) {
+    editing = on;
+    $('view').hidden = on;
+    $('edit').hidden = !on;
+    $('ok').textContent = on ? '다 고쳤어요' : '맞아요';
+    $('fix').textContent = on ? '고치지 않을게요' : '고칠게요';
+    if (on) {
+      $('couple').value = profile.couple;
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="pace"]'), function (r) { r.checked = (r.value === profile.pace); });
+    }
+  }
+  function nameOk() {
+    var v = $('couple').value.trim();
+    if (!NAME_RULE.test(v)) {
+      showErr($('couple-err'), '10자 이하, 한글 · 영어 · 숫자로 적어 주세요');
+      $('couple').setAttribute('aria-invalid', 'true');
+      return false;
+    }
+    hideErr($('couple-err')); $('couple').removeAttribute('aria-invalid');
+    return true;
+  }
+  function agreeErr(on) {
+    var row = $('agree-row');
+    if (on) {
+      showErr($('agree-err'), '길을 고르려면 꼭 필요해요');
+      row.classList.add('is-error'); $('agree').setAttribute('aria-invalid', 'true');
+    } else {
+      hideErr($('agree-err')); row.classList.remove('is-error'); $('agree').removeAttribute('aria-invalid');
+    }
+  }
+
+  function render(state) {
+    profile = Store.get('profile', null) || { couple: D.coupleName, age: me.age, pace: me.pace };
+    agreeErr(false);
+    hideErr($('couple-err')); $('couple').removeAttribute('aria-invalid');
+    $('agree').checked = false;
+    drawView();
+    setEditing(state === 'edit' || state === 'nameerr');
+    if (state === 'nameerr') { $('couple').value = '솔바람부부가걷는길둘레길'; nameOk(); }
+    if (state === 'needcheck') agreeErr(true);
+  }
+
+  $('agree').addEventListener('change', function () { agreeErr(false); });
+  $('couple').addEventListener('input', function () { hideErr($('couple-err')); $('couple').removeAttribute('aria-invalid'); });
+
+  $('fix').addEventListener('click', function () { setEditing(!editing); if (!editing) { hideErr($('couple-err')); } });
+  $('ok').addEventListener('click', function () {
+    if (editing) {
+      if (!nameOk()) { $('couple').focus(); return; }
+      var picked = document.querySelector('input[name="pace"]:checked');
+      profile = { couple: $('couple').value.trim(), age: profile.age, pace: picked ? picked.value : profile.pace };
+      Store.set('profile', profile);
+      drawView(); setEditing(false);
+      UI.toast(C.saved);
+      return;
+    }
+    if (!$('agree').checked) { agreeErr(true); $('agree').focus(); return; }
+    Store.set('profile', profile);
+    Store.set('paceConsent', true);
+    GW.navigateTo('05-간편핀만들기.html');
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

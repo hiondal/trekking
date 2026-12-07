@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!--
+  화면: 47 응원 저장 완료 (uiux 3.2 · 5.8)
+  스토리: UFR-WALK-330
+  들어옴: 46([보내기])
+  나감: 46([응원 하나 더 보내기]) · 45([⌂ 처음으로])
+  머리줄: [⌂ 처음으로]만(되돌아갈 곳이 없는 완료 화면이라 [← 뒤로] 없음)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>응원 저장 완료 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .done { display: flex; flex-direction: column; align-items: center; gap: var(--space-xl); text-align: center; padding-top: var(--space-xl); }
+  .done proto-img { width: min(70%, 260px); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools states="default:기본"></proto-tools>
+
+<div class="app">
+  <app-header title="응원 저장 완료" back="none" home="child"></app-header>
+
+  <main class="screen" id="main">
+    <div class="done">
+      <proto-img name="img-10" ratio="1/1" alt=""></proto-img>
+      <div class="stack-s">
+        <h2 class="screen-question" style="margin:0">응원을 담았어요</h2>
+        <p class="t-body t-sub">다음 나들이에서 쉴 때 열려요</p>
+      </div>
+    </div>
+  </main>
+
+  <div class="bottom-bar">
+    <a class="btn btn--primary" href="46-응원보내기.html">응원 하나 더 보내기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  GW.Proto.onState(function () { /* 상태 하나뿐 */ });
+});
+</script>
+</body>
+</html>

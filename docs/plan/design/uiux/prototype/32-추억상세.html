@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<!--
+  화면: 32 추억 상세 (uiux 3.1 · 5.6 · 흐름 G)
+  스토리: UFR-WALK-270 · 280 · 290 · 190 · 210, UFR-CRSE-130
+  들어옴: 07 메인(지난 나들이 · 지난 나들이 더 보기, pageData { courseId, date }) · 31 남기기 완료([추억 보기])
+  나감: 28 한 줄 후기 · 29 사진 남기기((C) 남기기 다시 알림) · 11 코스 상세((C) [이 길 다시 가기]) · 07 메인
+  머리줄: 기본([← 뒤로] + 날짜 · 코스명 + [⌂ 메인으로])
+  첫 시범판(v0.9)은 (C)를 뺀 모양: 사진 · 서로에게 쓴 한 줄 · 자녀 응원 칸
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>추억 상세 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .photo-strip { display: flex; gap: var(--space-sm); overflow-x: auto; scroll-snap-type: x mandatory; border-radius: var(--radius-m); -webkit-overflow-scrolling: touch; }
+  .photo-strip > proto-img { flex: 0 0 100%; scroll-snap-align: center; }
+  .photo-strip:focus-visible { outline: var(--size-focus-ring) solid var(--color-focus); outline-offset: 2px; }
+  .dots { display: flex; justify-content: center; align-items: center; gap: var(--space-s); font: var(--font-body-sm); color: var(--color-text-sub); }
+  .dots__dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--color-primary); }
+  .dots__dot.is-on { background: var(--color-primary); }
+  .msg { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-sm) 0; }
+  .msg + .msg { border-top: 1px solid var(--color-divider); }
+  .msg__who { font: var(--font-body-sm); font-weight: 700; color: var(--color-text-sub); }
+  .msg__text { font: var(--font-body); }
+  .msg__stars { display: inline-flex; gap: 2px; color: var(--color-rest); }
+  .msg__stars svg { width: 24px; height: 24px; fill: currentColor; }
+  .cheer-text { font: var(--font-body); }
+  .map-box { height: 220px; border-radius: var(--radius-m); overflow: hidden; }
+  .map-box route-map, .map-box .route-map { height: 100%; }
+  .like-btn[aria-pressed="true"] { background: var(--color-primary-soft); border-color: var(--color-primary); }
+  .like-btn svg { width: 24px; height: 24px; }
+  .is-off { display: none !important; }
+  .leave-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could
+  states="default:기본(그림대로: 사진 3장 · 서로에게 쓴 한 줄 · 자녀 응원)|nophoto:사진 없음(기록 · 메시지만)|notleft:(C) 후기 · 사진 남기지 않은 나들이|otherone:한 분만 수락한 자녀 · 다른 분 화면(응원 1개)|withdrawn:탈퇴한 분의 글|mapgone:(C) 경로 보관 기간 지남|liked:(C) 이 길 좋았어요 이미 남김"
+  quick="nophoto|notleft|withdrawn"></proto-tools>
+
+<div class="app">
+  <app-header title="추억 상세" back="07-메인.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section" id="photos-sec" aria-label="두 분 사진">
+      <div class="photo-strip" id="strip" tabindex="0" role="region" aria-label="두 분 사진, 옆으로 넘겨 보기"></div>
+      <p class="dots" id="dots" aria-live="polite"></p>
+    </section>
+
+    <section class="section could is-block" id="leave-sec" aria-label="남기기 다시 알림">
+      <p class="t-body">이날 후기 · 사진을 남겨 볼까요?</p>
+      <div class="leave-row">
+        <a class="btn btn--secondary" href="28-한줄후기쓰기.html" id="leave-review">후기 남기기</a>
+        <a class="btn btn--secondary" href="29-사진남기기.html" id="leave-photo">사진 남기기</a>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section" aria-labelledby="notes-title">
+      <h2 class="section-title" id="notes-title">서로에게 쓴 한 줄</h2>
+      <div id="notes"></div>
+    </section>
+
+    <section class="section" aria-labelledby="cheer-title">
+      <h2 class="section-title" id="cheer-title">자녀 응원</h2>
+      <div class="card card--cheer" id="cheer"></div>
+    </section>
+
+    <section class="section could is-block" id="map-sec" aria-labelledby="map-title">
+      <h2 class="section-title" id="map-title">추억 지도</h2>
+      <div class="map-box" id="map-box"></div>
+      <p class="t-body" id="summary"></p>
+    </section>
+
+    <section class="stack-s could is-block" id="again-sec">
+      <a class="btn btn--primary" href="11-코스상세.html" id="again">이 길 다시 가기</a>
+      <a class="text-btn text-btn--block" href="07-메인.html">비슷한 길 보기</a>
+      <button type="button" class="btn btn--secondary like-btn" id="like" aria-pressed="false"><app-icon name="thumb"></app-icon><span id="like-text"></span></button>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+  var pd = GW.getPageData() || { courseId: D.record.courseId, date: D.record.date };
+  var course = D.courses[pd.courseId] || D.courses.sol;
+  var isToday = pd.courseId === D.record.courseId;        // 12월 13일 솔숲 나들이만 남긴 기록이 있음(10.4)
+  var dateText = String(pd.date || D.record.date).replace(/\(.\)/, '');
+  var likes = course.likes + (Store.get('liked', {})[course.id] ? 1 : 0);
+
+  document.querySelector('app-header').setAttribute('title', dateText + ' ' + course.name);
+  document.title = '추억 상세 - 같이걷길';
+
+  function stars(n) {
+    if (!n) return '';
+    var s = ''; for (var i = 0; i < n; i++) s += icon('star');
+    return ' <span class="msg__stars" role="img" aria-label="별 ' + n + '개">' + s + '</span>';
+  }
+  function msg(who, text, n) {
+    return '<div class="msg"><p class="msg__who">' + esc(who) + '</p><p class="msg__text">“' + esc(text) + '”' + stars(n) + '</p></div>';
+  }
+
+  function render(state) {
+    var me = Store.me(), pt = Store.partner();
+    var hasRecord = isToday;
+    var left = Store.get('left') || {};
+    var photos = [];
+    if (hasRecord && state !== 'nophoto' && state !== 'notleft') {
+      var saved = Store.get('photos', null);
+      photos = (saved && saved.length ? saved.map(function (p) { return p.img; }) : ['img-05', 'img-07', 'img-08']);
+    }
+    // 사진
+    var strip = document.getElementById('strip');
+    document.getElementById('photos-sec').hidden = !photos.length;
+    strip.innerHTML = photos.map(function (n, i) {
+      return '<proto-img name="' + n + '" ratio="4/3" alt="두 분 사진 ' + (i + 1) + '"></proto-img>';
+    }).join('');
+    function dots() {
+      var i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+      i = Math.max(0, Math.min(photos.length - 1, i));
+      var h = ''; for (var k = 0; k < photos.length; k++) h += '<span class="dots__dot' + (k === i ? ' is-on' : '') + '" aria-hidden="true"></span>';
+      document.getElementById('dots').innerHTML = h + '<span>사진 ' + (i + 1) + ' / ' + photos.length + '</span>';
+    }
+    strip.onscroll = dots; dots();
+
+    // 남기기 다시 알림(C): 남기지 않은 나들이만
+    var showLeave = state === 'notleft' || !hasRecord;
+    document.getElementById('leave-sec').classList.toggle('is-off', !showLeave);
+
+    // 서로에게 쓴 한 줄
+    var notes = '';
+    if (hasRecord && state !== 'notleft') {
+      var mine = Store.get('review') || (Store.get('me') === 'husband' ? D.reviews[1] : D.reviews[0]);
+      var mineN = mine.stars != null ? mine.stars : null;
+      var mineText = mine.text;
+      var other = Store.get('me') === 'husband' ? D.reviews[0] : D.reviews[1];
+      var wifeFirst = Store.get('me') !== 'husband';
+      var wifeRow = wifeFirst ? [me.call + ' → ' + pt.call, mineText, mineN] : [pt.call + ' → ' + me.call, other.text, other.stars];
+      var husRow = wifeFirst ? [pt.call + ' → ' + me.call, other.text, other.stars] : [me.call + ' → ' + pt.call, mineText, mineN];
+      if (state === 'withdrawn') { var w = wifeFirst ? husRow : wifeRow; w[0] = '탈퇴한 분 → ' + (wifeFirst ? me.call : pt.call); }
+      notes = msg(wifeRow[0], wifeRow[1], wifeRow[2]) + msg(husRow[0], husRow[1], husRow[2]);
+    } else {
+      notes = '<p class="t-body t-sub">남긴 한 줄이 아직 없어요</p>';
+    }
+    document.getElementById('notes').innerHTML = notes;
+
+    // 자녀 응원
+    var cheer = document.getElementById('cheer');
+    if (hasRecord && state !== 'notleft') {
+      cheer.innerHTML = state === 'otherone'
+        ? '<p class="card__title">응원 1개</p>'
+        : '<p class="card__title">' + esc(D.people.child.call) + '</p><p class="cheer-text">“' + esc(D.cheer.text) + '”</p>';
+    } else cheer.innerHTML = '<p class="cheer-text">아직 받은 응원이 없어요</p>';
+
+    // 추억 지도 · 한 줄 요약(C) — 오늘 나들이만
+    var mapBox = document.getElementById('map-box');
+    document.getElementById('map-sec').classList.toggle('is-off', !hasRecord);
+    if (hasRecord) {
+      mapBox.innerHTML = state === 'mapgone'
+        ? '<div class="empty"><p class="t-body">경로는 보관 기간이 지나 지워졌어요</p></div>'
+        : '<route-map course="' + course.id + '" mode="walk" progress-min="' + course.totalMin + '"></route-map>';
+      document.getElementById('summary').textContent = D.summary;
+      document.getElementById('summary').classList.toggle('is-off', state === 'mapgone');
+    }
+
+    // 이 길 다시 가기 · 좋았어요(C)
+    var liked = state === 'liked' || !!Store.get('liked', {})[course.id];
+    var lb = document.getElementById('like');
+    lb.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    document.getElementById('like-text').textContent = '이 길 좋았어요 ' + (course.likes + (liked ? 1 : 0));
+  }
+
+  document.getElementById('again').addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('11-코스상세.html', { courseId: course.id }); });
+  document.getElementById('like').addEventListener('click', function () {
+    var l = Store.get('liked', {});
+    if (l[course.id]) { UI.toast('이미 남기셨어요'); return; }
+    l[course.id] = true; Store.set('liked', l);
+    this.setAttribute('aria-pressed', 'true');
+    document.getElementById('like-text').textContent = '이 길 좋았어요 ' + (course.likes + 1);
+    UI.toast('이 길 좋았어요를 남겼어요');
+  });
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!--
+  화면: 14 다음에 갈 길 담기 (uiux 3.1 · 5.3)
+  스토리: UFR-CRSE-090
+  들어옴: 11 코스 상세 [다음에 갈 길로 담기]
+  나감: 11(담은 뒤 · [닫기] · 바깥 누름). 담은 길은 07 메인 '다음에 갈 길'에 보임
+  머리줄: 기본(뒤 화면 = 11 위에 아래 창이 열린 모양)
+  넘겨 받는 값: { courseId }  /  넘겨 주는 값: 11 에 { courseId, justPlanned }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>다음에 갈 길 담기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .map-box { height: 220px; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--color-divider); position: relative; }
+  .map-box route-map { position: absolute; inset: 0; }
+  .when-chips { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+  .when-chips .chip { width: 100%; padding: var(--space-s) var(--space-m); }
+  .cal { margin: 0 calc(-1 * var(--space-s)); display: flex; flex-direction: column; gap: var(--space-xs); }
+  .cal__month { font: var(--font-h3); text-align: center; }
+  .cal__grid { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .cal__dow { font: var(--font-body-sm); color: var(--color-text-sub); text-align: center; min-height: 36px; display: flex; align-items: center; justify-content: center; }
+  .cal__day { min-height: 48px; font: var(--font-body); background: var(--color-surface); border: 2px solid transparent; border-radius: var(--radius-s); }
+  .cal__day[aria-pressed="true"] { background: var(--color-primary); color: var(--color-surface); font-weight: 700; }
+  .cal__day[aria-disabled="true"] { color: var(--color-disabled-text); background: var(--color-disabled-bg); }
+  .cal__day.is-sat { color: var(--color-accent); }
+  .cal__day[aria-pressed="true"].is-sat { color: var(--color-surface); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:이번 주말 고름|next:다음 주말 고름|pick:날짜 고르기(달력)|none:날짜 없이 담기 고름"
+  quick="next|pick|none"></proto-tools>
+
+<div class="app">
+  <app-header title="코스 상세" back="11-코스상세.html"></app-header>
+  <main class="screen" id="main">
+    <div class="map-box"><route-map id="map" course="sol" mode="course"></route-map></div>
+    <p class="summary t-h2" id="summary"></p>
+  </main>
+</div>
+
+<bottom-sheet id="plan-sheet" title="언제 갈까요?" no-close>
+  <div class="when-chips" role="group" aria-label="언제 갈까요?">
+    <button type="button" class="chip" data-w="this" aria-pressed="true">이번 주말</button>
+    <button type="button" class="chip" data-w="next" aria-pressed="false">다음 주말</button>
+    <button type="button" class="chip" data-w="pick" id="pick-chip" aria-pressed="false">날짜 고르기</button>
+    <button type="button" class="chip" data-w="none" aria-pressed="false">날짜 없이 담기</button>
+  </div>
+  <div class="cal" id="cal" hidden>
+    <p class="cal__month">12월</p>
+    <div class="cal__grid" id="cal-grid"></div>
+  </div>
+  <div class="btn-stack">
+    <button type="button" class="btn btn--primary" id="save">담기</button>
+    <button type="button" class="btn btn--secondary" id="close">닫기</button>
+  </div>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var c = D.courses[id];
+  var sheet = document.getElementById('plan-sheet');
+  var cal = document.getElementById('cal');
+  var pickChip = document.getElementById('pick-chip');
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  var TODAY = 9;                // 프로토타입 오늘 = 12월 9일. 12월 1일은 월요일(13일 = 토요일)
+  var which = 'this', picked = null;
+
+  document.title = '다음에 갈 길 담기 - ' + c.name;
+  document.querySelector('app-header').setAttribute('title', c.name);
+  document.getElementById('map').setAttribute('course', id);
+  document.getElementById('summary').textContent = c.name;
+
+  // 달력(날짜 칸 48px 이상)
+  (function buildCal() {
+    var h = DOW.map(function (d) { return '<span class="cal__dow">' + d + '</span>'; }).join('');
+    h += '<span></span>'; // 12월 1일은 월요일: 일요일 칸 비움
+    for (var d = 1; d <= 31; d++) {
+      var dow = DOW[(d) % 7];
+      var off = d < TODAY;
+      h += '<button type="button" class="cal__day' + ((d + 0) % 7 === 6 ? ' is-sat' : '') + '" data-d="' + d + '" aria-pressed="false"' +
+        (off ? ' aria-disabled="true"' : '') + ' aria-label="12월 ' + d + '일 ' + DOW[d % 7] + '요일">' + d + '</button>';
+    }
+    document.getElementById('cal-grid').innerHTML = h;
+  })();
+
+  function paint() {
+    document.querySelectorAll('.chip').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-w') === which ? 'true' : 'false'); });
+    pickChip.textContent = picked ? '12월 ' + picked + '일' : '날짜 고르기';
+    cal.hidden = which !== 'pick';
+    document.querySelectorAll('.cal__day').forEach(function (b) { b.setAttribute('aria-pressed', +b.getAttribute('data-d') === picked ? 'true' : 'false'); });
+  }
+  function dateText() {
+    if (which === 'this') return '12월 13일';
+    if (which === 'next') return '12월 20일';
+    if (which === 'pick') return picked ? '12월 ' + picked + '일' : null;
+    return null;
+  }
+
+  document.querySelector('.when-chips').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-w]');
+    if (!b) return;
+    which = b.getAttribute('data-w');
+    if (which === 'pick' && !picked) picked = 13;
+    paint();
+  });
+  cal.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-d]');
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
+    picked = +b.getAttribute('data-d');
+    paint();
+  });
+
+  function back(justPlanned) { GW.navigateTo('11-코스상세.html', { courseId: id, justPlanned: !!justPlanned }); }
+  document.getElementById('save').addEventListener('click', function () {
+    Store.set('planned', { courseId: id, date: dateText() });
+    back(true);
+  });
+  document.getElementById('close').addEventListener('click', function () { back(false); });
+  sheet.addEventListener('sheetclose', function () { back(false); });
+
+  var first = true;
+  GW.Proto.onState(function (state) {
+    which = { next: 'next', pick: 'pick', none: 'none' }[state] || 'this';
+    picked = state === 'pick' ? 17 : null;
+    paint();
+    if (first) { first = false; sheet.open(); }
+  });
+});
+</script>
+</body>
+</html>

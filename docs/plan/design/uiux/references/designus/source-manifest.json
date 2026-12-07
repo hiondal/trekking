@@ -1,0 +1,29 @@
+{
+  "assets": [
+    {
+      "contentType": "image/webp",
+      "id": "6fdf2703a2af867a",
+      "kind": "image",
+      "name": "dc82fc47e45811edbdcfc1201b937ef9.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/3dafb4f8-e4c2-47db-801a-c6ff58c4a76a/6fdf2703a2af867a.webp",
+      "url": "https://static.designus.design/app-screen/Karrot/2023-04/20230427/dc82fc47e45811edbdcfc1201b937ef9.webp"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "0ac6f5c4faf41c56",
+      "kind": "image",
+      "name": "e5e30a91e45811edbdcfa98178b37753.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/3dafb4f8-e4c2-47db-801a-c6ff58c4a76a/0ac6f5c4faf41c56.webp",
+      "url": "https://static.designus.design/app-screen/Karrot/2023-04/20230427/e5e30a91e45811edbdcfa98178b37753.webp"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "32bf206cc829cad7",
+      "kind": "image",
+      "name": "5cc8f7d3e45911edbdcf8bb2d3b3bebf.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/3dafb4f8-e4c2-47db-801a-c6ff58c4a76a/32bf206cc829cad7.webp",
+      "url": "https://static.designus.design/app-screen/Karrot/2023-04/20230427/5cc8f7d3e45911edbdcf8bb2d3b3bebf.webp"
+    }
+  ],
+  "failures": []
+}

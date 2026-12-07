@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!--
+  화면: 02 휴대폰 연결 (uiux 3.1 · 5.1)
+  스토리: UFR-MEMB-070 · 090
+  들어옴: 01 앱 소개([다음] · [건너뛰기] · [닫기])
+  나감: 03 개인정보 동의(연결되면) · 01([← 뒤로])
+  머리줄: [← 뒤로]만(예외 1: 01 ~ 06 은 메인에 못 가므로 [⌂ 메인으로] 없음)
+  시험: 시작번호 482913 이 맞는 번호(uiux 10.1). 다른 번호는 '틀림', 5번 틀리면 10분 잠김
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>휴대폰 연결 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 숫자 칸 6개를 좁은 폰에서도 56px 가깝게: 좌우 여백을 8px 까지 넓혀 씀 */
+  .code-field digit-input { margin: 0 calc(-1 * (var(--space-l) - var(--space-s))); }
+  .code-field .digits { gap: 4px; justify-content: center; }
+  @media (min-width: 400px) {
+    .code-field digit-input { margin: 0; }
+    .code-field .digits { gap: var(--space-s); justify-content: flex-start; }
+  }
+  .help-box { background: var(--color-surface); border: 2px solid var(--color-warning-border); border-radius: var(--radius-l); padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-sm); }
+  .help-box__title { font: var(--font-h3); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(빈 칸)|autofill:문자 숫자 자동 채움|wrong:1번 틀림(4번 더)|locked:5번 틀림 · 10분 잠김|expired:시작번호 만료 · 이미 사용|cut:끊긴 휴대폰|busy:연결하는 중"
+  quick="autofill|wrong|locked|expired"></proto-tools>
+
+<div class="app">
+  <app-header title="휴대폰 연결" back="01-앱소개.html" home="none"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">자녀분이 보낸 문자 속<br>시작번호를 넣어 주세요</h2>
+
+    <div id="cut-band"></div>
+
+    <form id="connect-form" class="stack-m" novalidate>
+      <div class="field">
+        <label class="field__label" for="phone">내 휴대폰 번호</label>
+        <input class="input" id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel"
+               value="010-1234-5678" aria-describedby="phone-err" maxlength="13">
+        <p class="field__error" id="phone-err" hidden></p>
+      </div>
+
+      <div class="field code-field">
+        <span class="field__label" id="code-label">시작번호 6자리</span>
+        <digit-input id="code" length="6" label="시작번호 6자리" name="code"></digit-input>
+        <p class="field__hint" id="code-hint">문자가 오면 저절로 채워져요</p>
+        <p class="field__error" id="code-err" role="alert" hidden></p>
+      </div>
+
+      <button type="submit" class="btn btn--primary" id="connect">연결하기</button>
+    </form>
+
+    <hr class="divider">
+
+    <button type="button" class="text-btn text-btn--block" id="resend">시작번호를 다시 받고 싶어요</button>
+
+    <section class="help-box" id="help" hidden aria-labelledby="help-title" tabindex="-1">
+      <h3 class="help-box__title" id="help-title"></h3>
+      <p class="t-sm t-sub">시작번호는 정해진 기간이 지나거나 한 번 쓰면 다시 쓸 수 없어요</p>
+      <a class="btn btn--secondary" id="call-help" href="tel:15880000"><app-icon name="phone"></app-icon>전화로 문의하기</a>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var MAX = 5;
+  var form = document.getElementById('connect-form');
+  var phone = document.getElementById('phone');
+  var phoneErr = document.getElementById('phone-err');
+  var code = document.getElementById('code');
+  var codeErr = document.getElementById('code-err');
+  var codeHint = document.getElementById('code-hint');
+  var btn = document.getElementById('connect');
+  var help = document.getElementById('help');
+  var helpTitle = document.getElementById('help-title');
+  document.getElementById('call-help').setAttribute('href', 'tel:' + D.supportPhone.replace(/\D/g, ''));
+
+  var ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  function showErr(el, text) { el.innerHTML = ERR + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; }
+  function hideErr(el) { el.hidden = true; el.textContent = ''; }
+
+  function unlockTime() {
+    var t = new Date(Date.now() + 10 * 60 * 1000);
+    var h = t.getHours(), m = String(t.getMinutes()).padStart(2, '0');
+    return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + m;
+  }
+
+  function reset() {
+    code.value = '';
+    hideErr(phoneErr); hideErr(codeErr);
+    phone.removeAttribute('aria-invalid');
+    code.setInvalid(false);
+    code.removeAttribute('locked');
+    codeHint.hidden = false;
+    help.hidden = true;
+    UI.busy(btn, false);
+    btn.removeAttribute('aria-disabled');
+    document.getElementById('cut-band').innerHTML = '';
+  }
+
+  function setWrong(left) {
+    code.setInvalid(true);
+    codeHint.hidden = true;
+    showErr(codeErr, C.fill(C.error.codeWrongLeft, { n: left }));
+  }
+  function setLocked(time) {
+    code.value = '';
+    code.setInvalid(false);
+    code.setAttribute('locked', '');
+    codeHint.hidden = true;
+    showErr(codeErr, C.fill(C.error.codeLocked, { time: time }));
+    btn.setAttribute('aria-disabled', 'true');
+  }
+  function showHelp() {
+    helpTitle.textContent = C.error.codeExpired;
+    help.hidden = false;
+    help.focus();
+  }
+
+  function render(state) {
+    reset();
+    Store.set('connectTries', 0);
+    if (state === 'autofill') code.value = D.startCode;
+    if (state === 'wrong') { code.value = '123456'; Store.set('connectTries', 1); setWrong(MAX - 1); }
+    if (state === 'locked') { Store.set('connectTries', MAX); setLocked('오후 3:20'); }
+    if (state === 'expired') { code.value = '482912'; showHelp(); }
+    if (state === 'cut') {
+      document.getElementById('cut-band').innerHTML =
+        '<notice-band type="info" text="' + UI.esc(C.error.phoneCut) + '"></notice-band>';
+    }
+    if (state === 'busy') { code.value = D.startCode; UI.busy(btn, true, '연결하는 중'); }
+  }
+
+  // 번호 칸: 3 · 4 · 4 로 띄어 보임
+  phone.addEventListener('input', function () {
+    phone.value = UI.formatPhone(phone.value);
+    hideErr(phoneErr); phone.removeAttribute('aria-invalid');
+  });
+  code.addEventListener('digitchange', function () { if (!code.hasAttribute('locked')) { hideErr(codeErr); codeHint.hidden = false; } });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    if (code.hasAttribute('locked')) { codeErr.focus && code.focus(); return; }
+    var ok = true;
+    if (phone.value.replace(/\D/g, '').length !== 11) {
+      showErr(phoneErr, C.error.phoneShort); phone.setAttribute('aria-invalid', 'true'); ok = false;
+    }
+    if (code.value.length !== 6) {
+      code.setInvalid(true); codeHint.hidden = true; showErr(codeErr, C.error.codeShort); ok = false;
+    }
+    if (!ok) { (phone.getAttribute('aria-invalid') ? phone : code).focus(); return; }
+
+    UI.busy(btn, true, '연결하는 중');
+    setTimeout(function () {
+      if (code.value === D.startCode) {
+        Store.set('connected', true);
+        Store.set('connectTries', 0);
+        GW.navigateTo('03-개인정보동의.html');
+        return;
+      }
+      UI.busy(btn, false);
+      var tries = (Store.get('connectTries', 0) || 0) + 1;
+      Store.set('connectTries', tries);
+      if (tries >= MAX) setLocked(unlockTime());
+      else { setWrong(MAX - tries); code.value = ''; code.focus(); }
+    }, 800);
+  });
+
+  document.getElementById('resend').addEventListener('click', showHelp);
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

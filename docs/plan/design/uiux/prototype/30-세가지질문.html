@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!--
+  화면: 30 세 가지 질문 (uiux 3.1 · 5.6 · D-10)
+  스토리: UFR-WALK-230
+  들어옴: 27 나들이 결과([다 남겼어요] · [나중에 남기기]) · 저녁 알림 "오늘 나들이, 세 가지만 여쭤봐도 될까요?"
+  나감: 31 남기기 완료([건너뛰기] 한 번 또는 3/3 마침)
+  머리줄: 제목 + 질문 N/3만(와이어프레임에 [←] · [⌂ 메인으로] 없음)
+  한 화면 질문 1개. 포인트 없음. 답은 배우자 · 자녀에게 보이지 않음
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>세 가지 질문 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .why-box { display: flex; flex-direction: column; gap: var(--space-s); padding-top: var(--space-s); }
+  .face { width: 40px; height: 40px; flex: none; color: var(--color-primary); }
+  .choice-row--face { min-height: 64px; }
+  .choice-list { display: flex; flex-direction: column; gap: var(--space-sm); border: 0; padding: 0; margin: 0; min-width: 0; }
+  .choice-list legend { padding: 0; }
+  .intro { font: var(--font-body); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="q1:질문 1/3(끝까지 함께 걸었나)|q2:질문 2/3(참은 일이 있었나)|q2why:질문 2/3 · '있었다' 고른 뒤(까닭 고르기)|q3:질문 3/3(어땠나)|notice:저녁 알림으로 들어옴(질문 1/3)"
+  quick="q2why|q3|notice"></proto-tools>
+
+<div class="app">
+  <app-header title="세 가지 질문" back="none" home="none" step="1/3"></app-header>
+  <main class="screen" id="main">
+    <div id="band"></div>
+    <p class="intro" id="intro"></p>
+    <form class="section" id="qform" novalidate>
+      <fieldset class="choice-list" id="choices">
+        <legend><h2 class="screen-question" id="q"></h2></legend>
+      </fieldset>
+      <fieldset class="choice-list why-box" id="why" hidden>
+        <legend class="section-title" id="why-q">어떤 일이었나요?</legend>
+      </fieldset>
+    </form>
+  </main>
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="next" aria-disabled="true">다음</button>
+    <button type="button" class="text-btn text-btn--block" id="skip">건너뛰기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc;
+  var ans = Store.get('threeQ', null) || {};
+  var step = 1;
+  var next = document.getElementById('next'), choices = document.getElementById('choices'), why = document.getElementById('why');
+
+  function face(k) {   // k: 6(크게 웃음) ~ -6(아쉬움)
+    return '<svg class="face" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
+      '<circle cx="12" cy="12" r="10"/><path d="M8.5 9.5v.5M15.5 9.5v.5"/><path d="M7.5 15.5Q12 ' + (15.5 + k) + ' 16.5 15.5"/></svg>';
+  }
+  // 1번 보기 글은 시범 설계 확인 뒤 확정(uiux 12.3, 가정)
+  var Q = {
+    1: { text: '오늘 정한 끝까지 함께 걸으셨어요?', key: 'q1', opts: [
+      ['end', '네, 끝까지 함께 걸었어요'], ['half', '중간에 마쳤어요'], ['apart', '따로 걸은 구간이 있었어요']] },
+    2: { text: '말 못 하고 참은 일이 있었나요?', key: 'q2', opts: [['yes', '있었다'], ['no', '없었다']] },
+    3: { text: '오늘 나들이는 어땠어요?', key: 'q3', face: true, opts: [
+      ['5', '아주 좋았어요', 6], ['4', '좋았어요', 3], ['3', '보통이었어요', 0], ['2', '조금 아쉬웠어요', -3], ['1', '아쉬웠어요', -6]] }
+  };
+  var WHY = [['say', '말을 못 해서'], ['where', '어디 있는지 몰라서']];
+
+  function row(name, val, label, checked, f) {
+    return '<label class="choice-row' + (f !== undefined ? ' choice-row--face' : '') + '">' +
+      '<input type="radio" name="' + name + '" value="' + val + '"' + (checked ? ' checked' : '') + '>' +
+      (f !== undefined ? face(f) : '') + '<span>' + esc(label) + '</span></label>';
+  }
+  function ready() {
+    var q = Q[step], a = ans[q.key];
+    var ok = !!a && !(step === 2 && a === 'yes' && !ans.q2why);
+    next.setAttribute('aria-disabled', ok ? 'false' : 'true');
+  }
+  function render() {
+    var q = Q[step];
+    document.getElementById('q').textContent = q.text;
+    var stepEl = document.querySelector('.app-header__step');
+    if (stepEl) { stepEl.textContent = '질문 ' + step + '/3'; stepEl.setAttribute('aria-label', '질문 3개 중 ' + step + '번째'); }
+    document.getElementById('intro').textContent = step === 1 ? '답은 서비스를 고치는 데만 쓰고 배우자 · 자녀에게 보이지 않아요. 답하지 않아도 괜찮아요' : '';
+    document.getElementById('intro').hidden = step !== 1;
+    Array.prototype.slice.call(choices.querySelectorAll('.choice-row')).forEach(function (n) { n.remove(); });
+    choices.insertAdjacentHTML('beforeend', q.opts.map(function (o) { return row(q.key, o[0], o[1], ans[q.key] === o[0], q.face ? o[2] : undefined); }).join(''));
+    // 질문 2: '있었다'를 고르면 까닭 고르기
+    Array.prototype.slice.call(why.querySelectorAll('.choice-row')).forEach(function (n) { n.remove(); });
+    var showWhy = step === 2 && ans.q2 === 'yes';
+    why.hidden = !showWhy;
+    if (showWhy) why.insertAdjacentHTML('beforeend', WHY.map(function (o) { return row('q2why', o[0], o[1], ans.q2why === o[0]); }).join(''));
+    next.textContent = '다음';
+    ready();
+  }
+
+  document.getElementById('qform').addEventListener('change', function (e) {
+    var t = e.target;
+    ans[t.name] = t.value;
+    if (t.name === 'q2' && t.value === 'no') delete ans.q2why;
+    Store.set('threeQ', ans);
+    if (t.name === 'q2') render(); else ready();
+  });
+
+  next.addEventListener('click', function () {
+    if (next.getAttribute('aria-disabled') === 'true') return;
+    if (step < 3) { step++; render(); window.scrollTo(0, 0); }
+    else GW.navigateTo('31-남기기완료.html');
+  });
+  document.getElementById('skip').addEventListener('click', function () { GW.navigateTo('31-남기기완료.html'); });
+
+  GW.Proto.onState(function (s) {
+    document.getElementById('band').innerHTML = s === 'notice' ? '<notice-band type="info" text="' + esc(C.threeQ) + '"></notice-band>' : '';
+    if (s === 'q2' || s === 'q2why' || s === 'q3') {
+      step = s === 'q3' ? 3 : 2;
+      if (s === 'q2why') ans.q2 = 'yes';
+      else if (s === 'q2' && ans.q2 === 'yes' && !ans.q2why) delete ans.q2;
+    } else step = 1;
+    render();
+  });
+});
+</script>
+</body>
+</html>

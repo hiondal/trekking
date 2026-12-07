@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!--
+  화면: 50 부모님 휴대폰 연결 끊기 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-090
+  들어옴: 45 맨 아래 글자 단추 [부모님 휴대폰 연결 끊기](연결된 분이 있을 때만)
+  나감: 45([← 뒤로] · [⌂ 처음으로]). 끊은 뒤엔 '끊었어요' 결과를 이 화면에 보임
+  연결을 수락받은 부모님 휴대폰만 끊을 수 있음. 확인 창 필수(GW.UI.confirm, 위험 단추)
+  저장값: Store 'childConn' 갱신(끊은 분 → none)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>부모님 휴대폰 연결 끊기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .choices { display: flex; flex-direction: column; gap: var(--space-s); }
+  .locked-row { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .done-card { display: flex; flex-direction: column; gap: var(--space-s); }
+  .choice-row small { display: block; font: var(--font-body-sm); color: var(--color-success); font-weight: 600; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:엄마 연결됨 · 아빠 연결 전|both:두 분 모두 연결됨|none:연결된 분 없음|done:끊은 뒤(끊었어요)"
+  quick="both|none|done"></proto-tools>
+
+<div class="app">
+  <app-header title="부모님 휴대폰 연결 끊기" back="45-부모님연결요청.html" home="child"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q">어느 분 휴대폰을<br>끊을까요?</h2>
+
+    <section id="pick" class="stack-m">
+      <fieldset class="stack-s">
+        <legend class="sr-only">끊을 분 고르기</legend>
+        <div class="choices" id="choices"></div>
+        <div id="locked" class="locked-row"></div>
+        <p class="field__error" id="pick-err" role="alert" hidden></p>
+      </fieldset>
+      <hr class="divider">
+      <p class="t-body">끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않아요. 새 휴대폰은 시작번호로 다시 연결해요</p>
+    </section>
+
+    <section id="result" class="done-card" role="status" hidden>
+      <p class="t-body t-sub" id="done-sub"></p>
+    </section>
+  </main>
+
+  <div class="bottom-bar" id="bar">
+    <button type="button" class="btn btn--danger" id="cut">연결 끊기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var KEYS = [['wife', D.people.wife.call], ['husband', D.people.husband.call]];
+  var choices = document.getElementById('choices'), locked = document.getElementById('locked');
+  var pickErr = document.getElementById('pick-err');
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var cut = document.getElementById('cut'), conn;
+
+  function connectedKeys() { return KEYS.filter(function (k) { return conn[k[0]] === 'connected'; }); }
+
+  function draw() {
+    var on = connectedKeys(), off = KEYS.filter(function (k) { return conn[k[0]] !== 'connected'; });
+    choices.innerHTML = on.map(function (k) {
+      return '<label class="choice-row"><input type="radio" name="who" value="' + k[0] + '"><span>' + UI.esc(k[1]) + '(연결됨)</span></label>';
+    }).join('');
+    locked.innerHTML = off.map(function (k) {
+      return '<p class="field__locked">' + UI.esc(k[1]) + '는 연결 전이라 끊을 수 없어요</p>';
+    }).join('');
+    cut.hidden = !on.length;
+    document.getElementById('bar').hidden = !on.length;
+    hideErr();
+  }
+  function hideErr() { pickErr.hidden = true; pickErr.textContent = ''; }
+  choices.addEventListener('change', hideErr);
+
+  function showPick() {
+    document.getElementById('pick').hidden = false; document.getElementById('result').hidden = true;
+    document.getElementById('q').innerHTML = '어느 분 휴대폰을<br>끊을까요?';
+  }
+  function showDone(call) {
+    document.getElementById('pick').hidden = true; document.getElementById('result').hidden = false;
+    document.getElementById('q').textContent = '끊었어요';
+    document.getElementById('done-sub').textContent = call + ' 휴대폰 연결';
+    document.getElementById('bar').hidden = true;
+  }
+
+  cut.addEventListener('click', function () {
+    var sel = choices.querySelector('input:checked');
+    if (!sel) {
+      pickErr.innerHTML = ERRSVG + '<span>끊을 분을 골라 주세요</span>'; pickErr.hidden = false;
+      var f = choices.querySelector('input'); if (f) f.focus(); return;
+    }
+    var key = sel.value, call = KEYS.filter(function (k) { return k[0] === key; })[0][1];
+    GW.UI.confirm({ title: call + ' 휴대폰 연결을 끊을까요?', body: '끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않아요', ok: '연결 끊기', cancel: '아니요', danger: true })
+      .then(function (yes) {
+        if (!yes) return;
+        conn[key] = 'none';
+        var saved = Store.get('childConn', null) || { wife: 'connected', husband: 'none' };
+        saved[key] = 'none'; Store.set('childConn', saved);
+        showDone(call);
+      });
+  });
+
+  GW.Proto.onState(function (s) {
+    var saved = Store.get('childConn', null) || { wife: 'connected', husband: 'none' };
+    conn = s === 'both' ? { wife: 'connected', husband: 'connected' }
+         : (s === 'none' || s === 'done') ? { wife: 'none', husband: 'none' } : saved;
+    showPick(); draw();
+    if (s === 'none') {
+      locked.insertAdjacentHTML('beforeend', '<p class="t-body t-sub">끊을 수 있는 연결이 없어요</p>');
+    }
+    if (s === 'done') showDone(D.people.wife.call);
+  });
+});
+</script>
+</body>
+</html>

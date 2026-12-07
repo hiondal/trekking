@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<!--
+  화면: 09 자녀 연결 요청 (uiux 3.1 · 5.2)
+  스토리: UFR-MEMB-110
+  들어옴: 07 메인 연결 요청 띠 [보기]
+  나감: 10 자녀에게 보이는 것([수락하기]) · 07 메인([거절하기] 확인 창 없이 + '거절했어요') · 07([← 뒤로] · [⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  넘겨 주는 값: Store 'childRequest' = false(처리됨) · Store 'childAccepted' = true/false
+  거절 알림: Store 'toastNext' = '거절했어요'(07 이 읽어 띄우면 좋음. 07 은 견본이라 고치지 않음)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>자녀 연결 요청 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .can-list { display: flex; flex-direction: column; gap: var(--space-sm); }
+  .can-list li { display: flex; align-items: flex-start; gap: var(--space-sm); font: var(--font-body); }
+  .can-list svg { width: var(--size-icon); height: var(--size-icon); flex: none; margin-top: 3px; }
+  .can-list--yes svg { color: var(--color-success); }
+  .can-list--no svg { color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(그림대로)|busy:수락하는 중|declined:거절함(07 으로 가기 전)"
+  quick="busy|declined"></proto-tools>
+
+<div class="app">
+  <app-header title="자녀 연결 요청" back="07-메인.html"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q"></h2>
+
+    <section class="section" aria-labelledby="yes-title">
+      <h3 class="section-title" id="yes-title">수락하면 자녀가 할 수 있는 것</h3>
+      <ul class="can-list can-list--yes">
+        <li><app-icon name="check"></app-icon><span>응원 한 줄 보내기</span></li>
+        <li><app-icon name="check"></app-icon><span>두 분이 켜 둔 것만 보기</span></li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="no-title">
+      <h3 class="section-title" id="no-title">수락해도 보이지 않는 것</h3>
+      <ul class="can-list can-list--no">
+        <li><app-icon name="close"></app-icon><span>지금 어디 있는지</span></li>
+        <li><app-icon name="close"></app-icon><span>누가 먼저 쉬자고 했는지</span></li>
+      </ul>
+    </section>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="accept">수락하기</button>
+    <button type="button" class="btn btn--secondary" id="decline">거절하기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var $ = function (id) { return document.getElementById(id); };
+  var child = D.people.child;
+  $('q').innerHTML = UI.esc(child.call + '(' + child.name + ')이') + '<br>연결을 요청했어요';
+
+  var timer = null;
+  function reset() {
+    clearTimeout(timer);
+    UI.busy($('accept'), false);
+    $('accept').removeAttribute('aria-disabled');
+    $('decline').removeAttribute('aria-disabled');
+  }
+
+  function accept() {
+    if ($('accept').getAttribute('aria-busy') === 'true') return;
+    UI.busy($('accept'), true, '수락하는 중');
+    Store.set('childRequest', false);
+    Store.set('childAccepted', true);
+    // 수락하면 10 은 모두 꺼진 채로 시작
+    Store.set('childVisible', { cheer: false, finished: false, restCount: false });
+    timer = setTimeout(function () { GW.navigateTo('10-자녀에게보이는것.html'); }, 500);
+  }
+  function decline() {
+    Store.set('childRequest', false);
+    Store.set('childAccepted', false);
+    UI.toastNext('거절했어요', GW.MAIN);   // 07 에서도 한 번 더 띄움
+    UI.toast('거절했어요');
+    $('accept').setAttribute('aria-disabled', 'true');
+    $('decline').setAttribute('aria-disabled', 'true');
+    timer = setTimeout(function () { GW.navigateTo(GW.MAIN); }, 1500);
+  }
+
+  $('accept').addEventListener('click', function () { if ($('accept').getAttribute('aria-disabled') !== 'true') accept(); });
+  $('decline').addEventListener('click', function () { if ($('decline').getAttribute('aria-disabled') !== 'true') decline(); });
+
+  GW.Proto.onState(function (state) {
+    reset();
+    if (state === 'busy') UI.busy($('accept'), true, '수락하는 중');
+    if (state === 'declined') {
+      $('accept').setAttribute('aria-disabled', 'true');
+      $('decline').setAttribute('aria-disabled', 'true');
+    }
+  });
+});
+</script>
+</body>
+</html>

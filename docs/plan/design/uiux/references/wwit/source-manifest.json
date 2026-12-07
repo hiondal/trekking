@@ -1,0 +1,53 @@
+{
+  "assets": [
+    {
+      "contentType": "image/png",
+      "id": "8511a521f6a10486",
+      "kind": "image",
+      "name": "29cm_review_03.PNG",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/8511a521f6a10486.PNG",
+      "url": "https://wwit.design//images/posts/29cm/29cm_review_03.PNG"
+    },
+    {
+      "contentType": "image/png",
+      "id": "37106f171fd8267b",
+      "kind": "image",
+      "name": "ohouse_mypage_19_review.PNG",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/37106f171fd8267b.PNG",
+      "url": "https://wwit.design//images/posts/ohouse/ohouse_mypage_19_review.PNG"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "45b501540ecc4751",
+      "kind": "image",
+      "name": "pillyze_writereview_01_bottomsheet.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/45b501540ecc4751.webp",
+      "url": "https://wwit.design//images/posts/pillyze/05_writereview/pillyze_writereview_01_bottomsheet.webp"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "9e7002bd60205300",
+      "kind": "image",
+      "name": "pillyze_writereview_07.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/9e7002bd60205300.webp",
+      "url": "https://wwit.design//images/posts/pillyze/05_writereview/pillyze_writereview_07.webp"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "1c2bcaa7e7d5c1ad",
+      "kind": "image",
+      "name": "pillyze_writereview_03.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/1c2bcaa7e7d5c1ad.webp",
+      "url": "https://wwit.design//images/posts/pillyze/05_writereview/pillyze_writereview_03.webp"
+    },
+    {
+      "contentType": "image/webp",
+      "id": "0b0bd51c8fc8ed32",
+      "kind": "image",
+      "name": "tada_ride_14_review.webp",
+      "path": "/var/folders/7n/jpl14_r160g2zz7b639dq2_80000gn/T/browser-use/assets/ec6d29e1-723e-4d7c-a75e-1ba0c3999f79/0b0bd51c8fc8ed32.webp",
+      "url": "https://wwit.design//images/posts/tada/tada_ride_14_review.webp"
+    }
+  ],
+  "failures": []
+}

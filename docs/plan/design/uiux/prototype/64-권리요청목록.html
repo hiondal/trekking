@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!--
+  화면: 64 권리 요청 목록 (uiux 3.3 · 5.9)
+  스토리: AFR-MEMB-010, NFR-COMM-050
+  들어옴: 60 로그인(개인정보 열람 역할) · 왼쪽 메뉴
+  나감: 60([로그아웃])
+  머리줄: 운영 머리줄 + 왼쪽 메뉴 240px
+  글자: 운영자 화면 16px 허용(D-15, body.admin)
+  꼭 지킬 것: 개인정보 열람 역할만 열 수 있음(코스 관리 역할이면 "이 화면을 볼 수 있는 역할이 아니에요").
+              받은 날 + 7일째 '기한 임박', 10일을 넘기지 않게 맨 위. 일괄 삭제는 확인 창("12건을 지우면 되살릴 수 없어요").
+              '추억 지도로 남기기' 동의 경로는 일괄 삭제에서 빠짐
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>권리 요청 목록 - 같이걷길 운영</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 운영자 공통 모양(머리줄 · 메뉴 · 작은 단추 · 표 · .mark)은 common.css 22절 */
+
+  .process textarea.input { min-height: 96px; padding: var(--space-sm); resize: vertical; }
+  .purge__meta { color: var(--color-text-sub); }
+  .result-line { display: flex; align-items: center; gap: var(--space-xs); color: var(--color-success); font-weight: 600; }
+  .result-line svg { width: 20px; height: 20px; }
+</style>
+</head>
+<body class="admin">
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(개인정보 열람 역할)|noself:본인 확인 안 하고 처리(막힘)|done:처리 완료 · 결과 알림|purged:일괄 삭제함|blocked:코스 관리 역할로 열었을 때(막힘)"
+  quick="done|purged|blocked"></proto-tools>
+
+<div class="app">
+  <admin-top></admin-top>
+  <div class="admin-layout">
+    <admin-nav></admin-nav>
+    <main class="admin-main" id="main">
+      <h1 class="admin-title">권리 요청 목록</h1>
+
+      <section class="blocked" id="blocked" hidden>
+        <p class="field__error" role="alert" id="blocked-msg"></p>
+      </section>
+
+      <div id="content" class="stack-m">
+        <div class="table-wrap">
+          <table class="admin-table">
+            <caption>받은 요청(기한 임박이 맨 위)</caption>
+            <thead><tr><th scope="col">받은 날</th><th scope="col">요청 종류</th><th scope="col">요청한 분</th><th scope="col">상태</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+
+        <form class="admin-panel process" id="process-form" novalidate aria-labelledby="process-title">
+          <h2 class="admin-panel__title" id="process-title">처리 등록</h2>
+          <p class="admin-sub" id="process-target"></p>
+          <label class="check-row"><input type="checkbox" id="p-self" aria-describedby="p-self-err">본인 확인</label>
+          <p class="field__error" id="p-self-err" hidden></p>
+          <div class="field">
+            <label class="field__label" for="p-body">처리 내용</label>
+            <textarea class="input" id="p-body"></textarea>
+          </div>
+          <p class="result-line" id="p-result" role="status" hidden></p>
+          <div><button type="submit" class="btn btn--primary">처리 완료 · 결과 알리기</button></div>
+        </form>
+
+        <section class="admin-panel" aria-labelledby="purge-title">
+          <h2 class="admin-panel__title" id="purge-title">보유 기간 지난 경로 일괄 삭제(자동 삭제 켜지기 전 임시)</h2>
+          <p class="purge__meta" id="purge-meta"></p>
+          <p class="admin-sub">'추억 지도로 남기기'에 동의한 경로는 빠져요</p>
+          <div><button type="button" class="btn btn--danger" id="purge">지금 지우기</button></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+
+  var op0 = GW.adminInit('privacy');
+  var R = D.operator.rights;
+  /* 받은 날 · 요청한 분 · 일괄 삭제 대상 수 · 마지막 실행(DATA.operator.rightsRows · purge) */
+  var ROWS = D.operator.rightsRows.map(function (x, i) {
+    return { got: x.got, item: R[i].item, due: R[i].due, urgent: !!R[i].urgent,
+      who: (x.couple || D.coupleName) + ' · ' + D.people[x.who].call, state: R[i].urgent ? '처리 전' : R[i].due };
+  });
+  var PURGE = { count: D.operator.purge.count, last: D.operator.purge.last, by: D.operator.staff[1].name.replace('운영자 ', '') };
+  var purged = false;
+
+  function render(state) {
+    // 역할: 코스 관리면 막힘 화면
+    var op = state === 'blocked' ? GW.operatorOf('course') : (state === 'default' ? op0 : GW.operatorOf('privacy'));
+    GW.paintAdmin(op);
+    var isBlocked = op.role !== 'privacy';
+    document.getElementById('blocked').hidden = !isBlocked;
+    document.getElementById('blocked-msg').innerHTML = isBlocked ? icon('warning') + '<span>이 화면을 볼 수 있는 역할이 아니에요</span>' : '';
+    document.getElementById('content').hidden = isBlocked;
+    if (isBlocked) return;
+
+    var done = state === 'done';
+    purged = state === 'purged';
+    document.getElementById('rows').innerHTML = ROWS.map(function (r, i) {
+      var st = (done && i === 0) ? '<span class="mark mark--ok">' + icon('check') + '처리 완료</span>'
+        : r.urgent ? '<span class="mark mark--urgent">' + icon('warning') + '기한 임박(' + esc(r.due) + ')</span> ' + esc(r.state)
+        : esc(r.state);
+      return '<tr><td>' + esc(r.got) + '</td><td>' + esc(r.item) + '</td><td>' + esc(r.who) + '</td><td>' + st + '</td></tr>';
+    }).join('');
+    document.getElementById('process-target').textContent = '처리할 요청: ' + ROWS[0].item + ' · ' + ROWS[0].who;
+
+    var selfErr = document.getElementById('p-self-err');
+    var cb = document.getElementById('p-self');
+    cb.checked = done;
+    selfErr.hidden = state !== 'noself';
+    selfErr.innerHTML = state === 'noself' ? icon('warning') + '<span>본인 확인을 해 주세요</span>' : '';
+    var res = document.getElementById('p-result');
+    res.hidden = !done;
+    res.innerHTML = done ? icon('check') + '<span>요청한 분께 보낸 알림: "' + esc(C.sms.rightsDone) + '"</span>' : '';
+
+    document.getElementById('purge-meta').textContent = purged
+      ? '대상 0건 · 마지막 실행 오늘 · 처리자 ' + PURGE.by
+      : '대상 ' + PURGE.count + '건 · 마지막 실행 ' + PURGE.last + ' · 처리자 ' + PURGE.by;
+    document.getElementById('purge').disabled = purged;
+  }
+
+  document.getElementById('process-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!document.getElementById('p-self').checked) { GW.Proto.setState('noself'); document.getElementById('p-self').focus(); return; }
+    GW.Proto.setState('done');
+  });
+
+  // 일괄 삭제: 늘 확인 창(위험 단추)
+  document.getElementById('purge').addEventListener('click', function () {
+    GW.UI.confirm({
+      title: PURGE.count + '건을 지우면 되살릴 수 없어요',
+      ok: '지우기', cancel: '그만두기', danger: true
+    }).then(function (yes) { if (yes) GW.Proto.setState('purged'); });
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

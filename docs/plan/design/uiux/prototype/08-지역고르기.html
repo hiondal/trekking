@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!--
+  화면: 08 지역 고르기 (uiux 3.1 · 5.2)
+  스토리: UFR-CRSE-010
+  들어옴: 07 메인 [지역 바꾸기]
+  나감: 07 메인([이 지역으로] 고른 지역 저장 · [닫기] 바꾸지 않음)
+  머리줄: 없음(07 메인 위에 올라오는 아래 창 모양)
+  넘겨 주는 값: Store 'region'(권역 이름). 위치 권한은 묻지 않음
+  구현: 아래 창을 <dialog> 부품(bottom-sheet)이 아닌 화면 안 판으로 그림 → 시험 도구 상태 바꾸기가 눌림(모달이 막지 않음)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>지역 고르기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  main.sheet-page { padding: 0; gap: 0; position: relative; justify-content: flex-end; min-height: calc(100dvh - var(--proto-h)); }
+  .behind { position: absolute; inset: 0; background: var(--color-map-fallback); padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-m); }
+  .behind::after { content: ''; position: absolute; inset: 0; background: var(--color-bg-dark); opacity: 0.6; }
+  .behind .skeleton { height: 56px; }
+  .behind .skeleton.tall { height: 220px; }
+  .sheet-panel { position: relative; z-index: 1; margin-top: var(--space-xxxl); background: var(--color-surface); border-radius: var(--radius-l) var(--radius-l) 0 0; box-shadow: var(--shadow-3); }
+  .region-name { display: flex; flex-direction: column; }
+  .choice-row { align-items: center; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(저장된 지역 고름)|noregion:지역 아직 안 고름|east:다른 지역 고름(서울 동부)"
+  quick="noregion|east"></proto-tools>
+
+<div class="app">
+  <h1 class="sr-only">지역 고르기</h1>
+  <main class="screen sheet-page" id="main">
+    <div class="behind" aria-hidden="true">
+      <div class="skeleton"></div><div class="skeleton tall"></div><div class="skeleton"></div>
+    </div>
+
+    <section class="sheet-panel" role="dialog" aria-labelledby="sheet-title">
+      <div class="sheet__inner">
+        <h2 class="sheet__title" id="sheet-title" tabindex="-1">어느 쪽에서 걸을까요?</h2>
+        <div class="stack-s" id="regions" role="radiogroup" aria-labelledby="sheet-title"></div>
+        <div class="btn-stack">
+          <button type="button" class="btn btn--primary" id="pick">이 지역으로</button>
+          <button type="button" class="btn btn--secondary" id="close">닫기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var $ = function (id) { return document.getElementById(id); };
+
+  // 권역 6칸(64px 행). 첫 권역은 '(북한산 · 도봉산 쪽)' 풀이가 붙음
+  $('regions').innerHTML = D.regions.map(function (r) {
+    return '<label class="choice-row"><input type="radio" name="region" value="' + UI.esc(r.name) + '">' +
+      '<span class="region-name"><span>' + UI.esc(r.name) + '</span>' +
+      (r.detail ? '<span class="t-sm t-sub">' + UI.esc(r.detail) + '</span>' : '') + '</span></label>';
+  }).join('');
+
+  var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="region"]'));
+  function chosen() { var c = radios.filter(function (r) { return r.checked; })[0]; return c ? c.value : null; }
+  function setPick() {
+    // 고르기 전에는 [이 지역으로]를 쓸 수 없음 표시
+    if (chosen()) $('pick').removeAttribute('aria-disabled'); else $('pick').setAttribute('aria-disabled', 'true');
+  }
+  function select(name) { radios.forEach(function (r) { r.checked = (r.value === name); }); setPick(); }
+
+  radios.forEach(function (r) { r.addEventListener('change', setPick); });
+  $('pick').addEventListener('click', function () {
+    var v = chosen();
+    if (!v) return;
+    Store.set('region', v);        // 고른 지역은 저장되어 다음에도 그대로
+    GW.navigateTo(GW.MAIN);
+  });
+  $('close').addEventListener('click', function () { GW.navigateTo(GW.MAIN); });
+
+  GW.Proto.onState(function (state) {
+    if (state === 'noregion') select(null);
+    else if (state === 'east') select('서울 동부');
+    else select(Store.get('region'));
+  });
+});
+</script>
+</body>
+</html>

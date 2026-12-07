@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<!--
+  화면: 28 한 줄 후기 쓰기 (uiux 3.1 · 5.6)
+  스토리: UFR-WALK-190 · 200 · 220
+  들어옴: 27 나들이 결과 [후기 남기기] · 32 추억 상세 [후기 남기기](C)
+  나감: 27 나들이 결과(남김 → ✓) · 07 메인([⌂ 메인으로], 쓰던 글 있으면 확인 창)
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  자동 저장: 쓰던 한 줄을 GW.saveFormData로 남김(남기기 · [메인으로 가기] 때 지움)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한 줄 후기 쓰기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .counter { font: var(--font-body-sm); color: var(--color-text-sub); text-align: right; }
+  .review-input { min-height: 64px; }
+  .stars { display: flex; gap: var(--space-xs); }
+  .star-btn { width: 52px; height: 52px; border-radius: var(--radius-s); display: inline-flex; align-items: center; justify-content: center; color: var(--color-text-muted); background: none; }
+  .star-btn svg { width: 40px; height: 40px; }
+  .star-btn[aria-pressed="true"] { color: var(--color-rest); }
+  .star-btn[aria-pressed="true"] svg { fill: currentColor; }
+  .star-btn:active { background: var(--color-primary-soft); }
+  .mic-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could
+  states="default:기본(새로 쓰기)|typing:쓰는 중(22 / 60자)|empty:한 줄이 비어 [남기기] 누름|edit:이미 쓴 후기 고치기|starsonly:별점만 고름(남기기 막힘)|saving:남기는 중|micdenied:(C) 말로 쓰기 · 마이크 허용 없음"
+  quick="typing|empty|edit"></proto-tools>
+
+<div class="app">
+  <app-header title="한 줄 후기 쓰기" back="27-나들이결과.html"></app-header>
+  <main class="screen" id="main">
+    <h2 class="screen-question" id="q"></h2>
+
+    <form class="section" id="review-form" novalidate>
+      <div class="field">
+        <label class="sr-only" for="text">한 줄 후기</label>
+        <input class="input review-input" id="text" name="text" type="text" maxlength="60" autocomplete="off" placeholder="한 줄로 마음을 전해요">
+        <p class="counter" id="counter" aria-live="polite">0 / 60자</p>
+        <p class="field__error" id="err" role="alert" hidden><app-icon name="warning"></app-icon><span></span></p>
+      </div>
+
+      <div class="chips could is-flex" id="presets" role="group" aria-label="고르는 문구"></div>
+      <div class="mic-row could is-flex">
+        <button type="button" class="btn btn--secondary" id="mic"><app-icon name="phone"></app-icon>말로 쓰기</button>
+      </div>
+      <div class="could is-block" id="mic-denied" hidden>
+        <p class="field__error"><app-icon name="warning"></app-icon><span>말로 쓰려면 허용이 필요해요</span></p>
+        <button type="button" class="text-btn" id="open-settings">설정 열기</button>
+      </div>
+
+      <hr class="divider">
+
+      <div class="field" role="group" aria-labelledby="stars-label">
+        <p class="field__label" id="stars-label">별점(고르고 싶을 때만)</p>
+        <div class="stars" id="stars"></div>
+      </div>
+    </form>
+  </main>
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="save">남기기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, icon = GW.icon;
+  var input = document.getElementById('text'), counter = document.getElementById('counter');
+  var err = document.getElementById('err'), save = document.getElementById('save');
+  var starsBox = document.getElementById('stars'), stars = 0, saving = false;
+  var existing = Store.get('review');            // 이미 쓴 후기(있으면 '고치기')
+
+  document.getElementById('q').textContent = Store.partner().call + '에게 한 줄';
+
+  // 별 5개: 같은 별을 다시 누르면 지움
+  starsBox.innerHTML = [1, 2, 3, 4, 5].map(function (n) {
+    return '<button type="button" class="star-btn" data-n="' + n + '" aria-pressed="false" aria-label="별 ' + n + '개">' + icon('star') + '</button>';
+  }).join('');
+  function paintStars() {
+    Array.prototype.forEach.call(starsBox.children, function (b) {
+      b.setAttribute('aria-pressed', +b.getAttribute('data-n') <= stars ? 'true' : 'false');
+    });
+  }
+  starsBox.addEventListener('click', function (e) {
+    var b = e.target.closest('.star-btn'); if (!b) return;
+    var n = +b.getAttribute('data-n'); stars = stars === n ? 0 : n; paintStars(); showError(false);
+  });
+
+  // 고르는 문구(C)
+  document.getElementById('presets').innerHTML = D.reviewPresets.map(function (t) {
+    return '<button type="button" class="chip" data-t="' + UI.esc(t) + '" aria-pressed="false">' + UI.esc(t) + '</button>';
+  }).join('');
+  document.getElementById('presets').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    input.value = b.getAttribute('data-t'); update(); input.focus();
+  });
+
+  function showError(on) {
+    err.hidden = !on;
+    if (on) err.querySelector('span').textContent = '한 줄을 써 주세요';
+    input.setAttribute('aria-invalid', on ? 'true' : 'false');
+    if (on) input.setAttribute('aria-describedby', 'err'); else input.removeAttribute('aria-describedby');
+  }
+  function update() {
+    var n = input.value.length;
+    counter.textContent = n + ' / 60자';
+    var empty = !input.value.trim();
+    save.setAttribute('aria-disabled', empty ? 'true' : 'false');
+    if (!empty) showError(false);
+    Array.prototype.forEach.call(document.querySelectorAll('#presets .chip'), function (c) {
+      c.setAttribute('aria-pressed', c.getAttribute('data-t') === input.value ? 'true' : 'false');
+    });
+  }
+  input.addEventListener('input', update);
+  // 쓰던 글 자동 저장(새로 고침 · 다른 화면 다녀와도 남음). 남기거나 '메인으로 가기'를 고르면 지움
+  var FORM = 'review-form';
+  input.addEventListener('input', function () { GW.saveFormData(FORM); });
+  function dropDraft() { Store.remove('form.' + FORM); }
+
+  function doSave() {
+    if (saving) return;
+    if (!input.value.trim()) { showError(true); input.focus(); return; }
+    saving = true; UI.busy(save, true, '남기는 중');
+    setTimeout(function () {
+      var first = !(Store.get('earned', {}) || {}).review;      // 점수는 한 번만
+      Store.set('review', { text: input.value.trim(), stars: stars || null });
+      dropDraft();
+      Store.update('left', function (l) { l = l || {}; l.review = true; return l; });
+      if (first) {
+        Store.update('earned', function (e) { e = e || {}; e.review = 20; return e; });
+        Store.set('points', (Store.get('points') || 0) + 20);
+        Store.update('pointAdds', function (a) { a = a || []; a.unshift({ date: D.record.date.replace(/\(.\)/, ''), reason: '트래킹 후기', point: 20 }); return a; });
+        UI.toast('+20점 · 트래킹 후기');
+      }
+      setTimeout(function () { GW.navigateTo('27-나들이결과.html', { left: 'review' }); }, first ? 900 : 200);
+    }, 500);
+  }
+  save.addEventListener('click', doSave);
+  document.getElementById('review-form').addEventListener('submit', function (e) { e.preventDefault(); doSave(); });
+
+  // 쓰다가 [⌂ 메인으로] → 확인 창
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[href="' + GW.MAIN + '"]');
+    if (!a || !input.value.trim() || saving) return;
+    e.preventDefault();
+    UI.confirm({ title: '쓰던 내용이 사라져요', body: '메인으로 가면 쓰던 한 줄이 지워져요', ok: '메인으로 가기', cancel: '계속 쓰기' })
+      .then(function (yes) { if (yes) { dropDraft(); location.href = GW.MAIN; } });
+  });
+
+  // 말로 쓰기(C): 마이크 허용 없음
+  document.getElementById('mic').addEventListener('click', function () { GW.Proto.setState('micdenied'); });
+  document.getElementById('open-settings').addEventListener('click', function () { UI.toast('휴대폰 설정에서 마이크를 허용해 주세요'); });
+
+  GW.Proto.onState(function (state) {
+    saving = false; UI.busy(save, false); save.removeAttribute('aria-busy');
+    showError(false); stars = 0; input.value = '';
+    document.getElementById('mic-denied').hidden = state !== 'micdenied';
+    document.getElementById('save').textContent = '남기기';
+    if (state === 'typing') input.value = D.reviews[0].text;
+    if (state === 'edit' || (state === 'default' && existing)) {
+      var r = existing || { text: D.reviews[0].text, stars: 5 };
+      input.value = r.text; stars = r.stars || 0;
+      document.getElementById('save').textContent = '고쳐서 남기기';
+    }
+    if (state === 'default' && !existing && GW.restoreFormData(FORM)) input.value = input.value.slice(0, 60);
+    if (state === 'starsonly') stars = 4;
+    paintStars(); update();
+    if (state === 'empty' || state === 'starsonly') showError(true);
+    if (state === 'saving') { input.value = D.reviews[0].text; update(); UI.busy(save, true, '남기는 중'); }
+  });
+});
+</script>
+</body>
+</html>

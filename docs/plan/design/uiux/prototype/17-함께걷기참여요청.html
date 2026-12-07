@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!--
+  화면: 17 함께 걷기 참여 요청 (uiux 3.1 · 5.4) — 배우자 휴대폰 화면
+  스토리: UFR-WALK-010
+  들어옴: 함께 걷자는 알림 · 앱을 열면 07 메인보다 먼저 보임
+  나감: 18 위치 동의([참여할게요]) · 11([코스 자세히 보기]) · 07([← 뒤로] · [⌂ 메인으로])
+  머리줄: 기본
+  넘겨 받는 값: { courseId }(없으면 마지막으로 본 코스)  /  넘겨 주는 값: 11 · 18 에 { courseId }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>함께 걷기 참여 요청 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .from-line { font: var(--font-body); font-weight: 600; color: var(--color-primary); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:앱을 열면 보임|notified:알림으로 들어옴(알림 문구 띠)|busy:참여하는 중"
+  quick="notified|busy"></proto-tools>
+
+<div class="app">
+  <app-header title="함께 걷기 참여 요청" back="07-메인.html"></app-header>
+  <main class="screen" id="main">
+    <div id="notice"></div>
+    <h2 class="screen-question">같은 길을 함께 걸어요</h2>
+    <p class="from-line" id="from"></p>
+    <div id="photo"></div>
+    <section class="section" aria-label="코스 정보">
+      <p class="t-h2" id="name"></p>
+      <p class="t-body" id="meta"></p>
+    </section>
+    <div class="btn-stack">
+      <button type="button" class="btn btn--primary" id="join">참여할게요</button>
+      <a class="btn btn--secondary" id="see" href="11-코스상세.html">코스 자세히 보기</a>
+    </div>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc;
+  var pd = GW.getPageData() || {};
+  var req = Store.get('walkRequest', null);
+  var id = pd.courseId || (req && req.courseId) || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var c = D.courses[id];
+  var btn = document.getElementById('join');
+  var timer = null;
+
+  document.getElementById('from').textContent = Store.me().call + '가 보냈어요';
+  document.getElementById('photo').innerHTML = '<proto-img name="' + c.img + '" ratio="16/9"></proto-img>';
+  document.getElementById('name').textContent = c.name;
+  document.getElementById('meta').textContent = c.distance + ' · 예상 ' + c.time + ' · 쉼터 ' + c.shelters.length + '곳';
+  document.getElementById('see').addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('11-코스상세.html', { courseId: id }); });
+
+  function go() { GW.navigateTo('18-위치동의.html', { courseId: id, from: '17' }); }
+  function render(state) {
+    clearTimeout(timer);
+    UI.busy(btn, false);
+    document.getElementById('notice').innerHTML = state === 'notified'
+      ? '<notice-band type="info" text="' + esc(C.fill(C.walkRequest, { course: c.name })) + '"></notice-band>' : '';
+    if (state === 'busy') UI.busy(btn, true, '참여하는 중');
+  }
+  btn.addEventListener('click', function () {
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    UI.busy(btn, true, '참여하는 중');
+    var r = Store.get('walkRequest', null) || { courseId: id, from: Store.get('me') };
+    r.joined = true; Store.set('walkRequest', r);
+    timer = setTimeout(go, 600);
+  });
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

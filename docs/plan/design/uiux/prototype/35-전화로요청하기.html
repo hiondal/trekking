@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!--
+  화면: 35 전화로 요청하기 (uiux 3.1 · 5.7 · D-14)
+  스토리: UFR-MEMB-130
+  들어옴: 34 내 정보([전화로 요청하기])
+  나감: 휴대폰 기본 전화(고객 센터) · 34 내 정보(아래 창 닫으면)
+  모양: 34 위에 올라오는 아래 창(와이어프레임). 바탕은 34 내용을 그대로 깔고, 창이 열린 채로 시작
+  위치 동의 철회를 앱 안에서 바로 하는 단추는 두지 않음(전화로만)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>전화로 요청하기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .facts, .agrees { list-style: none; display: flex; flex-direction: column; gap: var(--space-xs); font: var(--font-body); }
+  .agrees { gap: var(--space-s); }
+  .agrees li { display: flex; align-items: flex-start; gap: var(--space-s); }
+  .agrees svg { width: 24px; height: 24px; flex: none; margin-top: 4px; color: var(--color-primary); }
+  .keep-note { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .req-list { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-s); }
+  .req-list legend { padding: 0; }
+  .req-done { display: flex; flex-direction: column; gap: var(--space-m); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could
+  states="default:기본(항목 고르기 전)|picked:항목을 고름|received:전화 건 뒤 요청 접수 안내"
+  quick="picked|received"></proto-tools>
+
+<div class="app">
+  <app-header title="내 정보" back="34-내정보.html"></app-header>
+  <!-- 바탕: 34 내 정보(아래 창 뒤에 흐리게 보임) -->
+  <main class="screen" id="main" aria-label="내 정보(아래 창 뒤 화면)">
+    <section class="section">
+      <h2 class="screen-question" id="who"></h2>
+      <ul class="facts"><li id="pace"></li><li>이 휴대폰: 연결됨(12월 1일부터)</li></ul>
+    </section>
+    <hr class="divider">
+    <section class="section">
+      <h2 class="section-title">동의한 것</h2>
+      <ul class="agrees" id="agrees"></ul>
+      <p class="keep-note">위치 기록은 나들이가 끝난 뒤 90일 두어요<br>(추억 지도로 남기기를 고르면 1년)</p>
+    </section>
+  </main>
+</div>
+
+<bottom-sheet id="req" title="무엇을 요청할까요?" no-close>
+  <form id="req-form" class="stack-m" novalidate>
+    <fieldset class="req-list" id="req-opts" aria-label="요청 항목"></fieldset>
+    <p class="t-body t-strong">10일 안에 처리해 드려요</p>
+    <div class="btn-stack">
+      <a class="btn btn--primary" id="call" href="tel:15880000" aria-disabled="true"><app-icon name="phone"></app-icon>전화 걸기</a>
+      <p class="btn-reason t-center" id="call-reason">요청할 일을 하나 골라 주세요</p>
+      <button type="button" class="btn btn--secondary" data-close>닫기</button>
+    </div>
+  </form>
+  <div class="req-done" id="req-done" hidden role="status">
+    <p class="t-h3">요청을 받았어요. 10일 안에 처리해 드려요</p>
+    <p class="t-body">처리 결과는 알림으로 알려 드려요</p>
+    <button type="button" class="btn btn--primary" data-close>닫기</button>
+  </div>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI, icon = GW.icon;
+  var sheet = document.getElementById('req'), call = document.getElementById('call');
+  var OPTS = [
+    ['fix', '내 정보 고치기'], ['erase', '내 정보 지우기'], ['stop', '내 정보 쓰지 않게 하기(처리정지)'],
+    ['trackdel', '내 위치 기록 지우기'], ['locstop', '위치 동의 그만하기'], ['locrec', '내 위치를 쓰고 준 기록 보기'],
+    ['mapoff', '추억 지도 끄기', true], ['optoff', '선택 동의 끄기']
+  ];
+  var picked = null;
+
+  // 바탕(34)
+  var p = Store.me();
+  document.getElementById('who').textContent = p.call + ' · ' + p.age;
+  document.getElementById('pace').textContent = '걸음 빠르기: ' + p.pace;
+  document.getElementById('agrees').innerHTML = ['개인정보 이용(12월 1일)', '걸음 빠르기 정보 이용(12월 1일)', '위치 이용(12월 13일)']
+    .map(function (t) { return '<li>' + icon('check') + '<span>' + t + '</span></li>'; }).join('');
+  call.setAttribute('href', 'tel:' + D.supportPhone.replace(/\D/g, ''));
+
+  var box = document.getElementById('req-opts');
+  box.innerHTML = '<legend class="sr-only">요청 항목</legend>' + OPTS.map(function (o) {
+    return '<label class="choice-row' + (o[2] ? ' could is-flex' : '') + '"><input type="radio" name="req" value="' + o[0] + '"><span>' + o[1] + '</span></label>';
+  }).join('');
+
+  function setPicked(v) {
+    picked = v;
+    var on = !!v;
+    call.setAttribute('aria-disabled', on ? 'false' : 'true');
+    document.getElementById('call-reason').hidden = on;
+  }
+  box.addEventListener('change', function (e) { setPicked(e.target.value); });
+
+  function received() {
+    document.getElementById('req-form').hidden = true;
+    document.getElementById('req-done').hidden = false;
+    // 접수 기록: 항목 · 시각(운영자 64 에서 봄)
+    Store.set('rightsRequest', { item: picked || 'fix', at: new Date().toISOString() });
+  }
+  call.addEventListener('click', function (e) {
+    if (call.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+    received();            // 전화 앱은 그대로 열리고, 동시에 요청 접수 안내
+  });
+
+  // 아래 창을 닫으면 34 로
+  sheet.addEventListener('sheetclose', function () { GW.navigateTo('34-내정보.html'); });
+
+  GW.Proto.onState(function (state) {
+    document.getElementById('req-form').hidden = false;
+    document.getElementById('req-done').hidden = true;
+    Array.prototype.forEach.call(box.querySelectorAll('input'), function (i) { i.checked = false; });
+    setPicked(null);
+    if (state === 'picked' || state === 'received') {
+      var r = box.querySelector('input[value="trackdel"]'); r.checked = true; setPicked('trackdel');
+    }
+    if (state === 'received') received();
+    if (!sheet._dlg.open) sheet.open(document.body);
+  });
+});
+</script>
+</body>
+</html>

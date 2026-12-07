@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<!--
+  화면: 43 두 분 정보 준비 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-020
+  들어옴: 42([다음], 두 분 모두 '문자 수신 확인 완료')
+  나감: 44 시작 문자 결과([준비 끝]) · 42([← 뒤로])
+  머리줄: [← 뒤로] + 단계 3/4
+  넘겨 주는 값: Store 'proxy'.info = { couple, members:[{call, age, pace}], region }
+  병명 · 통증 · 몸 상태 칸 없음. '상 · 중 · 하' 글자 없음
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>두 분 정보 준비 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .member { display: flex; flex-direction: column; gap: var(--space-m); }
+  .member__title { font: var(--font-h2); }
+  .grp { display: flex; flex-direction: column; gap: var(--space-s); }
+  .grp__legend { font: var(--font-body-sm); font-weight: 600; padding: 0; margin-bottom: var(--space-s); }
+  .chips .chip { padding: 0 var(--space-m); }
+  .name-row { display: flex; gap: var(--space-s); align-items: stretch; flex-wrap: wrap; }
+  .name-row .text-btn { align-self: flex-start; padding-left: 0; }
+  .choices { display: flex; flex-direction: column; gap: var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(이름만 추천)|filled:샘플 값 채움|missing:빠진 항목 있음|badname:규칙에 맞지 않는 이름"
+  quick="filled|missing|badname"></proto-tools>
+
+<div class="app">
+  <app-header title="두 분 정보 준비" back="42-문자확인번호넣기.html" home="none" step="3/4"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">부모님이 다시 넣지 않게<br>미리 준비해 드려요</h2>
+
+    <form id="info-form" class="stack-m" novalidate>
+      <section class="field">
+        <label class="field__label" for="couple">부부 이름</label>
+        <input class="input" id="couple" type="text" autocomplete="off" aria-describedby="couple-hint couple-err">
+        <p class="field__hint" id="couple-hint">10자 이하 · 한글 · 영어 · 숫자</p>
+        <p class="field__error" id="couple-err" role="alert" hidden></p>
+        <button type="button" class="text-btn" id="suggest">다른 이름 추천</button>
+      </section>
+      <hr class="divider">
+      <div id="members" class="stack-m"></div>
+      <hr class="divider">
+      <div class="field">
+        <label class="field__label" for="region">추천 지역(고르지 않아도 돼요)</label>
+        <select class="input" id="region"></select>
+      </div>
+    </form>
+
+    <notice-band type="info" text="부모님이 7일 안에 시작하지 않으시면 넣은 정보는 저절로 지워져요"></notice-band>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="done">준비 끝</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var NAMES = [D.coupleName].concat(D.childDemo.nameIdeas);   // 자동 추천 후보(가상)
+  var ERRSVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var proxy = Store.get('proxy', null);
+  var calls = (proxy && proxy.people && proxy.people.length) ? proxy.people.map(function (x) { return x.call; }) : [D.people.wife.call, D.people.husband.call];
+  var couple = document.getElementById('couple'), coupleErr = document.getElementById('couple-err');
+  var members = document.getElementById('members');
+  var region = document.getElementById('region');
+  var done = document.getElementById('done');
+  var nameIdx = 0;
+
+  region.innerHTML = '<option value="">고르지 않을래요</option>' + D.regions.map(function (r) {
+    return '<option value="' + UI.esc(r.name) + '">' + UI.esc(r.name) + '</option>';
+  }).join('');
+
+  members.innerHTML = calls.map(function (c, i) {
+    return '<section class="member" data-i="' + i + '" aria-label="' + UI.esc(c) + ' 정보">' +
+      '<h3 class="member__title">' + UI.esc(c) + '</h3>' +
+      '<fieldset class="grp"><legend class="grp__legend">' + UI.esc(c) + ' 나이대</legend><div class="chips" role="group" aria-label="' + UI.esc(c) + ' 나이대">' +
+      D.ages.map(function (a) { return '<button type="button" class="chip" data-age="' + UI.esc(a) + '" aria-pressed="false">' + UI.esc(a) + '</button>'; }).join('') +
+      '</div><p class="field__error" id="age-err-' + i + '" role="alert" hidden></p></fieldset>' +
+      '<fieldset class="grp"><legend class="grp__legend">' + UI.esc(c) + ' 걸음 빠르기</legend><div class="choices">' +
+      D.paces.map(function (p) { return '<label class="choice-row"><input type="radio" name="pace-' + i + '" value="' + UI.esc(p) + '"><span>' + UI.esc(p) + '</span></label>'; }).join('') +
+      '</div><p class="field__error" id="pace-err-' + i + '" role="alert" hidden></p></fieldset>' +
+      '</section>';
+  }).join('');
+
+  members.addEventListener('click', function (e) {
+    var chip = e.target.closest('.chip');
+    if (!chip) return;
+    chip.parentNode.querySelectorAll('.chip').forEach(function (c) { c.setAttribute('aria-pressed', String(c === chip)); });
+    hide(document.getElementById('age-err-' + chip.closest('.member').getAttribute('data-i')));
+  });
+  members.addEventListener('change', function (e) {
+    if (e.target.type === 'radio') hide(document.getElementById('pace-err-' + e.target.name.split('-')[1]));
+  });
+
+  function show(el, text) { el.innerHTML = ERRSVG + '<span>' + UI.esc(text) + '</span>'; el.hidden = false; }
+  function hide(el) { el.hidden = true; el.textContent = ''; }
+  function setAge(i, age) {
+    members.querySelectorAll('.member')[i].querySelectorAll('.chip').forEach(function (c) { c.setAttribute('aria-pressed', String(c.getAttribute('data-age') === age)); });
+  }
+  function setPace(i, pace) {
+    members.querySelectorAll('.member')[i].querySelectorAll('input[type=radio]').forEach(function (r) { r.checked = (r.value === pace); });
+  }
+  function reset() {
+    nameIdx = 0; couple.value = NAMES[0]; hide(coupleErr); couple.removeAttribute('aria-invalid');
+    calls.forEach(function (c, i) { setAge(i, ''); setPace(i, ''); hide(document.getElementById('age-err-' + i)); hide(document.getElementById('pace-err-' + i)); });
+    region.value = '서울 북부';
+    UI.busy(done, false);
+  }
+
+  function nameProblem(v) {
+    v = v.trim();
+    if (!v) return '부부 이름을 넣어 주세요';
+    if (v.length > 10 || !/^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 ]+$/.test(v)) return '10자 이하, 한글 · 영어 · 숫자로 넣어 주세요';
+    return '';
+  }
+  function validate() {
+    var ok = true, first = null;
+    var np = nameProblem(couple.value);
+    if (np) { show(coupleErr, np); couple.setAttribute('aria-invalid', 'true'); ok = false; first = couple; } else { hide(coupleErr); couple.removeAttribute('aria-invalid'); }
+    calls.forEach(function (c, i) {
+      var m = members.querySelectorAll('.member')[i];
+      var age = m.querySelector('.chip[aria-pressed="true"]');
+      var pace = m.querySelector('input[type=radio]:checked');
+      if (!age) { show(document.getElementById('age-err-' + i), c + ' 나이대를 골라 주세요'); ok = false; first = first || m.querySelector('.chip'); }
+      if (!pace) { show(document.getElementById('pace-err-' + i), c + ' 걸음 빠르기를 골라 주세요'); ok = false; first = first || m.querySelector('input[type=radio]'); }
+    });
+    if (!ok && first) first.focus();
+    return ok;
+  }
+
+  document.getElementById('suggest').addEventListener('click', function () {
+    nameIdx = (nameIdx + 1) % NAMES.length; couple.value = NAMES[nameIdx];
+    hide(coupleErr); couple.removeAttribute('aria-invalid');
+  });
+  couple.addEventListener('input', function () { hide(coupleErr); couple.removeAttribute('aria-invalid'); });
+
+  done.addEventListener('click', function () {
+    if (done.getAttribute('aria-busy') === 'true') return;
+    if (!validate()) return;
+    var info = {
+      couple: couple.value.trim(),
+      members: calls.map(function (c, i) {
+        var m = members.querySelectorAll('.member')[i];
+        return { call: c, age: m.querySelector('.chip[aria-pressed="true"]').getAttribute('data-age'), pace: m.querySelector('input[type=radio]:checked').value };
+      }),
+      region: region.value
+    };
+    var p = Store.get('proxy', null) || {}; p.info = info; Store.set('proxy', p);
+    UI.busy(done, true, '준비하는 중');
+    setTimeout(function () { GW.navigateTo('44-시작문자결과.html'); }, 600);
+  });
+
+  GW.Proto.onState(function (s) {
+    reset();
+    if (s === 'filled' || s === 'missing' || s === 'badname') {
+      if (s !== 'missing') {
+        setAge(0, D.people.wife.age); setPace(0, D.people.wife.pace);
+        if (calls.length > 1) { setAge(1, D.people.husband.age); setPace(1, D.people.husband.pace); }
+      } else { setAge(0, D.people.wife.age); }
+    }
+    if (s === 'badname') { couple.value = '솔바람😊 부부!'; }
+    if (s === 'missing' || s === 'badname') validate();
+  });
+});
+</script>
+</body>
+</html>

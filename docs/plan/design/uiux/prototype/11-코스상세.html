@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<!--
+  화면: 11 코스 상세 (uiux 3.1 · 5.3)
+  스토리: UFR-CRSE-060 · 070 · 080 · 090 · 100 · 110 · 030b, UFR-WALK-010
+  들어옴: 07 큰 카드 · 작은 카드 · 다음에 갈 길 · 12 [←] · 14 담은 뒤 · 15 [다 됐어요] · 16 [코스 다시 보기] · 17 [코스 자세히 보기] · 19 [다른 길 보기]
+  나감: 12 쉼터 목록 · 14 담기 · 15 길 정보 받기 · 16 함께 걷기 요청([함께 걷기 시작] · [기다리는 중 보기]) · 07 · 18(상대가 먼저 보낸 요청이 있을 때)
+  머리줄: 기본([← 뒤로] + 코스 이름 + [⌂ 메인으로])
+  넘겨 받는 값: { courseId, justPlanned }  /  넘겨 주는 값: 12 · 14 · 15 · 16 · 18 에 { courseId }
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>코스 상세 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .map-box { height: 260px; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--color-divider); position: relative; }
+  .map-box route-map { position: absolute; inset: 0; }
+  .map-skel { height: 260px; border-radius: var(--radius-m); }
+  .map-legend { font: var(--font-body-sm); color: var(--color-text-sub); display: flex; gap: var(--space-l); }
+  .summary-big { font: var(--font-h2); }
+  .facts { width: 100%; border-collapse: collapse; font: var(--font-body-sm); }
+  .facts th, .facts td { text-align: left; padding: var(--space-s) 0; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
+  .facts th { font-weight: 400; color: var(--color-text-sub); padding-right: var(--space-m); }
+  .facts td { font-weight: 600; }
+  details.more > summary { min-height: var(--size-text-button); display: flex; align-items: center; gap: var(--space-xs); font: var(--font-body); font-weight: 600; color: var(--color-accent); cursor: pointer; list-style: none; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary svg { width: 24px; height: 24px; transition: transform var(--motion-fast); }
+  details.more[open] > summary svg { transform: rotate(180deg); }
+  details.more > div { padding-top: var(--space-s); }
+  .control { border: 2px solid var(--color-warning-border); background: var(--color-warning-soft); border-radius: var(--radius-m); padding: var(--space-m); display: flex; flex-direction: column; gap: var(--space-s); }
+  .control--closed { border-color: var(--color-error); background: var(--color-error-soft); }
+  .control__head { display: flex; align-items: flex-start; gap: var(--space-s); font: var(--font-body); font-weight: 700; }
+  .control__head svg { width: 24px; height: 24px; flex: none; margin-top: 4px; }
+  .control--closed .control__head { color: var(--color-error); }
+  .control__body { font: var(--font-body); }
+  .pass-box { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .pass-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); flex-wrap: wrap; }
+  .pass-row .text-btn { padding: 0 var(--space-s); }
+  .source-line { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(통제 없음)|closed:통제 중|unknown:통제 정보 못 불러옴|waiting:배우자 준비 기다림(요청 보냄)|alertday:특보 날(오늘은 쉬어 가요)|interested:관심 있어요 누름|planned:다음에 갈 길로 담음|maploading:지도 뼈대(글은 먼저)"
+  quick="closed|unknown|waiting|alertday"></proto-tools>
+
+<div class="app">
+  <app-header title="코스 상세" back="07-메인.html"></app-header>
+
+  <main class="screen" id="main">
+    <section class="section" aria-label="지도">
+      <div id="map-slot"></div>
+      <p class="map-legend"><span>● 출발</span><span>◎ 도착</span></p>
+    </section>
+
+    <section class="section" aria-label="거리와 시간">
+      <p class="summary-big" id="summary"></p>
+      <p class="t-body" id="slope"></p>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section">
+      <h2 class="section-title">왜 이 길이에요?</h2>
+      <p class="t-body" id="reason"></p>
+      <details class="more">
+        <summary>확인한 숫자 보기<app-icon name="chevronDown"></app-icon></summary>
+        <div><table class="facts" id="facts"><tbody></tbody></table></div>
+      </details>
+    </section>
+
+    <hr class="divider">
+
+    <section class="row-between" aria-label="쉼터">
+      <h2 class="section-title" id="shelter-count"></h2>
+      <a class="text-btn" id="to-shelters" href="12-쉼터목록.html">쉼터 목록 보기</a>
+    </section>
+
+    <hr class="divider">
+
+    <section class="control" id="control" aria-label="출입 통제 정보"></section>
+
+    <div id="planned-band"></div>
+
+    <div class="btn-stack">
+      <a class="btn btn--secondary" id="to-plan" href="14-다음에갈길담기.html">다음에 갈 길로 담기</a>
+      <a class="btn btn--secondary" id="to-download" href="15-길정보내려받기.html">길 정보 받기(전파 없을 때 대비)</a>
+    </div>
+
+    <hr class="divider">
+
+    <section class="pass-box" aria-label="이용권 안내">
+      <p class="t-body">두 분이 함께 쓰는 이용권을 준비하고 있어요</p>
+      <div class="pass-row">
+        <p class="t-body">지금은 모두 무료예요</p>
+        <button type="button" class="text-btn" id="interest">관심 있어요</button>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <p class="source-line" id="source"></p>
+  </main>
+
+  <div class="bottom-bar" id="bottom"></div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+
+  // 넘겨 받은 코스(없으면 마지막으로 본 코스, 그것도 없으면 솔숲)
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var c = D.courses[id];
+
+  // 코스별 확인 숫자 보충(uiux 11 와이어프레임 · 10.2 값. 솔숲 외에는 가상 보충)
+  var STEEP = { sol: '짧은 계단 40칸', water: '거의 평지', maple: '계단 40칸' };
+  var timer = null;
+
+  document.title = c.name + ' - 같이걷길';
+  document.querySelector('app-header').setAttribute('title', c.name);
+  document.getElementById('summary').textContent = c.distance + ' · 예상 ' + c.time + '(쉬는 시간 포함)';
+  document.getElementById('slope').textContent = c.slope;
+  document.getElementById('reason').textContent = c.reason;
+  document.getElementById('shelter-count').textContent = '쉼터 ' + c.shelters.length + '곳';
+  document.getElementById('source').textContent = '출처: ' + c.source;
+
+  // 확인한 숫자 표
+  var longest = Math.max.apply(null, c.shelters.map(function (s) { return s.fromPrev; }));
+  var toilets = id === 'sol' ? D.walk.toilets : c.shelters.filter(function (s) { return s.kind === 'toilet'; });
+  var tChecked = (toilets.filter(function (t) { return t.checked; })[0] || {}).checked;
+  document.querySelector('#facts tbody').innerHTML =
+    '<tr><th scope="row">쉼터 사이 가장 긴 시간</th><td>' + longest + '분</td></tr>' +
+    '<tr><th scope="row">가장 가파른 곳</th><td>' + esc(STEEP[id]) + '</td></tr>' +
+    '<tr><th scope="row">화장실</th><td>' + toilets.length + '곳' + (tChecked ? '(마지막 확인 ' + esc(tChecked) + ')' : '') + '</td></tr>';
+
+  // 지도: 출발 · 도착 점과 쉼터 겹침 피하기는 route-map 부품이 그림(mode=course)
+  function showMap(loading) {
+    var slot = document.getElementById('map-slot');
+    if (loading) {
+      slot.innerHTML = '<div class="skeleton map-skel" role="status" aria-label="지도를 불러오는 중이에요"></div>';
+      return;
+    }
+    slot.innerHTML = '<div class="map-box"><route-map course="' + id + '" mode="course"></route-map></div>';
+  }
+
+  // 길 이동 링크에 코스 값 전달
+  [['to-shelters', '12-쉼터목록.html'], ['to-plan', '14-다음에갈길담기.html'], ['to-download', '15-길정보내려받기.html']].forEach(function (p) {
+    document.getElementById(p[0]).addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo(p[1], { courseId: id }); });
+  });
+
+  function officialBtn() {
+    return '<button type="button" class="btn btn--secondary" data-official>공식 사이트 열기</button>';
+  }
+
+  function render(state) {
+    clearTimeout(timer);
+    showMap(state === 'maploading');
+
+    // 통제 칸
+    var ctl = c.control.status;
+    if (state === 'closed') ctl = 'closed';
+    if (state === 'unknown') ctl = 'unknown';
+    var box = document.getElementById('control');
+    box.className = 'control' + (ctl === 'closed' ? ' control--closed' : '');
+    if (ctl === 'open') {
+      box.innerHTML = '<p class="control__head">' + icon('warning') + '<span>출입 통제 정보: ' + esc(c.control.checked) + '</span></p>' +
+        '<p class="control__body">' + esc(c.control.text) + ' · 최종 확인은 직접 해 주세요</p>' + officialBtn();
+    } else if (ctl === 'closed') {
+      box.innerHTML = '<p class="control__head">' + icon('warning') + '<span>출입 통제 정보: ' + esc(c.control.checked) + '</span></p>' +
+        '<p class="control__body">지금은 들어갈 수 없는 구간이 있어요</p>' + officialBtn();
+    } else {
+      box.innerHTML = '<p class="control__head">' + icon('warning') + '<span>출입 통제 정보</span></p>' +
+        '<p class="control__body">통제 정보를 확인하지 못했어요. 공식 사이트에서 꼭 확인해 주세요</p>' + officialBtn();
+    }
+    box.querySelector('[data-official]').addEventListener('click', function () { UI.toast('시범판에서는 공식 사이트를 열지 않아요'); });
+
+    // 담음 표시
+    var pl = Store.get('planned');
+    var planned = state === 'planned' || (pd.justPlanned && pl && pl.courseId === id);
+    document.getElementById('planned-band').innerHTML = planned
+      ? '<notice-band type="success" text="담았어요. 메인에서 두 분 모두 볼 수 있어요"></notice-band>' : '';
+
+    // 관심 있어요
+    var inter = state === 'interested' || !!Store.get('interest', false);
+    var ib = document.getElementById('interest');
+    ib.textContent = inter ? '관심 남김 ✓' : '관심 있어요';
+    ib.disabled = inter;
+
+    // 아래 고정 단추
+    var req = Store.get('walkRequest', null);
+    var waiting = state === 'waiting' || (req && req.courseId === id && req.from === Store.get('me'));
+    var bottom = '';
+    if (state === 'alertday') bottom += '<notice-band type="safety" text="' + esc(C.restDay) + '"></notice-band>';
+    if (ctl === 'closed') bottom += '<button type="button" class="btn btn--primary" id="main-btn" data-kind="other">다른 길 보기</button>';
+    else if (waiting) bottom += '<button type="button" class="btn btn--primary" id="main-btn" data-kind="wait">기다리는 중 보기</button>';
+    else bottom += '<button type="button" class="btn btn--primary" id="main-btn" data-kind="start">' + icon('flag') + '함께 걷기 시작</button>';
+    document.getElementById('bottom').innerHTML = bottom;
+
+    if (state === 'maploading') timer = setTimeout(function () { GW.Proto.setState('default'); }, 3000);
+  }
+
+  document.getElementById('bottom').addEventListener('click', function (e) {
+    var b = e.target.closest('#main-btn');
+    if (!b) return;
+    var kind = b.getAttribute('data-kind');
+    if (kind === 'other') GW.navigateTo('07-메인.html');
+    else if (kind === 'wait') GW.navigateTo('16-함께걷기요청.html', { courseId: id });
+    else {
+      var req = Store.get('walkRequest', null);
+      // 두 분이 거의 동시에 누르면 요청 화면 없이 둘 다 위치 동의로
+      if (req && req.from !== Store.get('me')) { GW.navigateTo('18-위치동의.html', { courseId: id, from: '16' }); return; }
+      Store.set('walkRequest', { courseId: id, from: Store.get('me') });
+      GW.navigateTo('16-함께걷기요청.html', { courseId: id });
+    }
+  });
+
+  document.getElementById('interest').addEventListener('click', function () {
+    Store.set('interest', true);
+    UI.toast('지금은 모두 무료예요. 준비되면 알려 드릴게요');
+    var b = document.getElementById('interest');
+    b.textContent = '관심 남김 ✓'; b.disabled = true;
+  });
+
+  if (pd.justPlanned) UI.toast('담았어요. 메인에서 두 분 모두 볼 수 있어요');
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

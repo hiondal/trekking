@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<!--
+  화면: 63 통제 정보 관리 (uiux 3.3 · 5.9)
+  스토리: AFR-CRSE-030
+  들어옴: 왼쪽 메뉴(코스 관리 역할)
+  나감: 61 · 62(메뉴) · 60([로그아웃])
+  머리줄: 운영 머리줄 + 왼쪽 메뉴 240px
+  글자: 운영자 화면 16px 허용(D-15, body.admin)
+  꼭 지킬 것: 출처별 마지막 성공 시각, 3일 넘으면 ▲(통제 의심 길 추천 제외 중).
+              통제 상태 세 가지: 통제 중 · 통제 없음(확인 시각) · 확인 불가. 상태가 바뀐 길은 맨 위 + 알림
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>통제 정보 관리 - 같이걷길 운영</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 운영자 공통 모양(머리줄 · 메뉴 · 작은 단추 · 표 · .mark)은 common.css 22절 */
+
+  .row-changed td { background: var(--color-warning-soft); }
+  .admin-main notice-band .band { font: var(--font-admin); font-weight: 600; }
+</style>
+</head>
+<body class="admin">
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(국립공원 계열 3일 넘음)|changed:상태가 바뀐 길(맨 위 + 알림)|allok:출처 모두 정상|saved:수기 확인 등록함"
+  quick="changed|allok|saved"></proto-tools>
+
+<div class="app">
+  <admin-top></admin-top>
+  <div class="admin-layout">
+    <admin-nav></admin-nav>
+    <main class="admin-main" id="main">
+      <h1 class="admin-title">통제 정보 관리</h1>
+      <div id="band"></div>
+
+      <div class="table-wrap">
+        <table class="admin-table is-narrow">
+          <caption>출처별 마지막 성공 시각</caption>
+          <thead><tr><th scope="col">출처</th><th scope="col">마지막 성공 시각</th><th scope="col">상태</th></tr></thead>
+          <tbody id="sources"></tbody>
+        </table>
+      </div>
+
+      <div class="table-wrap">
+        <table class="admin-table is-narrow">
+          <caption>코스별 통제 상태</caption>
+          <thead><tr><th scope="col">코스</th><th scope="col">통제 상태</th><th scope="col">확인 방법</th></tr></thead>
+          <tbody id="courses"></tbody>
+        </table>
+      </div>
+
+      <form class="admin-panel" id="manual-form" novalidate aria-labelledby="manual-title">
+        <h2 class="admin-panel__title" id="manual-title">수기 확인 등록</h2>
+        <div class="form-row">
+          <div class="field">
+            <label class="field__label" for="m-course">코스</label>
+            <select class="admin-select" id="m-course"></select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="m-status">상태</label>
+            <select class="admin-select" id="m-status">
+              <option value="closed">통제 중</option>
+              <option value="open">통제 없음</option>
+              <option value="unknown">확인 불가</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="m-url">공지 주소</label>
+            <input class="input" id="m-url" type="url" inputmode="url" autocomplete="off">
+          </div>
+        </div>
+        <div><button type="submit" class="btn btn--primary">등록</button></div>
+      </form>
+    </main>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, esc = GW.UI.esc, icon = GW.icon;
+
+  GW.adminInit('course');
+  var MANUAL = D.operator.manual;   // 확인 방법 '수기(운영자 · 03-01 · 공지 주소)'
+  var order = ['sol', 'maple', 'water'];
+  document.getElementById('m-course').innerHTML = order.map(function (k) {
+    return '<option value="' + k + '">' + esc(D.courses[k].name) + '</option>';
+  }).join('');
+
+  function controlText(c) {
+    if (c.status === 'open') return c.text + (c.checked ? '(' + c.checked + ')' : '');
+    return c.text;
+  }
+  function method(k, c) {
+    if (MANUAL[k]) return MANUAL[k];
+    return c.status === 'unknown' ? '-' : '자동';
+  }
+
+  function render(state) {
+    // 출처
+    document.getElementById('sources').innerHTML = D.operator.sources.map(function (s) {
+      var stale = s.stale && state !== 'allok';
+      return '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.last) + '</td><td>' +
+        (stale ? '<span class="mark mark--warn">' + icon('warning') + '3일 넘음(통제 의심 길 추천 제외 중)</span>'
+               : '<span class="mark mark--ok">' + icon('check') + '정상</span>') + '</td></tr>';
+    }).join('');
+
+    // 코스: 상태가 바뀐 길은 맨 위
+    var list = order.slice();
+    var changed = state === 'changed' ? 'maple' : null;
+    if (changed) list = [changed].concat(list.filter(function (k) { return k !== changed; }));
+    document.getElementById('courses').innerHTML = list.map(function (k) {
+      var c = D.courses[k].control;
+      var mark = c.status === 'closed' ? '<span class="mark mark--urgent">' + icon('warning') + esc(controlText(c)) + '</span>'
+        : c.status === 'unknown' ? '<span class="mark mark--warn">' + esc(controlText(c)) + '</span>'
+        : esc(controlText(c));
+      return '<tr' + (k === changed ? ' class="row-changed"' : '') + '><td>' + esc(D.courses[k].name) + '</td><td>' + mark + '</td><td>' + esc(method(k, c)) + '</td></tr>';
+    }).join('');
+
+    document.getElementById('band').innerHTML = changed
+      ? '<notice-band type="info" text="' + esc(C.controlChanged) + '"></notice-band>' : '';
+    if (state === 'saved') GW.UI.toast(C.saved);
+  }
+
+  document.getElementById('manual-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    GW.Proto.setState('saved');
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

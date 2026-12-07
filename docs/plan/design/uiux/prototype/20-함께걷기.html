@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<!--
+  화면: 20 함께 걷기(걷는 중) (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-020 · 030a · 040 · 050a · 050b · 060 · 070 · 100 · 120a
+  들어옴: 19 시작 확인 · 21 쉬는 중(다시 움직이면) · 22 ~ 26 [← 걷는 화면으로] · 쉬어가자 알림
+  나감: 22 '우리 쉼'(쉬고 싶어요) · 23 화장실 길(화장실) · 26 마치기 확인 / 27(도착점 가까이) · 25 119 · 24 걷는 길 보기(띠)
+        · 13 쉼터 상세(다음 쉴곳 카드) · 21 쉬는 중(쉼터에 머무르면 저절로, 시험 도구 '쉼터에 머무름')
+  머리줄: 없음(예외 2: [← 뒤로] · [⌂ 메인으로] 대신 [마치기]가 나가는 길, UFR-WALK-300)
+  꼭 지킬 것: 큰 단추 넷은 <walk-buttons> 부품 그대로(20 · 21 · 22 같은 자리 · 72px · 색)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>함께 걷기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .sun-line { display: flex; align-items: center; gap: var(--space-s); font: var(--font-body-sm); color: var(--color-text-sub); }
+  .sun-line svg { width: 24px; height: 24px; color: var(--color-info); flex: none; }
+  .settings-note { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could moves="21-쉬는중.html:쉼터에 머무름(→ 21 쉬는 중)"
+  states="default:기본(그림대로: 전파 약함)|good:전파 좋음|none:전파 없음(비행기 모드)|finding:위치 찾는 중|findinglong:위치 계속 못 찾음|paused:내 위치 멈춤|stale:늦은 계산(3분 전 위치 기준)|rest:쉬어가자 알림|restlate:쉬어가자 알림(12분 전 알림 꼬리표)|partneroff:상대 휴대폰 확인 불가|descend:하산 안내|offroute:길 벗어남|partner:배우자 위치 보임 켜짐|nearend:도착점 가까이(마치기 → 27)|passed:(C) 쉴곳 지나침|control:(C) 걷는 중 통제 · 특보"
+  quick="rest|descend|offroute"></proto-tools>
+
+<div class="app walk-layout">
+  <walk-status id="status" location="on" signal="weak" last="10:42"></walk-status>
+
+  <main class="screen" id="main">
+    <h1 class="sr-only">함께 걷기</h1>
+    <div class="walk-map-wrap" id="map-wrap">
+      <route-map id="map" course="sol" mode="walk"></route-map>
+      <div class="walk-bands" id="bands"></div>
+    </div>
+    <div class="walk-info">
+      <next-rest-card id="next"></next-rest-card>
+      <p class="sun-line"><app-icon name="sunset"></app-icon><span id="sun"></span></p>
+    </div>
+  </main>
+
+  <walk-buttons></walk-buttons>
+</div>
+
+<!-- [설정] 아래 창(uiux 5.5): 내 위치 잠깐 멈추기 · 배우자에게 내 위치 보임 · 글씨 크기 안내 -->
+<bottom-sheet id="walk-settings" title="설정">
+  <button type="button" class="btn btn--secondary" id="pause-loc"><app-icon name="pause"></app-icon>내 위치 잠깐 멈추기</button>
+  <div class="switch-row">
+    <span id="pv-label">배우자에게 내 위치 보임</span>
+    <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="pv-label" id="pv-switch">
+      <span class="switch__track" aria-hidden="true"></span><span class="switch__text" aria-hidden="true">꺼짐</span>
+    </button>
+  </div>
+  <p class="settings-note">글씨는 휴대폰 설정에서 키울 수 있어요. 키워도 큰 단추 넷은 그대로 보여요</p>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc;
+  var course = Store.course();
+  var walk = D.walk;
+  var next = course.shelters[walk.nextIndex];
+
+  var statusEl = document.getElementById('status');
+  var nextEl = document.getElementById('next');
+  var mapEl = document.getElementById('map');
+  var bandsEl = document.getElementById('bands');
+  var wrap = document.getElementById('map-wrap');
+
+  document.getElementById('sun').textContent = C.fill(C.sunset, { time: walk.sunset });
+
+  function band(type, text, opt) {
+    opt = opt || {};
+    return '<notice-band type="' + type + '" text="' + esc(text) + '"' +
+      (opt.action ? ' action="' + esc(opt.action) + '"' : '') +
+      (opt.go ? ' action-go="' + esc(opt.go) + '"' : '') +
+      (opt.data ? " action-data='" + JSON.stringify(opt.data) + "'" : '') +
+      (opt.late ? ' late="' + opt.late + '"' : '') +
+      (opt.dismiss ? ' dismiss' : '') +
+      (opt.could ? ' class="could is-block"' : '') + '></notice-band>';
+  }
+
+  function render(state) {
+    var loc = 'on', sig = 'weak', card = 'default', bands = '';
+    var w = Store.get('walk');
+    w.nearEnd = state === 'nearend';
+    w.resting = false;   // 이 화면 = 걷는 중(쉬는 중 21 에서 다시 움직였을 때 포함)
+    Store.set('walk', w);
+
+    switch (state) {
+      case 'good': sig = 'good'; break;
+      case 'none': sig = 'none'; break;
+      case 'finding': loc = 'finding'; card = 'finding'; break;
+      case 'findinglong': loc = 'finding-long'; card = 'finding'; break;
+      case 'paused': loc = 'paused'; card = 'paused'; sig = 'good'; break;
+      case 'stale': card = 'stale'; break;
+      case 'rest': sig = 'good'; bands += band('rest', C.rest.soon, { action: C.rest.ok, dismiss: true }); break;
+      case 'restlate': bands += band('rest', C.rest.soon, { action: C.rest.ok, dismiss: true, late: walk.lateMin }); break;
+      case 'partneroff': sig = 'good'; bands += band('info', C.rest.partnerOff); break;
+      case 'descend': sig = 'good';
+        bands += band('safety', C.fill(C.descend, { n: walk.descendMin }), { action: C.descendBtn, go: '24-걷는길보기.html', data: { purpose: 'descend' } }); break;
+      case 'offroute': sig = 'good';
+        bands += band('safety', C.offRoute, { action: C.offRouteBtn, go: '24-걷는길보기.html', data: { purpose: 'return' } }); break;
+      case 'partner': sig = 'good'; break;
+      case 'nearend': sig = 'good'; card = 'last'; break;
+      case 'passed': sig = 'good'; bands += band('info', C.fill(C.passed, { n: walk.passedNextMin }), { could: true }); break;
+      case 'control': sig = 'good';
+        bands += band('safety', C.controlNew, { action: C.controlBtn, go: '24-걷는길보기.html', data: { purpose: 'descend' }, could: true }); break;
+    }
+    // 전파 약함 · 없음 안내("전파가 약해 알림이 늦을 수 있어요" + 마지막 위치 확인 시각)는 상태 줄이 보임(uiux 8.2)
+
+    // 하산 안내 중에는 '내려갈 시간 넉넉해요'를 빼고 시각만(띠 문구와 어긋나지 않게)
+    document.getElementById('sun').textContent = state === 'descend'
+      ? '해 지는 시각 ' + walk.sunset : C.fill(C.sunset, { time: walk.sunset });
+
+    statusEl.setAttribute('location', loc);
+    statusEl.setAttribute('signal', sig);
+    statusEl.setAttribute('last', walk.lastFix);
+
+    nextEl.setAttribute('name', next.name);
+    nextEl.setAttribute('kind', next.kind);
+    nextEl.setAttribute('minutes', walk.minutesToNext);
+    nextEl.setAttribute('state', card);
+    // 다음 쉴곳 카드 → 13 쉼터 상세(uiux 5.3 '걷는 중에도 두 번 안에 제보'), 13 [← 뒤로]는 다시 20
+    nextEl.setAttribute('href', '13-쉼터상세.html');
+    nextEl.setAttribute('go-data', JSON.stringify({ courseId: course.id, index: walk.nextIndex, back: '20-함께걷기.html' }));
+
+    mapEl.toggleAttribute('partner', state === 'partner');
+    mapEl.setAttribute('progress-min', state === 'nearend' ? course.totalMin - 4 : walk.progressMin);
+    mapEl.setAttribute('window', state === 'nearend' ? (course.totalMin - 70) + ',' + course.totalMin : '');
+
+    bandsEl.innerHTML = bands;
+    fitBands();
+  }
+
+  // 띠가 지도 위에 겹치되 다음 쉴곳 카드 · 큰 단추는 가리지 않게 지도 칸 높이 확보
+  // 띠는 지도 위에 겹침(지도 칸을 키우지 않음 → 다음 쉴곳 카드 · 큰 단추 넷은 늘 한 화면에).
+  // 지도 그림은 띠 아래 남은 칸에 그림(남은 칸이 120px 보다 작으면 띠 밑에 깔림)
+  function fitBands() {
+    var h = bandsEl.children.length ? bandsEl.offsetHeight : 0;
+    var room = wrap.clientHeight - h - 8;
+    mapEl.setAttribute('inset-top', h && room >= 120 ? h + 8 : 0);
+  }
+  bandsEl.addEventListener('bandaction', function () { setTimeout(fitBands, 0); });
+  window.addEventListener('resize', fitBands);
+
+  // 내 위치 다시 켜기
+  nextEl.addEventListener('resumelocation', function () { GW.Proto.setState('good'); });
+
+  // 설정 아래 창
+  var sheet = document.getElementById('walk-settings');
+  document.getElementById('pause-loc').addEventListener('click', function () {
+    sheet.close();
+    GW.Proto.setState('paused');
+  });
+  var sw = document.getElementById('pv-switch');
+  var w0 = Store.get('walk');
+  function paintSwitch(on) {
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.querySelector('.switch__text').textContent = on ? '켜짐' : '꺼짐';
+  }
+  paintSwitch(!!w0.partnerVisible);
+  sw.addEventListener('click', function () {
+    var w = Store.get('walk');
+    w.partnerVisible = !w.partnerVisible;
+    Store.set('walk', w);
+    paintSwitch(w.partnerVisible);
+    GW.UI.toast(C.saved);
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

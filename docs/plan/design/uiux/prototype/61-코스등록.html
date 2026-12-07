@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<!--
+  화면: 61 코스 등록 (uiux 3.3 · 5.9)
+  스토리: AFR-CRSE-010
+  들어옴: 60 로그인(코스 관리 역할) · 왼쪽 메뉴
+  나감: 62 · 63(메뉴) · 60([로그아웃])
+  머리줄: 운영 머리줄(같이걷길 운영 · 로그인한 사람 · 역할 · [로그아웃]) + 왼쪽 메뉴 240px
+  글자: 운영자 화면 16px 허용(D-15, body.admin)
+  꼭 지킬 것: 40분 넘는 구간 · 표준시간 빠짐 · 접근로 빠짐 → 그 줄 빨강 표시 + 까닭 글자, 등록 안 됨.
+              같은 이름 코스는 "구별할 이름을 붙여 주세요". 지도 위에 그리는 기능 없음(경로 파일 올리기만)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>코스 등록 - 같이걷길 운영</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 운영자 공통 모양(머리줄 · 메뉴 · 작은 단추 · 표 · .mark)은 common.css 22절 */
+
+  .gpx { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-m); }
+  .gpx label.btn { cursor: pointer; }
+  .gpx input[type=file]:focus-visible + label { outline: var(--size-focus-ring) solid var(--color-focus); outline-offset: 2px; }
+  .row-err td { background: var(--color-error-soft); }
+  .err-cell { color: var(--color-error); font-weight: 700; white-space: nowrap; }
+  .err-cell svg { width: 20px; height: 20px; display: inline-block; vertical-align: -4px; margin-right: var(--space-xs); }
+  .row-msg td { color: var(--color-error); font-weight: 600; border-bottom: 2px solid var(--color-error); }
+  .row-msg svg { width: 20px; height: 20px; display: inline-block; vertical-align: -4px; margin-right: var(--space-xs); }
+  .sheet-actions { display: flex; flex-wrap: wrap; gap: var(--space-s); }
+  .margin-field { max-width: 360px; }
+  .margin-field .input { max-width: 160px; }
+  .sources { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-l); border: 0; }
+  .sources legend { font-weight: 600; margin-bottom: var(--space-xs); }
+  .who-line { color: var(--color-text-sub); }
+  .new-row .input, .new-row .admin-select { min-width: 120px; }
+</style>
+</head>
+<body class="admin">
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(모두 맞음)|over40:40분 넘는 구간(등록 막힘)|missing:표준시간 · 접근로 빠짐(등록 막힘)|dupname:같은 이름 코스|done:등록함"
+  quick="over40|missing|dupname"></proto-tools>
+
+<div class="app">
+  <admin-top></admin-top>
+  <div class="admin-layout">
+    <admin-nav></admin-nav>
+    <main class="admin-main" id="main">
+      <h1 class="admin-title">코스 등록</h1>
+      <p class="field__error" id="form-err" role="alert" hidden></p>
+
+      <form id="course-form" class="stack-m" novalidate>
+        <div class="form-row">
+          <div class="field">
+            <label class="field__label" for="c-name">코스 이름</label>
+            <input class="input" id="c-name" name="name" type="text" aria-describedby="c-name-err">
+            <p class="field__error" id="c-name-err" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="c-region">지역</label>
+            <select class="admin-select" id="c-region" name="region"></select>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field__label" id="gpx-label">걸은 경로 파일(GPX)</span>
+          <div class="gpx">
+            <input type="file" id="gpx" accept=".gpx" class="sr-only" aria-labelledby="gpx-label">
+            <label class="btn btn--secondary" for="gpx"><app-icon name="download"></app-icon>파일 올리기</label>
+            <span class="mark mark--ok" id="gpx-ok"></span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="admin-table">
+            <caption>쉴곳 순서와 쉴곳 사이 표준시간</caption>
+            <thead><tr><th scope="col">쉴곳 순서</th><th scope="col">이름</th><th scope="col">종류</th><th scope="col">앞 쉴곳에서</th><th scope="col">접근로</th><th scope="col">사진</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="btn btn--secondary" id="add-rest">+ 쉴곳 더하기</button>
+          <button type="button" class="btn btn--secondary" id="add-mid">+ 중간 지점 더하기(고개 · 꺾이는 곳, 고를 때만)</button>
+        </div>
+
+        <div class="field margin-field">
+          <label class="field__label" for="c-margin">지형 여유 분</label>
+          <input class="input" id="c-margin" name="margin" type="number" inputmode="numeric" min="0" value="0" aria-describedby="c-margin-hint">
+          <p class="field__hint" id="c-margin-hint">서쪽 능선 코스는 15분 권고</p>
+        </div>
+
+        <fieldset class="sources">
+          <legend>통제 정보 출처</legend>
+          <label class="check-row"><input type="checkbox" name="src" value="fire" checked>산불 입산통제</label>
+          <label class="check-row"><input type="checkbox" name="src" value="park" checked>국립공원</label>
+          <label class="check-row"><input type="checkbox" name="src" value="local">지자체 둘레길</label>
+        </fieldset>
+
+        <p class="who-line" id="who-line"></p>
+        <div><button type="submit" class="btn btn--primary" id="submit">등록</button></div>
+      </form>
+    </main>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+
+  var op = GW.adminInit('course');
+  var course = D.courses.sol;
+  var KIND = { toilet: '화장실', bench: '벤치', shade: '그늘', teahouse: '찻집' };
+  var TODAY = D.operator.today;   // 확인 날짜(저절로) 예시
+  var MAX = D.operator.maxGapMin; // 쉴곳 사이 최대 40분(AFR-CRSE-010)
+
+  var nameEl = document.getElementById('c-name');
+  var nameErr = document.getElementById('c-name-err');
+  var formErr = document.getElementById('form-err');
+  var rowsEl = document.getElementById('rows');
+  var region = document.getElementById('c-region');
+  region.innerHTML = D.regions.map(function (r) { return '<option>' + esc(r.name) + '</option>'; }).join('');
+  document.getElementById('gpx-ok').innerHTML = icon('check') + esc(course.distance);
+  document.getElementById('who-line').textContent = '확인한 사람 · 날짜: ' + op.name + ' · ' + TODAY + '(저절로)';
+  var extra = 0;
+
+  function rowHtml(i, s, err) {
+    var cls = err ? ' class="row-err"' : '';
+    var min = s.fromPrev == null ? '<span class="err-cell">빠짐</span>'
+      : (s.fromPrev > MAX ? '<span class="err-cell">' + icon('warning') + s.fromPrev + '분</span>' : s.fromPrev + '분');
+    var path = s.path === false ? '<span class="err-cell">빠짐</span>' : '<span class="mark mark--ok">' + icon('check') + '<span class="sr-only">있음</span></span>';
+    var photo = '<span class="mark mark--ok">' + icon('check') + '<span class="sr-only">있음</span></span>';
+    return '<tr' + cls + '><td>' + (i + 1) + '</td><td>' + esc(s.name) + '</td><td>' + KIND[s.kind] + '</td><td>' + min + '</td><td>' + path + '</td><td>' + photo + '</td></tr>' +
+      (err ? '<tr class="row-msg"><td colspan="6">' + icon('warning') + esc(err) + '</td></tr>' : '');
+  }
+
+  function render(state) {
+    formErr.hidden = true;
+    nameErr.hidden = true;
+    nameEl.removeAttribute('aria-invalid');
+    nameEl.value = course.name;
+    extra = 0;
+    var rows = course.shelters.map(function (s) { return { name: s.name, kind: s.kind, fromPrev: s.fromPrev, path: true }; });
+    var errs = [];
+    if (state === 'over40') { rows[2].fromPrev = 43; }
+    if (state === 'missing') { rows[3].fromPrev = null; rows[3].path = false; }
+    rowsEl.innerHTML = rows.map(function (s, i) {
+      var e = null;
+      if (s.fromPrev != null && s.fromPrev > MAX) e = '40분을 넘어요. 사이에 쉴곳을 넣어 주세요';
+      else if (s.fromPrev == null && s.path === false) e = '표준시간과 접근로를 넣어 주세요';
+      if (e) errs.push(e);
+      return rowHtml(i, s, e);
+    }).join('');
+    if (state === 'dupname') {
+      nameEl.setAttribute('aria-invalid', 'true');
+      nameErr.innerHTML = icon('warning') + '<span>구별할 이름을 붙여 주세요</span>';
+      nameErr.hidden = false;
+      errs.push('name');
+    }
+    blocked = errs.length > 0;
+    if (state === 'done') GW.UI.toast(C.saved);
+  }
+  var blocked = false;
+
+  document.getElementById('course-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (blocked) {
+      // 등록 안 됨: 빨강 표시한 줄 · 칸으로 눈길을 보냄
+      var first = document.querySelector('.row-msg, #c-name[aria-invalid="true"]');
+      if (first && first.id === 'c-name') first.focus();
+      else if (first) { first.scrollIntoView({ block: 'center' }); }
+      return;
+    }
+    GW.Proto.setState('done');
+  });
+
+  // 쉴곳 더하기: 빈 줄(이름 · 종류 · 앞 쉴곳에서 분)을 붙임
+  function addRow(mid) {
+    extra++;
+    var n = rowsEl.querySelectorAll('tr:not(.row-msg)').length + 1;
+    var tr = document.createElement('tr');
+    tr.className = 'new-row';
+    tr.innerHTML = '<td>' + n + '</td>' +
+      '<td><input class="input" type="text" aria-label="' + n + '번 쉴곳 이름"></td>' +
+      (mid ? '<td>중간 지점</td>' : '<td><select class="admin-select" aria-label="' + n + '번 쉴곳 종류">' +
+      Object.keys(KIND).map(function (k) { return '<option>' + KIND[k] + '</option>'; }).join('') + '</select></td>') +
+      '<td><input class="input" type="number" min="0" max="40" inputmode="numeric" aria-label="' + n + '번 쉴곳 앞 쉴곳에서 분"></td>' +
+      '<td><span class="err-cell">빠짐</span></td><td><span class="err-cell">빠짐</span></td>';
+    rowsEl.appendChild(tr);
+    tr.querySelector('input').focus();
+  }
+  document.getElementById('add-rest').addEventListener('click', function () { addRow(false); });
+  document.getElementById('add-mid').addEventListener('click', function () { addRow(true); });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

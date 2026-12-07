@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<!--
+  화면: 07 메인 (uiux 3.1 · 5.2)
+  스토리: UFR-CRSE-010 · 020 · 030a · 030b · 040 · 050, UFR-WALK-180 · 260 · 300, UFR-MEMB-110
+  들어옴: 05 · 06 · 모든 화면 [⌂ 메인으로] · 09 · 10 · 14 · 31
+  나감: 08 지역 고르기 · 34 내 정보 · 09 자녀 연결 요청 · 11 코스 상세 · 32 추억 상세 · 33 포인트 이력
+  머리줄: 없음(예외 3: [⌂ 메인으로] 대신 '지역 바꾸기' · '내 정보')
+  첫 화면 누를 곳: 지역 바꾸기 · 내 정보 · 연결 요청 띠(있을 때) · 큰 카드 = 최대 4개(PRD 9절)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>메인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .main-top { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; padding: var(--space-s) var(--space-sm) var(--space-s) var(--space-l); border-bottom: 1px solid var(--color-divider); }
+  .main-top__region { font: var(--font-h3); margin-right: auto; }
+  .main-bands { display: flex; flex-direction: column; gap: var(--space-s); }
+  .rest-day { background: var(--color-warning-soft); border: 2px solid var(--color-warning-border); box-shadow: none; }
+  .rest-day .card__title { color: var(--color-warning); }
+  .fold-note { display: none; }
+  .planned-line { color: var(--color-warning); font-weight: 600; display: flex; align-items: center; gap: var(--space-xs); }
+  .planned-line svg { width: 24px; height: 24px; }
+  .more-past summary { min-height: var(--size-text-button); display: flex; align-items: center; gap: var(--space-xs); font: var(--font-body); font-weight: 600; color: var(--color-accent); cursor: pointer; list-style: none; }
+  .more-past summary::-webkit-details-marker { display: none; }
+  .more-past summary svg { width: 24px; height: 24px; transition: transform var(--motion-fast); }
+  .more-past[open] summary svg { transform: rotate(180deg); }
+  .more-past > div { padding-top: var(--space-s); display: flex; flex-direction: column; gap: var(--space-s); }
+  .points-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); flex-wrap: wrap; font: var(--font-body-sm); color: var(--color-text-sub); }
+  .points-line .text-btn { font: var(--font-body-sm); font-weight: 600; padding: 0 var(--space-s); }
+  .skel-card { height: 360px; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could
+  states="default:기본(그림대로: 특보 띠 · 연결 요청)|calm:특보 없음 · 요청 없음|alertday:특보 날(오늘은 쉬어 가요 먼저)|loading:불러오는 중(3초 뒤 기본 추천)|weatherfail:날씨 못 불러옴(기본 추천)|weatherold:날씨 저장값(오전 7시 기준)|weathernone:날씨 확인 못함 · 저장값 오래됨|noregion:지역 미설정|nocourse:맞는 길 없음|plannedtoday:예정 코스가 오늘(예정 먼저)|controlchanged:예정 코스 통제 바뀜|oneconnected:한 분만 연결됨|nopast:지난 나들이 없음|notice:통보 한 줄(위치 기록 없이 끝남)"
+  quick="calm|alertday|loading|nopast"></proto-tools>
+
+<div class="app">
+  <!-- 머리줄 대신: 지역 + [지역 바꾸기] + [내 정보] -->
+  <header class="main-top">
+    <p class="main-top__region" id="region-name">서울 북부</p>
+    <a class="header-btn" href="08-지역고르기.html"><app-icon name="pin"></app-icon>지역 바꾸기</a>
+    <a class="header-btn" href="34-내정보.html"><app-icon name="person"></app-icon>내 정보</a>
+  </header>
+
+  <main class="screen" id="main">
+    <h1 class="sr-only">같이걷길 메인</h1>
+
+    <div class="main-bands" id="bands"></div>
+
+    <!-- 큰 카드 자리(하나만 크게) -->
+    <section class="section" id="hero" aria-labelledby="hero-title"></section>
+
+    <!-- 지난 나들이 한 줄(접힘 선 위) -->
+    <section class="section" id="past" aria-label="지난 나들이"></section>
+
+    <hr class="divider">
+
+    <!-- 여기부터 아래로 내려야 보임 -->
+    <section class="section" id="planned" aria-labelledby="planned-title"></section>
+
+    <section class="section" id="recommend" aria-labelledby="rec-title">
+      <h2 class="section-title" id="rec-title">다른 추천 길</h2>
+      <div class="stack-m" id="rec-list"></div>
+    </section>
+
+    <details class="more-past" id="more-past">
+      <summary>지난 나들이 더 보기<app-icon name="chevronDown"></app-icon></summary>
+      <div id="more-past-list"></div>
+    </details>
+
+    <p class="points-line">
+      <span>누적 포인트 <strong id="points">120</strong>점</span>
+      <a class="text-btn" href="33-포인트이력.html">포인트 이력</a>
+    </p>
+
+    <div id="notice-line"></div>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+  var loadingTimer = null;
+
+  // 상태별 표시 조합. 기본은 저장값(지역 · 연결 요청)을 따름
+  function flags(state) {
+    var region = Store.get('region');
+    var f = {
+      region: region, alert: true, request: !!Store.get('childRequest'),
+      oneConnected: !Store.get('bothConnected'), past: true
+    };
+    var over = {
+      calm: { alert: false, request: false },
+      alertday: { restDay: true, request: false },
+      loading: { loading: true, alert: false, request: false },
+      weatherfail: { alert: false, weatherFail: true, request: false },
+      weatherold: { weatherOld: true, request: false },
+      weathernone: { alert: false, weatherNone: true, request: false },
+      noregion: { region: null, alert: false, request: false },
+      nocourse: { noCourse: true, alert: false, request: false },
+      plannedtoday: { plannedToday: true, alert: false, request: false },
+      controlchanged: { controlChanged: true, alert: false, request: false },
+      oneconnected: { oneConnected: true, alert: false, request: false },
+      nopast: { past: false, alert: false, request: false },
+      notice: { notice: true, alert: false, request: false }
+    }[state] || {};
+    Object.keys(over).forEach(function (k) { f[k] = over[k]; });
+    if (!f.region) { f.noRegion = true; f.alert = false; }
+    return f;
+  }
+
+  function band(type, text, opt) {
+    opt = opt || {};
+    return '<notice-band type="' + type + '" text="' + esc(text) + '"' +
+      (opt.action ? ' action="' + esc(opt.action) + '"' : '') +
+      (opt.go ? ' action-go="' + esc(opt.go) + '"' : '') + (opt.inline ? ' inline' : '') + '></notice-band>';
+  }
+
+  function render(state) {
+    clearTimeout(loadingTimer);
+    var f = flags(state);
+    var alertText = '오늘 ' + D.weatherAlert.region + '에 ' + D.weatherAlert.text + '가 있어요';
+
+    // 지역 이름
+    document.getElementById('region-name').textContent = f.region || '지역을 골라 주세요';
+
+    // 띠: 특보(누르지 않음) · 날씨 안내 · 연결 요청 · 한 분만 연결
+    var b = '';
+    if (f.alert) b += band('safety', alertText + (f.weatherOld ? ' · ' + C.fill(C.error.weatherOld, { time: '오전 7시' }) : ''));
+    if (f.weatherFail) b += band('info', C.error.weatherFail);
+    if (f.weatherNone) b += band('safety', C.error.weatherNone);
+    if (f.request) b += band('info', D.people.child.call + '이 연결을 요청했어요', { action: '보기', go: '09-자녀연결요청.html', inline: true });
+    if (f.oneConnected) b += band('info', C.oneConnected);
+    document.getElementById('bands').innerHTML = b;
+
+    // 큰 카드 자리
+    var hero = '';
+    if (f.loading) {
+      hero = '<h2 class="section-title" id="hero-title">오늘 걷기 좋은 길</h2>' +
+        '<div class="skeleton skel-card" role="status" aria-label="길을 불러오는 중이에요"></div>';
+      loadingTimer = setTimeout(function () { GW.Proto.setState('weatherfail'); }, 3000);
+    } else if (f.noRegion) {
+      hero = '<div class="card card--raised">' +
+        '<h2 class="card__title" id="hero-title">' + C.error.noRegion + '</h2>' +
+        '<a class="btn btn--primary" href="08-지역고르기.html">지역 고르기</a></div>';
+    } else if (f.noCourse) {
+      hero = '<div class="card empty">' +
+        '<h2 class="card__title" id="hero-title">' + C.error.noCourse + '</h2>' +
+        '<a class="btn btn--secondary" href="08-지역고르기.html">다른 지역 고르기</a></div>';
+    } else if (f.plannedToday) {
+      hero = '<h2 class="section-title" id="hero-title">다음에 갈 길</h2>' +
+        '<course-card course="' + D.planned.courseId + '" variant="today" badge="오늘 가기로 한 길"></course-card>' +
+        '<h2 class="section-title">오늘 걷기 좋은 길</h2>' +
+        '<course-card course="' + D.todayCourse + '" variant="small"></course-card>';
+    } else {
+      hero = (f.restDay
+        ? '<div class="card rest-day" role="note"><p class="card__title">' + C.restDay + '</p>' +
+          '<p class="card__reason">' + esc(alertText) + '</p></div>'
+        : '') +
+        '<h2 class="section-title" id="hero-title">오늘 걷기 좋은 길</h2>' +
+        '<course-card course="' + D.todayCourse + '" variant="today"></course-card>';
+    }
+    document.getElementById('hero').innerHTML = hero;
+
+    // 지난 나들이(추억 줄)
+    var last = D.past[0], lc = D.courses[last.courseId];
+    document.getElementById('past').innerHTML = f.past
+      ? '<a class="list-row" href="32-추억상세.html" data-memory>' +
+          '<span class="list-row__thumb"><proto-img name="' + lc.img + '" ratio="1/1" alt=""></proto-img></span>' +
+          '<span class="list-row__body"><span class="list-row__sub">지난 나들이 · ' + esc(last.date) + '</span>' +
+          '<span class="list-row__title">' + esc(lc.name) + '</span>' +
+          '<span class="list-row__go">추억 보기' + icon('chevronRight') + '</span></span></a>'
+      : '<div class="empty"><proto-img name="img-04" ratio="1/1"></proto-img><p>' + C.error.noPast + '</p></div>';
+    var mem = document.querySelector('[data-memory]');
+    if (mem) mem.addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('32-추억상세.html', { courseId: last.courseId, date: last.date }); });
+
+    // 다음에 갈 길(예정 줄)
+    var planned = Store.get('planned');
+    var pc = planned && D.courses[planned.courseId];
+    document.getElementById('planned').innerHTML = (pc && !f.plannedToday)
+      ? '<h2 class="section-title" id="planned-title">다음에 갈 길</h2>' +
+        '<a class="list-row" href="11-코스상세.html" data-planned>' +
+        '<span class="list-row__thumb"><proto-img name="' + pc.img + '" ratio="1/1" alt=""></proto-img></span>' +
+        '<span class="list-row__body"><span class="list-row__sub">' + esc(planned.date || '날짜 없이 담음') + '</span>' +
+        '<span class="list-row__title">' + esc(pc.name) + '</span>' +
+        (f.controlChanged ? '<span class="planned-line">' + icon('warning') + C.controlChanged + '</span>' : '') +
+        '<span class="list-row__go">코스 보기' + icon('chevronRight') + '</span></span></a>'
+      : '';
+    var pl = document.querySelector('[data-planned]');
+    if (pl) pl.addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('11-코스상세.html', { courseId: pc.id }); });
+
+    // 다른 추천 길(작은 카드 2개)
+    document.getElementById('recommend').hidden = !!(f.noCourse || f.noRegion || f.loading);
+    document.getElementById('rec-list').innerHTML = D.recommended.map(function (id) {
+      return '<course-card course="' + id + '" variant="small"></course-card>';
+    }).join('');
+
+    // 지난 나들이 더 보기
+    document.getElementById('more-past').hidden = !f.past;
+    document.getElementById('more-past-list').innerHTML = D.past.map(function (p) {
+      var c = D.courses[p.courseId];
+      return '<a class="list-row" href="32-추억상세.html"><span class="list-row__body">' +
+        '<span class="list-row__sub">' + esc(p.date) + '</span><span class="list-row__title">' + esc(c.name) + '</span>' +
+        '<span class="list-row__go">추억 보기' + icon('chevronRight') + '</span></span></a>';
+    }).join('');
+
+    // 누적 포인트 · 통보 한 줄
+    document.getElementById('points').textContent = Store.get('points');
+    document.getElementById('notice-line').innerHTML = f.notice ? band('info', C.stoppedNotice) : '';
+  }
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!--
+  화면: 06 간편 핀 입력 (uiux 3.1 · 5.1)
+  스토리: UFR-MEMB-070
+  들어옴: 앱 다음 실행(핀을 이미 정한 휴대폰) · 핀을 정하지 않고 닫았던 휴대폰은 06 대신 05부터
+  나감: 07 메인(맞으면)
+  머리줄: 제목만(뒤로 갈 곳 없음. 예외 1: [⌂ 메인으로] 없음)
+  시험: 05 에서 정한 핀이 없으면 아래 SAMPLE_PIN 이 맞는 핀(시험용 가상 값)
+  잠김: 5번 틀리면 10분, 누적 10번 30분, 누적 15번 60분(10 · 15회 길이는 설계에 없어 지어낸 값)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>간편 핀 입력 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 숫자 단추판(.pin-dots · .pin-dot · .keypad · .key)은 common.css 16절 */
+  .pin-msg { justify-content: center; text-align: left; }
+  .who { font: var(--font-h3); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(빈 자리)|typing:3자리 넣는 중|wrong:1번 틀림(4번 더)|locked5:5번 틀림 · 10분 잠김|locked10:누적 10번 · 30분 잠김|locked15:누적 15번 · 60분 잠김"
+  quick="typing|wrong|locked5|locked15"></proto-tools>
+
+<div class="app">
+  <app-header title="간편 핀 입력" back="none" home="none"></app-header>
+
+  <main class="screen" id="main">
+    <div class="stack-s">
+      <p class="who" id="who"></p>
+      <h2 class="screen-question">숫자 6자리를 넣어 주세요</h2>
+    </div>
+
+    <div class="stack-s">
+      <div class="pin-dots" id="dots" role="img" aria-label=""></div>
+      <p class="field__error pin-msg" id="msg" role="alert" hidden></p>
+    </div>
+
+    <div class="keypad" id="keypad" role="group" aria-label="숫자 단추"></div>
+
+    <hr class="divider">
+    <p class="t-body t-sub">숫자를 잊으셨으면 자녀분께 새 시작번호를<br>받아 다시 연결해 주세요</p>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI;
+  var $ = function (id) { return document.getElementById(id); };
+  var ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' + GW.ICONS.warning + '</svg>';
+  var LEN = 6, MAX = 5;
+  var SAMPLE_PIN = '135790';            // 시험용 가상 핀(05 에서 정한 핀이 없을 때)
+  var pin = '', tries = 0, total = 0, locked = false, busy = false;
+
+  $('who').textContent = D.coupleName + ' · ' + Store.me().call; // 누구 휴대폰인지
+
+  var keys = '123456789'.split('').map(function (d) { return '<button type="button" class="key" data-d="' + d + '">' + d + '</button>'; });
+  keys.push('<button type="button" class="key key--word" data-act="back" aria-label="한 자리 지우기">지우기</button>');
+  keys.push('<button type="button" class="key" data-d="0">0</button>');
+  keys.push('<button type="button" class="key key--word" data-act="clear" aria-label="모두 지우기">다 지우기</button>');
+  $('keypad').innerHTML = keys.join('');
+
+  function drawDots() {
+    var h = '';
+    for (var i = 0; i < LEN; i++) h += '<span class="pin-dot' + (i < pin.length ? ' is-on' : '') + '"></span>';
+    $('dots').innerHTML = h;
+    $('dots').setAttribute('aria-label', LEN + '자리 중 ' + pin.length + '자리 넣었어요');
+  }
+  function showMsg(t) { $('msg').innerHTML = ERR + '<span>' + UI.esc(t) + '</span>'; $('msg').hidden = false; }
+  function hideMsg() { $('msg').hidden = true; $('msg').textContent = ''; }
+  function unlockTime(min) {
+    var t = new Date(Date.now() + min * 60 * 1000);
+    var h = t.getHours(), m = String(t.getMinutes()).padStart(2, '0');
+    return (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + m;
+  }
+  function setLocked(min, time) {
+    locked = true; pin = ''; drawDots();
+    // 문구는 COPY.error.pinLocked("10분 뒤에 다시 넣을 수 있어요({time})") 틀 그대로, 길이만 바꿈
+    showMsg(C.fill(C.error.pinLocked, { time: time || unlockTime(min) }).replace('10분', min + '분'));
+    Array.prototype.forEach.call($('keypad').querySelectorAll('button'), function (b) { b.disabled = true; });
+  }
+  function setOpen() {
+    locked = false;
+    Array.prototype.forEach.call($('keypad').querySelectorAll('button'), function (b) { b.disabled = false; });
+  }
+  function wrong() {
+    tries++; total++;
+    pin = ''; drawDots();
+    if (total >= 15) return setLocked(60);
+    if (total === 10) return setLocked(30);
+    if (tries >= MAX) { tries = 0; return setLocked(10); }
+    showMsg('숫자를 다시 확인해 주세요. ' + (MAX - tries) + '번 더 넣을 수 있어요');
+  }
+  function check() {
+    busy = false;
+    var right = Store.get('pin', null) || SAMPLE_PIN;
+    if (pin === right) { tries = 0; GW.navigateTo('07-메인.html'); return; }
+    wrong();
+  }
+  function press(d) {
+    if (locked || busy || pin.length >= LEN) return;
+    hideMsg();
+    pin += d; drawDots();
+    if (pin.length === LEN) { busy = true; setTimeout(check, 300); }
+  }
+  function back() { if (locked || busy) return; hideMsg(); pin = pin.slice(0, -1); drawDots(); }
+  function clearAll() { if (locked || busy) return; hideMsg(); pin = ''; drawDots(); }
+
+  $('keypad').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.d) press(b.dataset.d);
+    else if (b.dataset.act === 'back') back();
+    else if (b.dataset.act === 'clear') clearAll();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.closest && e.target.closest('proto-tools')) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') back();
+  });
+
+  function render(state) {
+    busy = false; pin = ''; tries = 0; total = 0; hideMsg(); setOpen();
+    if (state === 'typing') pin = '482';
+    if (state === 'wrong') { tries = 1; total = 1; showMsg('숫자를 다시 확인해 주세요. ' + (MAX - 1) + '번 더 넣을 수 있어요'); }
+    if (state === 'locked5') { total = 5; setLocked(10, '오후 3:20'); }
+    if (state === 'locked10') { total = 10; setLocked(30, '오후 3:40'); }
+    if (state === 'locked15') { total = 15; setLocked(60, '오후 4:10'); }
+    drawDots();
+  }
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

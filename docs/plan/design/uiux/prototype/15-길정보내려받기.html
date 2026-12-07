@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!--
+  화면: 15 길 정보 내려받기 (uiux 3.1 · 5.3)
+  스토리: UFR-CRSE-100
+  들어옴: 11 코스 상세 [길 정보 받기] · 19 시작 확인 [길 정보 받기] · [이어 받기]
+  나감: 11([다 됐어요] · [← 뒤로]) · 07([⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  넘겨 받는 값: { courseId, resume }  /  넘겨 주는 값: 11 에 { courseId }. 저장값 download = done | partial
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>길 정보 받기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .bar { height: 24px; border-radius: var(--radius-pill); background: var(--color-disabled-bg); border: 2px solid var(--color-border-strong); overflow: hidden; }
+  .bar__fill { height: 100%; background: var(--color-primary); width: 0; transition: width var(--motion-base); }
+  .bar-wrap { display: flex; align-items: center; gap: var(--space-m); }
+  .bar-wrap .bar { flex: 1 1 auto; }
+  .bar-pct { font: var(--font-h3); min-width: 3.2em; text-align: right; }
+  .prep { list-style: none; display: flex; flex-direction: column; gap: var(--space-sm); }
+  .prep__item { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); padding: var(--space-m); display: flex; flex-direction: column; gap: var(--space-xs); }
+  .prep__head { display: flex; align-items: center; gap: var(--space-s); font: var(--font-body); font-weight: 600; flex-wrap: wrap; }
+  .prep__head svg { width: 24px; height: 24px; flex: none; }
+  .prep__name { flex: 1 1 auto; }
+  .prep__state { font-weight: 700; display: inline-flex; align-items: center; gap: var(--space-xs); }
+  .prep__state.ok { color: var(--color-success); }
+  .prep__state.todo { color: var(--color-warning); }
+  .prep__state.wait { color: var(--color-text-sub); }
+  .prep__item .text-btn { align-self: flex-start; padding: 0 var(--space-s); }
+  .prep__item details summary { min-height: var(--size-text-button); display: flex; align-items: center; gap: var(--space-xs); font: var(--font-body-sm); font-weight: 600; color: var(--color-accent); cursor: pointer; list-style: none; }
+  .prep__item details summary::-webkit-details-marker { display: none; }
+  .prep__item details summary svg { width: 20px; height: 20px; }
+  .prep__item details p { font: var(--font-body-sm); color: var(--color-text-sub); padding-bottom: var(--space-s); }
+  .fail-box { background: var(--color-error-soft); border: 2px solid var(--color-error); border-radius: var(--radius-m); padding: var(--space-m); display: flex; flex-direction: column; gap: var(--space-sm); }
+  .fail-box__title { font: var(--font-h3); color: var(--color-error); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(70% 받는 중)|auto:받는 중(저절로 100%까지)|done:다 받음|stopped:받다가 멈춤|failed:못 받음|nospace:저장 공간 부족|old:통제 정보 시각이 오래됨"
+  quick="auto|stopped|failed|nospace"></proto-tools>
+
+<div class="app">
+  <app-header title="길 정보 받기" back="11-코스상세.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section">
+      <h2 class="screen-question">산에서 전파가 약해도<br>길과 쉼터를 볼 수 있게 받아 둬요</h2>
+      <p class="t-body">와이파이에서 받으면 좋아요(5MB 이하)</p>
+    </section>
+
+    <div id="alert"></div>
+
+    <div class="bar-wrap">
+      <div class="bar" role="progressbar" aria-label="길 정보 받은 정도" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70" id="bar"><div class="bar__fill" id="fill"></div></div>
+      <p class="bar-pct" id="pct">70%</p>
+    </div>
+    <div id="dl-actions" class="btn-stack"></div>
+
+    <section class="section">
+      <h2 class="section-title">휴대폰 준비</h2>
+      <ul class="prep" id="prep"></ul>
+    </section>
+  </main>
+  <div class="bottom-bar"><button type="button" class="btn btn--primary" id="done">다 됐어요</button></div>
+</div>
+
+<bottom-sheet id="space-sheet" title="공간 비우기 안내">
+  <p class="t-body">휴대폰 설정의 저장 공간에서 안 쓰는 사진이나 앱을 지운 뒤 다시 받아 주세요</p>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var timer = null, pct = 70, battery = false;
+
+  // 칸마다 한 줄 도움말(uiux 5.3 '이게 왜 필요해요?', 문장은 18 · 8.1 말을 따라 새로 씀)
+  var HELP = {
+    loc: '다음 쉼터까지 걸리는 시간을 알려 드리려고요',
+    noti: '곧 쉼터예요 같은 알림을 받으려고요',
+    bat: '절약 모드가 앱을 잠재우면 알림이 늦어질 수 있어요',
+    data: '전파가 없어도 길과 쉼터를 볼 수 있어요'
+  };
+
+  function setPct(p) {
+    pct = p;
+    document.getElementById('fill').style.width = p + '%';
+    document.getElementById('pct').textContent = p + '%';
+    document.getElementById('bar').setAttribute('aria-valuenow', p);
+  }
+
+  function row(key, name, st, extra) {
+    var m = { ok: ['check', '됨'], todo: ['warning', '덜 됨'], wait: ['hourglass', '받는 중'] }[st];
+    return '<li class="prep__item"><div class="prep__head">' + icon(m[0]) + '<span class="prep__name">' + name + '</span>' +
+      '<span class="prep__state ' + st + '">' + m[1] + '</span></div>' + (extra || '') +
+      '<details><summary>이게 왜 필요해요?' + icon('chevronDown') + '</summary><p>' + HELP[key] + '</p></details></li>';
+  }
+
+  function render(state) {
+    clearInterval(timer);
+    UI.busy(document.getElementById('done'), false);
+    var dlState = 'wait', p = 70;
+    var alertHtml = '', actions = '';
+    if (state === 'auto') {
+      var n = 70;
+      timer = setInterval(function () {
+        n += 5; setPct(Math.min(100, n));
+        if (n >= 100) { clearInterval(timer); GW.Proto.setState('done'); }
+      }, 400);
+    }
+    if (state === 'done') { dlState = 'ok'; p = 100; }
+    if (state === 'stopped') {
+      p = 45;
+      alertHtml = '<notice-band type="safety" text="받다가 멈췄어요"></notice-band>';
+      actions = '<button type="button" class="btn btn--primary" data-act="resume">이어 받기</button>' +
+        '<button type="button" class="btn btn--secondary" data-act="restart">처음부터 받기</button>';
+    }
+    if (state === 'failed') {
+      p = 0; dlState = 'todo';
+      alertHtml = '<div class="fail-box" role="alert"><p class="fail-box__title">길 정보를 받지 못했어요</p></div>';
+      actions = '<button type="button" class="btn btn--primary" data-act="restart">다시 받기</button>';
+    }
+    if (state === 'nospace') {
+      p = 0; dlState = 'todo';
+      alertHtml = '<div class="fail-box" role="alert"><p class="fail-box__title">' + C.error.storage + '</p></div>';
+      actions = '<button type="button" class="btn btn--primary" data-act="space">공간 비우기 안내</button>';
+    }
+    if (state === 'old') alertHtml = '<notice-band type="info" text="길 정보를 새로 받아 주세요"></notice-band>';
+    if (dlState === 'wait' && (state === 'stopped')) dlState = 'todo';
+    setPct(p);
+    document.getElementById('alert').innerHTML = alertHtml;
+    document.getElementById('dl-actions').innerHTML = actions;
+    document.getElementById('prep').innerHTML =
+      row('loc', '위치 사용', 'ok') + row('noti', '알림 받기', 'ok') +
+      row('bat', '배터리 절약 예외', battery ? 'ok' : 'todo', battery ? '' : '<button type="button" class="text-btn" data-act="battery">바꾸러 가기</button>') +
+      row('data', '길 정보', dlState);
+  }
+
+  document.getElementById('main').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (!b) return;
+    var a = b.getAttribute('data-act');
+    if (a === 'battery') { battery = true; UI.toast(C.saved); GW.Proto.setState(GW.Proto.state); }
+    if (a === 'resume' || a === 'restart') GW.Proto.setState('auto');
+    if (a === 'space') document.getElementById('space-sheet').open(b);
+  });
+
+  document.getElementById('done').addEventListener('click', function () {
+    Store.set('download', GW.Proto.state === 'stopped' ? 'partial' : (pct >= 100 ? 'done' : 'partial'));
+    GW.navigateTo('11-코스상세.html', { courseId: id });
+  });
+
+  GW.Proto.onState(render);
+  if (pd.resume && !/state=/.test(location.hash)) GW.Proto.setState('auto');
+});
+</script>
+</body>
+</html>

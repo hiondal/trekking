@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!--
+  화면: 26 마치기 확인 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-120a · 120b
+  들어옴: 20 · 21 · 22 큰 단추 [마치기](도착점이 아닐 때. 도착점 가까이면 이 화면 없이 바로 27) / '아직 걷고 계세요?' 알림
+  나감: 27 나들이 결과([여기서 마치기], 중간 마침 · 가까운 하산 길 안내 포함) · 20([더 걷기] · [계속 걷고 있어요] · [← 걷는 화면으로])
+  머리줄: [← 걷는 화면으로](22 ~ 26)
+  모양: 20 위에 뜬 확인 창(uiux 6.1 확인 창: 질문 + 단추 2개, 위 = 주 단추, 창 밖 누름으로 닫히지 않음)
+        → 뒤에 걷는 화면 지도를 흐리게 깔고 가운데 확인 상자를 둠(화면 파일 1개로 열리게)
+  꼭 지킬 것: '완주 실패' · '포기' 0건. 한 분만 마쳐도 배우자 화면은 그대로, 나들이는 하나(11.2 결정)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>마치기 확인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .finish-wrap { position: relative; flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; padding: var(--space-l); min-height: 480px; }
+  .finish-back { position: absolute; inset: 0; opacity: 0.35; pointer-events: none; }
+  .finish-back route-map, .finish-back .route-map { height: 100%; }
+  .finish-box {
+    position: relative; z-index: 1;
+    background: var(--color-surface); border-radius: var(--radius-l); box-shadow: var(--shadow-2);
+    padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-m);
+  }
+  .finish-box__title { font: var(--font-h1); }
+  .finish-box__body { font: var(--font-body); color: var(--color-text-sub); }
+  .app > main.screen.finish-main { padding: 0; gap: 0; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(여기서 마칠까요, 더 걸을까요?)|noreply:응답 없을 때(아직 걷고 계세요?)"
+  quick="noreply"></proto-tools>
+
+<div class="app">
+  <app-header title="마치기 확인" home="walk"></app-header>
+
+  <main class="screen finish-main" id="main">
+    <div class="finish-wrap">
+      <div class="finish-back" aria-hidden="true"><route-map course="sol" mode="walk"></route-map></div>
+      <section class="finish-box" role="alertdialog" aria-labelledby="f-title" aria-describedby="f-body">
+        <h2 class="finish-box__title" id="f-title" tabindex="-1"></h2>
+        <p class="finish-box__body" id="f-body"></p>
+        <div class="btn-stack" id="f-btns"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var C = GW.COPY, Store = GW.Store, esc = GW.UI.esc;
+  var titleEl = document.getElementById('f-title');
+  var bodyEl = document.getElementById('f-body');
+  var btns = document.getElementById('f-btns');
+
+  function finishHere() {
+    // 이 휴대폰만 마침(배우자 화면은 그대로). 27 은 중간 마침 모양으로
+    Store.update('walk', function (w) { w.finished = 'mid'; w.resting = false; return w; });
+    GW.navigateTo('27-나들이결과.html', { mode: 'mid' });
+  }
+  function keepWalking() { GW.navigateTo(GW.WALK); }
+
+  function render(state) {
+    var noReply = state === 'noreply';
+    titleEl.textContent = noReply ? C.stillWalking : C.finishGood;
+    bodyEl.textContent = noReply ? '' : C.finishAsk;
+    bodyEl.hidden = noReply;
+    // 위 = 주 단추(uiux 6.1 확인 창)
+    btns.innerHTML = noReply
+      ? '<button type="button" class="btn btn--primary" data-act="walk">계속 걷고 있어요</button>' +
+        '<button type="button" class="btn btn--secondary" data-act="finish">여기서 마치기</button>'
+      : '<button type="button" class="btn btn--primary" data-act="finish">여기서 마치기</button>' +
+        '<button type="button" class="btn btn--secondary" data-act="walk">더 걷기</button>';
+    btns.querySelectorAll('[data-act]').forEach(function (b) {
+      b.addEventListener('click', function () { if (b.getAttribute('data-act') === 'finish') finishHere(); else keepWalking(); });
+    });
+  }
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

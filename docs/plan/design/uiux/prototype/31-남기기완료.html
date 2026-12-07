@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!--
+  화면: 31 남기기 완료 (uiux 3.1 · 5.6)
+  스토리: UFR-WALK-250 · 220
+  들어옴: 30 세 가지 질문([건너뛰기] 또는 3/3 마침)
+  나감: 07 메인([메인으로]) · 32 추억 상세([추억 보기])
+  머리줄: 제목만(와이어프레임에 [←] · [⌂ 메인으로] 없음. 아래 단추 둘이 같은 일을 함)
+  거리 · 걸음 수로 상을 주는 말 0건. 남긴 것이 없으면 포인트 줄 없음
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>남기기 완료 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .got-points { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-s); }
+  .got-points__num { font: var(--font-h1); color: var(--color-rest-pressed); white-space: nowrap; }
+  .got-points__what { font: var(--font-body); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(후기 · 사진 모두 남김 +40점)|reviewonly:후기만 남김 +20점|photoonly:사진만 남김 +20점|nothing:남긴 것 없음(포인트 줄 없음)"
+  quick="reviewonly|nothing"></proto-tools>
+
+<div class="app">
+  <app-header title="남기기 완료" back="none" home="none"></app-header>
+  <main class="screen" id="main">
+    <proto-img name="img-09" ratio="16/9"></proto-img>
+    <section class="section">
+      <h2 class="screen-question">오늘 이만큼 걸었어요</h2>
+      <p class="t-body" id="result"></p>
+    </section>
+
+    <hr class="divider" id="div-points">
+    <section class="section" id="points-sec" aria-labelledby="pts-title">
+      <h2 class="section-title sr-only" id="pts-title">받은 포인트</h2>
+      <div class="card card--cheer">
+        <p class="got-points"><span class="got-points__what" id="pts-what"></span><span class="got-points__num" id="pts-num"></span><span class="got-points__what" id="pts-kind"></span></p>
+        <p class="t-sm t-sub" id="pts-note"></p>
+      </div>
+    </section>
+  </main>
+  <div class="bottom-bar">
+    <a class="btn btn--primary" href="07-메인.html">메인으로</a>
+    <a class="btn btn--secondary" href="32-추억상세.html" id="memory">추억 보기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store;
+  var R = D.record, c = D.courses[R.courseId];
+  document.getElementById('result').textContent = c.name + ' · ' + R.duration;
+
+  document.getElementById('memory').addEventListener('click', function (e) {
+    e.preventDefault(); GW.navigateTo('32-추억상세.html', { courseId: R.courseId, date: R.date });
+  });
+
+  // 남긴 것은 28 · 29 가 Store('earned')에 적어 둠. 바로 열면(저장값 없음) 그림대로 후기 · 사진 모두
+  function earnedFor(state) {
+    var e = Store.get('earned', null);
+    if (state === 'reviewonly') return { review: 20 };
+    if (state === 'photoonly') return { photo: 20 };
+    if (state === 'nothing') return {};
+    return e || { review: 20, photo: 20 };
+  }
+  GW.Proto.onState(function (state) {
+    var e = earnedFor(state), total = (e.review || 0) + (e.photo || 0);
+    var what = [];
+    if (e.review) what.push('후기'); if (e.photo) what.push('사진');
+    document.getElementById('points-sec').hidden = !total;
+    document.getElementById('div-points').hidden = !total;
+    document.getElementById('pts-what').textContent = '받은 포인트';
+    document.getElementById('pts-num').textContent = '+' + total + '점';
+    document.getElementById('pts-kind').textContent = '(' + what.join(' · ') + ')';
+    document.getElementById('pts-note').textContent = C.pointNotMoney;
+  });
+});
+</script>
+</body>
+</html>

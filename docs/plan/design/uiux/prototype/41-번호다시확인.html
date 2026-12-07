@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!--
+  화면: 41 번호 다시 확인 (uiux 3.2 · 5.8) — 40 위에 뜨는 아래 창
+  스토리: UFR-MEMB-010
+  들어옴: 40 [다음]
+  나감: 42 문자 확인번호 넣기(번호마다 '맞아요'를 받은 뒤) · 40([아니에요, 고칠게요])
+  머리줄: 40과 같음(단계 1/4만)
+  받는 값: Store 'proxy'(없으면 엄마 · 아빠 기본 샘플). 넘기는 값: Store 'proxy'.confirmed = 확인한 번호 목록
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>번호 다시 확인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .back-list { display: flex; flex-direction: column; gap: var(--space-sm); }
+  .back-row { display: flex; justify-content: space-between; gap: var(--space-m); padding: var(--space-m); background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); font: var(--font-body); color: var(--color-text-sub); }
+  .sheet-no { font: var(--font-display); letter-spacing: 1px; text-align: center; padding: var(--space-m) 0; }
+  .sheet-actions { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools states="first:첫째 분(엄마) 확인|second:둘째 분(아빠) 확인" quick="second"></proto-tools>
+
+<div class="app">
+  <app-header title="부모님 번호 등록" back="none" home="none" step="1/4"></app-header>
+
+  <main class="screen" id="main">
+    <h2 class="screen-question">부모님 두 분 번호를<br>넣어 주세요</h2>
+    <div class="back-list" id="back-list"></div>
+  </main>
+</div>
+
+<bottom-sheet id="confirm-sheet" title="엄마 번호가 맞나요?" no-close>
+  <p class="sheet-no" id="num" aria-live="polite"></p>
+  <div class="sheet-actions">
+    <button type="button" class="btn btn--primary" id="yes">맞아요</button>
+    <button type="button" class="btn btn--secondary" id="no">아니에요, 고칠게요</button>
+  </div>
+</bottom-sheet>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI;
+  var proxy = Store.get('proxy', null);
+  var people = (proxy && proxy.people && proxy.people.length) ? proxy.people : [
+    { call: D.people.wife.call, phone: D.people.wife.phone },
+    { call: D.people.husband.call, phone: D.people.husband.phone }
+  ];
+  var sheet = document.getElementById('confirm-sheet');
+  var q = sheet.querySelector('.sheet__title'), num = document.getElementById('num');
+  var idx = 0, answered = false;
+
+  function mask(p) { var d = String(p).replace(/\D/g, ''); return '010-****-' + d.slice(-4); }
+
+  document.getElementById('back-list').innerHTML = people.map(function (x) {
+    return '<div class="back-row"><span>' + UI.esc(x.call) + '</span><span>' + UI.esc(mask(x.phone)) + '</span></div>';
+  }).join('');
+
+  function showPerson() {
+    var x = people[idx];
+    q.textContent = x.call + ' 번호가 맞나요?';
+    num.textContent = mask(x.phone);
+    num.setAttribute('aria-label', x.call + ' 번호 ' + mask(x.phone).replace(/\*/g, '별표'));
+  }
+  function openSheet() { answered = false; showPerson(); if (!sheet._dlg.open) sheet.open(document.getElementById('yes')); }
+
+  document.getElementById('yes').addEventListener('click', function () {
+    answered = true;
+    if (idx < people.length - 1) { idx++; showPerson(); answered = false; return; }
+    var p = Store.get('proxy', null) || { people: people, me: D.people.child.phone, skipped: [] };
+    p.confirmedPhones = people.map(function (x) { return x.phone; });
+    Store.set('proxy', p);
+    sheet.close();
+    GW.navigateTo('42-문자확인번호넣기.html');
+  });
+  document.getElementById('no').addEventListener('click', function () {
+    answered = true; sheet.close(); GW.navigateTo('40-부모님번호등록.html');
+  });
+  // 창 밖을 누르거나 닫으면 '아니에요'와 같이 40으로
+  sheet.addEventListener('sheetclose', function () {
+    if (!answered) GW.navigateTo('40-부모님번호등록.html');
+  });
+
+  GW.Proto.onState(function (s) {
+    idx = (s === 'second' && people.length > 1) ? 1 : 0;
+    if (sheet._dlg.open) { showPerson(); answered = false; } else openSheet();
+  });
+});
+</script>
+</body>
+</html>

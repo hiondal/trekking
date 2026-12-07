@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!--
+  화면: 29 사진 남기기 (uiux 3.1 · 5.6 · 8.3 · 8.4)
+  스토리: UFR-WALK-210 · 220
+  들어옴: 27 나들이 결과 [사진 남기기] · 32 추억 상세 [사진 남기기](C)
+  나감: 27 나들이 결과(남김 → ✓) · 07 메인([⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>사진 남기기 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+  .pick-row .btn { flex-direction: column; gap: var(--space-xs); padding: var(--space-sm) var(--space-s); min-height: 88px; text-align: center; }
+  .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-sm); list-style: none; }
+  .photo-cell { position: relative; aspect-ratio: 1 / 1; border-radius: var(--radius-m); overflow: hidden; background: var(--color-map-fallback); }
+  .photo-cell proto-img, .photo-cell .proto-img { height: 100%; }
+  .photo-cell__tag { position: absolute; left: 0; right: 0; bottom: 0; padding: var(--space-xs); background: var(--color-bg-dark); color: #fff; font: var(--font-body-sm); font-weight: 600; text-align: center; }
+  .photo-cell--waiting .proto-img { opacity: 0.55; }
+  .photo-add { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-xs); border: 2px dashed var(--color-border-strong); border-radius: var(--radius-m); background: var(--color-surface); font: var(--font-body-sm); font-weight: 600; color: var(--color-primary); }
+  .photo-add svg { width: 32px; height: 32px; }
+  .photo-add[disabled] { color: var(--color-disabled-text); background: var(--color-disabled-bg); border-color: transparent; }
+  .up-status { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .perm-box { display: flex; flex-direction: column; gap: var(--space-s); align-items: flex-start; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(3장 · 1장 대기 중)|empty:사진 없음|uploading:올리는 중 2/3|offline:전파 없음(모두 대기 중)|noperm:사진 · 카메라 허용 없음|full:20장 가득|saving:남기는 중"
+  quick="empty|offline|noperm|full"></proto-tools>
+
+<div class="app">
+  <app-header title="사진 남기기" back="27-나들이결과.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section">
+      <h2 class="screen-question">오늘 사진을 모아요</h2>
+      <p class="t-body">두 분 사진이 한 나들이에 모여요</p>
+    </section>
+
+    <section class="section" aria-label="사진 넣기">
+      <div class="pick-row">
+        <button type="button" class="btn btn--secondary" id="cam"><app-icon name="camera"></app-icon>카메라 지금 찍기</button>
+        <button type="button" class="btn btn--secondary" id="gallery"><app-icon name="download"></app-icon>사진첩에서 고르기</button>
+      </div>
+      <div class="perm-box" id="perm" hidden role="alert">
+        <p class="field__error"><app-icon name="warning"></app-icon><span id="perm-text"></span></p>
+        <button type="button" class="btn btn--secondary" id="open-settings"><app-icon name="gear"></app-icon>설정 열기</button>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section" aria-labelledby="photos-title">
+      <h2 class="section-title sr-only" id="photos-title">고른 사진</h2>
+      <ul class="photo-grid" id="grid"></ul>
+      <p class="up-status" id="up-status" role="status"></p>
+      <p class="up-status" id="max-note"></p>
+      <p class="up-status" id="max-error" role="alert" hidden></p>
+      <p class="up-status">사진 속 위치 정보는 지우고 올려요</p>
+    </section>
+  </main>
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="done">다 골랐어요</button>
+    <p class="btn-reason t-center" id="done-reason" hidden>사진을 하나 넣어 주세요</p>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+  var MAX = D.photos.max;
+  var POOL = ['img-05', 'img-07', 'img-08', 'img-06a', 'img-06b'];     // 고른 사진 대신 쓰는 그림
+  var list = [], state = 'default', perm = true, saving = false;
+
+  function sample() { return POOL.slice(0, D.photos.count).map(function (n, i) { return { img: n, st: i < D.photos.count - D.photos.waiting ? 'up' : 'wait' }; }); }
+  function persist() { Store.set('photos', list); }
+
+  function draw() {
+    var waiting = list.filter(function (p) { return p.st === 'wait'; }).length;
+    var upTotal = list.length;
+    var upDone = upTotal - waiting;
+    var html = list.map(function (p, i) {
+      return '<li class="photo-cell' + (p.st === 'wait' ? ' photo-cell--waiting' : '') + '">' +
+        '<proto-img name="' + p.img + '" ratio="1/1" alt="고른 사진 ' + (i + 1) + '"></proto-img>' +
+        (p.st === 'wait' ? '<span class="photo-cell__tag">대기 중</span>' : '') + '</li>';
+    }).join('');
+    if (list.length < MAX) html += '<li class="photo-cell"><button type="button" class="photo-add" id="plus"' + (perm ? '' : ' disabled') + '>' + icon('check').replace(/<path[^>]*>/, '<path d="M12 5v14M5 12h14"/>') + '더 넣기</button></li>';
+    document.getElementById('grid').innerHTML = html;
+    var plus = document.getElementById('plus'); if (plus) plus.addEventListener('click', function () { add('gallery'); });
+
+    var st = '';
+    if (list.length) {
+      if (state === 'uploading') st = '올리는 중 ' + upDone + '/' + upTotal;
+      else if (waiting) st = (state === 'offline' ? '' : (upDone ? '올리는 중 ' + upDone + '/' + upTotal + ' · ' : '')) + waiting + '장 대기 중(전파 약함)';
+      else st = '모두 올렸어요';
+    }
+    document.getElementById('up-status').textContent = st;
+    document.getElementById('max-note').textContent = '사진은 ' + MAX + '장까지 남길 수 있어요';
+
+    var empty = list.length === 0;
+    var done = document.getElementById('done');
+    done.setAttribute('aria-disabled', empty ? 'true' : 'false');
+    document.getElementById('done-reason').hidden = !empty;
+    ['cam', 'gallery'].forEach(function (id) { var b = document.getElementById(id); b.disabled = !perm; });
+    document.getElementById('perm').hidden = perm;
+    document.getElementById('perm-text').textContent = C.error.permission;
+  }
+
+  function add(kind) {
+    var err = document.getElementById('max-error');
+    if (!perm || saving) return;
+    if (list.length >= MAX) {
+      err.hidden = false; err.textContent = '이 나들이에는 ' + MAX + '장까지 남길 수 있어요'; return;
+    }
+    err.hidden = true;
+    list.push({ img: POOL[list.length % POOL.length], st: state === 'offline' ? 'wait' : 'up' });
+    persist(); draw();
+  }
+  document.getElementById('cam').addEventListener('click', function () { add('camera'); });
+  document.getElementById('gallery').addEventListener('click', function () { add('gallery'); });
+  document.getElementById('open-settings').addEventListener('click', function () { UI.toast('휴대폰 설정에서 사진을 허용해 주세요'); });
+
+  document.getElementById('done').addEventListener('click', function () {
+    var btn = this;
+    if (!list.length || saving) return;
+    saving = true; UI.busy(btn, true, '남기는 중');
+    setTimeout(function () {
+      var first = !(Store.get('earned', {}) || {}).photo;
+      Store.update('left', function (l) { l = l || {}; l.photo = true; return l; });
+      if (first) {
+        Store.update('earned', function (e) { e = e || {}; e.photo = 20; return e; });
+        Store.set('points', (Store.get('points') || 0) + 20);
+        Store.update('pointAdds', function (a) { a = a || []; a.unshift({ date: D.record.date.replace(/\(.\)/, ''), reason: '사진 등록', point: 20 }); return a; });
+        UI.toast('+20점 · 사진 등록');
+      }
+      setTimeout(function () { GW.navigateTo('27-나들이결과.html', { left: 'photo' }); }, first ? 900 : 200);
+    }, 500);
+  });
+
+  GW.Proto.onState(function (s) {
+    state = s; perm = s !== 'noperm'; saving = false; UI.busy(document.getElementById('done'), false);
+    document.getElementById('max-error').hidden = true;
+    var saved = Store.get('photos', null);
+    if (s === 'empty') list = [];
+    else if (s === 'full') list = Array.apply(null, Array(MAX)).map(function (_, i) { return { img: POOL[i % POOL.length], st: 'up' }; });
+    else if (s === 'offline') list = POOL.slice(0, 3).map(function (n) { return { img: n, st: 'wait' }; });
+    else if (s === 'uploading') list = POOL.slice(0, 3).map(function (n, i) { return { img: n, st: i < 2 ? 'up' : 'wait' }; });
+    else if (s === 'noperm') list = [];
+    else list = (s === 'default' && saved && saved.length) ? saved : sample();
+    draw();
+    if (s === 'saving') { saving = true; UI.busy(document.getElementById('done'), true, '남기는 중'); }
+  });
+});
+</script>
+</body>
+</html>

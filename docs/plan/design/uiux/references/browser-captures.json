@@ -1,0 +1,52 @@
+[
+  {
+    "file": "mobbin-retro-memories.jpg",
+    "source": "https://mobbin.com/screens/6c0adcd2-9b2a-4fad-8845-172c39be9f3f",
+    "note": "공개 Highlight 화면 전체 캡처"
+  },
+  {
+    "file": "mobbin-retro-photo-viewer.jpg",
+    "source": "https://mobbin.com/screens/dee99857-380a-42dd-8a7c-7dd676319bb3",
+    "note": "공개 Highlight 화면 전체 캡처"
+  },
+  {
+    "file": "mobbin-retro-send-complete.jpg",
+    "source": "https://mobbin.com/screens/93be8d88-9559-4c91-ad3b-0dca4561a73c",
+    "note": "공개 Highlight 화면 전체 캡처"
+  },
+  {
+    "file": "gdweb-podong-family-preview.jpg",
+    "source": "https://www.gdweb.co.kr/sub/view.asp?Txt_fgbn=7&str_no=27574",
+    "note": "가족 앨범·초대 화면 공개 페이지 전체 캡처, 로그인 확인 후 원본 다운로드를 시도했으나 Chrome 조직 정책으로 차단됨"
+  },
+  {
+    "file": "designus-karrot-auth-overview.jpg",
+    "source": "https://ko.designus.design/reference/service/26",
+    "note": "인증·지역 선택 공개 화면 캡처"
+  },
+  {
+    "file": "uibowl/walkon-access-limit.jpg",
+    "source": "https://uibowl.io/name/%EC%9B%8C%ED%81%AC%EC%98%A8",
+    "note": "유료 패턴 잠김 확인용, 지도 화면 확보 아님"
+  },
+  {
+    "file": "mobbin-komoot-saved-routes.jpg",
+    "source": "https://mobbin.com/screens/1bcd3c93-3428-4f9c-95fb-63702a919436",
+    "note": "공개 Highlight 저장 경로 목록"
+  },
+  {
+    "file": "mobbin-alltrails-course-list.jpg",
+    "source": "https://mobbin.com/screens/3893d833-dc1f-4cda-9bdf-a4089da47873",
+    "note": "공개 Highlight 코스 목록"
+  },
+  {
+    "file": "mobbin-alltrails-map-summary.jpg",
+    "source": "https://mobbin.com/screens/63b4881a-3f1c-4f8c-8ad7-21aeb5c8a5bc",
+    "note": "공개 Highlight 지도·코스 요약"
+  },
+  {
+    "file": "mobbin-alltrails-route-map.jpg",
+    "source": "https://mobbin.com/screens/002f2291-e101-4633-8282-9ac5d4cac598",
+    "note": "공개 Highlight 경로 지도"
+  }
+]

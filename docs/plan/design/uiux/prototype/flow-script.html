@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>같이걷길 - 사용자 플로우</title>
+<style>
+  :root {
+    --bg: #12110F;
+    --panel: #1C1B19;
+    --panel-2: #26241F;
+    --line: #3A372F;
+    --text: #F3EFE6;
+    --text-sub: #C9C3B6;
+    --text-muted: #A59F92;
+    --green: #7CC79E;
+    --green-strong: #1F6B4A;
+    --rest: #F0A374;
+    --blue: #8DB8EC;
+    --focus: #FFD166;
+    --font: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+    --header-h: 64px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 400 18px/1.6 var(--font);
+    word-break: keep-all; overflow-wrap: anywhere;
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* 상단: 플로우 탭 */
+  .top {
+    min-height: var(--header-h);
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .top__brand { font-weight: 700; font-size: 20px; white-space: nowrap; color: var(--green); }
+  .flow-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; flex: 1; padding: 2px; }
+  .flow-tab {
+    flex: 0 0 auto; min-height: 44px; padding: 6px 12px;
+    background: transparent; border: 2px solid var(--line); border-radius: 22px;
+    font-size: 18px; color: var(--text-sub); cursor: pointer; white-space: nowrap;
+  }
+  .flow-tab:hover { border-color: var(--text-muted); color: var(--text); }
+  .flow-tab[aria-selected="true"] { background: var(--green-strong); border-color: var(--green-strong); color: #fff; font-weight: 700; }
+
+  /* 3단 */
+  .layout {
+    display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px;
+    height: calc(100vh - var(--header-h));
+  }
+  .step-list { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px 12px 24px; }
+  .step-list__title { margin: 0 4px; font-size: 20px; line-height: 1.4; }
+  .step-list__es { margin: 4px 4px 12px; color: var(--text-muted); font-size: 18px; }
+  .progress { margin: 0 4px 6px; height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+  .progress__bar { height: 100%; width: 0; background: var(--green); transition: width .2s; }
+  .progress__text { margin: 0 4px 12px; color: var(--text-sub); font-size: 18px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .step-btn {
+    width: 100%; min-height: 48px; display: grid; grid-template-columns: 28px 1fr; gap: 6px; align-items: start;
+    padding: 8px 8px; text-align: left; background: transparent; border: 2px solid transparent; border-radius: 10px; cursor: pointer;
+    font-size: 18px; line-height: 1.4; color: var(--text-sub);
+  }
+  .step-btn:hover { background: var(--panel-2); color: var(--text); }
+  .step-btn[aria-current="step"] { background: var(--panel-2); border-color: var(--green); color: var(--text); font-weight: 700; }
+  .step-btn__mark {
+    width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--text-muted);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 18px; line-height: 1; margin-top: 1px;
+  }
+  .step-btn.is-visited .step-btn__mark { background: var(--green); border-color: var(--green); color: #10251A; font-weight: 700; }
+  .step-btn__no { color: var(--text-muted); font-weight: 400; }
+  .step-btn__sub { display: block; color: var(--text-muted); font-weight: 400; }
+  .step-btn[aria-current="step"] .step-btn__sub { color: var(--green); }
+
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; min-width: 0; min-height: 0; }
+  .device { position: relative; max-width: 100%; max-height: 100%; display: flex; }
+  .device--mobile {
+    padding: 12px; background: #050505; border: 2px solid #3d3a33; border-radius: 34px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.55);
+  }
+  .device--mobile .device__img { border-radius: 22px; max-height: calc(100vh - var(--header-h) - 96px); width: auto; }
+  .device--desktop {
+    padding: 14px 14px 30px; background: #050505; border: 2px solid #3d3a33; border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.55);
+  }
+  .device--desktop .device__img { border-radius: 4px; max-width: 100%; max-height: calc(100vh - var(--header-h) - 110px); }
+  .device__img { display: block; max-width: 100%; height: auto; cursor: zoom-in; background: #222; }
+  .stage__hint { margin: 8px 0 0; color: var(--text-muted); font-size: 18px; }
+
+  .narration { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .narration__no { margin: 0; color: var(--text-muted); font-size: 18px; }
+  .narration__screen { margin: 0; font-size: 22px; line-height: 1.4; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 14px; font-size: 18px; border: 2px solid var(--line); color: var(--text-sub); }
+  .chip--who { border-color: var(--blue); color: var(--blue); }
+  .chip--sol { border-color: var(--rest); color: var(--rest); font-weight: 700; }
+  .narration h3 { margin: 0 0 4px; font-size: 18px; color: var(--green); }
+  .narration__title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.5; }
+  .narration p { margin: 0; }
+  .narration__text { color: var(--text-sub); }
+  .sol-note { margin: 0; padding: 10px 12px; border-left: 4px solid var(--rest); background: var(--panel-2); border-radius: 6px; color: var(--text-sub); }
+  .nav-wrap { margin-top: auto; position: sticky; bottom: -24px; background: var(--panel); padding: 8px 0 12px; border-top: 1px solid var(--line); }
+  .nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; }
+  .nav button {
+    min-height: 52px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel-2); cursor: pointer; font-size: 18px; font-weight: 700;
+  }
+  .nav button:hover:not(:disabled) { border-color: var(--green); }
+  .nav button:disabled { opacity: .45; cursor: not-allowed; }
+  .nav__count { grid-column: 1 / -1; text-align: center; color: var(--text-sub); margin: 0; }
+  .key-hint { color: var(--text-muted); font-size: 18px; text-align: center; margin: 0; }
+  kbd { font: inherit; padding: 0 6px; border: 1px solid var(--text-muted); border-radius: 4px; }
+  .flow-summary { margin: 0 4px 14px; color: var(--text-sub); font-size: 18px; }
+
+  /* 크게 보기 */
+  .zoom { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; }
+  .zoom::backdrop { background: rgba(0,0,0,.85); }
+  .zoom__inner { max-height: 92vh; overflow: auto; border-radius: 12px; }
+  .zoom__inner img { display: block; }
+  .zoom__close { position: fixed; top: 16px; right: 16px; min-height: 48px; padding: 0 18px; border-radius: 24px; border: 2px solid #fff; background: #000; color: #fff; font-size: 18px; cursor: pointer; }
+
+  /* 태블릿: 2단(폰 프레임 + 나레이션 아래), 스텝 목록은 접음 */
+  .step-toggle { display: none; }
+  @media (max-width: 1024px) {
+    .layout { display: block; height: auto; }
+    .step-list { border-right: 0; border-bottom: 1px solid var(--line); padding: 0; }
+    .step-toggle { display: block; }
+    .step-toggle > summary { min-height: 52px; padding: 12px 16px; cursor: pointer; font-weight: 700; list-style-position: inside; }
+    .step-toggle__body { padding: 0 12px 16px; }
+    .step-list > .step-list__inner { display: none; }
+    .stage { padding: 20px 12px; }
+    .device--mobile .device__img { max-height: none; width: min(375px, calc(100vw - 52px)); }
+    .device--desktop .device__img { max-height: none; }
+    .narration { border-left: 0; }
+  }
+  /* 모바일: 1단 */
+  @media (max-width: 767px) {
+    .top { flex-direction: column; align-items: stretch; }
+    .top__brand { font-size: 18px; }
+    .device--mobile { padding: 8px; border-radius: 26px; }
+    .device--mobile .device__img { border-radius: 18px; width: calc(100vw - 44px); }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 class="top__brand">같이걷길 사용자 플로우</h1>
+  <nav class="flow-tabs" role="tablist" aria-label="사용자 플로우"></nav>
+</header>
+
+<div class="layout">
+  <aside class="step-list" aria-label="스텝 목록">
+    <div class="step-list__inner" id="stepInner"></div>
+    <details class="step-toggle" id="stepToggle">
+      <summary id="stepToggleLabel">스텝 목록</summary>
+      <div class="step-toggle__body" id="stepToggleBody"></div>
+    </details>
+  </aside>
+
+  <main class="stage phone-frame" aria-label="화면">
+    <div class="device device--mobile" id="device">
+      <img class="device__img" id="shot" src="" alt="">
+    </div>
+    <p class="stage__hint">화면을 누르면 크게 볼 수 있음</p>
+  </main>
+
+  <aside class="narration" aria-label="나레이션" aria-live="polite">
+    <div>
+      <p class="narration__no" id="nNo"></p>
+      <h2 class="narration__screen" id="nScreen"></h2>
+    </div>
+    <div class="chips" id="nChips"></div>
+    <div>
+      <h3>무엇이 보이나</h3>
+      <p class="narration__title" id="nTitle"></p>
+    </div>
+    <div>
+      <h3>사용자가 하는 일</h3>
+      <p id="nAction"></p>
+    </div>
+    <div>
+      <h3>나레이션</h3>
+      <p class="narration__text" id="nNarr"></p>
+    </div>
+    <p class="sol-note" id="nSol" hidden></p>
+    <div class="nav-wrap">
+    <div class="nav">
+      <button type="button" id="prev">← 이전</button>
+      <button type="button" id="next">다음 →</button>
+      <p class="nav__count" id="nCount"></p>
+    </div>
+    <p class="key-hint">키보드 <kbd>←</kbd> <kbd>→</kbd> 로 넘김</p>
+    </div>
+  </aside>
+</div>
+
+<dialog class="zoom" id="zoom" aria-label="화면 크게 보기">
+  <button type="button" class="zoom__close" id="zoomClose">닫기</button>
+  <div class="zoom__inner"><img id="zoomImg" src="" alt=""></div>
+</dialog>
+
+<script>
+  // 플로우 데이터(원본: .temp/flow/flows.js, 근거: 테스트결과.md 6절 · uiux.md 4절)
+  const flows = [
+  {
+    "key": "signup",
+    "name": "자녀가 대신 가입",
+    "short": "대신 가입",
+    "es": "ES-01 · 흐름 A",
+    "summary": "휴대폰 가입이 낯선 부모님 대신, 자녀가 문자 링크로 두 분 자리를 먼저 만들어 둠",
+    "tag": "",
+    "steps": [
+      {
+        "no": "01",
+        "id": "40",
+        "screen": "부모님 번호 등록",
+        "label": "두 분 번호 넣음",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/01-40부모님번호등록-두분번호넣음.png",
+        "title": "자녀가 문자 링크를 열고 엄마 · 아빠 번호와 내 번호를 넣음",
+        "action": "두 분 호칭과 휴대폰 번호, 내 번호를 넣고 [다음]을 누름",
+        "narration": "부모님이 혼자 가입하다 멈추는 일이 많아 자녀가 먼저 시작함. 위쪽 1/4 표시로 남은 단계가 보임. 이미 가입된 번호는 그 번호만 멈추고 알려 줌."
+      },
+      {
+        "no": "02",
+        "id": "41",
+        "screen": "번호 다시 확인",
+        "label": "엄마 번호 확인",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/02-41번호다시확인-엄마번호확인.png",
+        "title": "번호마다 한 번 더 확인함, '맞아요'를 눌러야만 다음으로 감",
+        "action": "엄마 번호를 다시 보고 [맞아요]를 누름(틀리면 [아니에요, 고칠게요])",
+        "narration": "번호 한 자리 실수로 엉뚱한 사람에게 문자가 가는 일을 막음. 가운데 번호는 별표로 가려 다른 사람이 옆에서 봐도 괜찮음."
+      },
+      {
+        "no": "03",
+        "id": "42",
+        "screen": "문자 확인번호 넣기",
+        "label": "엄마만 확인",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/03-42문자확인번호넣기-엄마만확인.png",
+        "title": "엄마만 확인되고 아빠가 남으면 다음으로 넘어가지 않음",
+        "action": "부모님이 읽어 준 문자 속 숫자 6자리를 자녀가 넣음",
+        "narration": "두 휴대폰이 정말 두 분 것인지 확인하는 단계. 한 분만 끝나면 [다음] 아래에 무엇이 남았는지 한 줄로 알려 줌. 다시 보내기는 하루 3번까지."
+      },
+      {
+        "no": "04",
+        "id": "42",
+        "screen": "문자 확인번호 넣기",
+        "label": "두 분 확인 완료",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/04-42문자확인번호넣기-두분확인완료.png",
+        "title": "두 분 모두 '문자 수신 확인 완료'가 되어야 다음으로 감",
+        "action": "아빠 확인번호까지 넣은 뒤 [다음]을 누름",
+        "narration": "두 분이 함께 걷는 서비스라 한 분만으로는 시작하지 않음. 2/4 단계가 끝남."
+      },
+      {
+        "no": "05",
+        "id": "43",
+        "screen": "두 분 정보 준비",
+        "label": "두 분 정보 채움",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/05-43두분정보준비-두분정보채움.png",
+        "title": "부부 이름 · 나이대 · 걸음 빠르기 · 지역을 자녀가 미리 채워 둠",
+        "action": "두 분 정보를 고르고 [준비 끝]을 누름",
+        "narration": "부모님이 다시 넣지 않게 미리 준비함. 걸음 빠르기는 두 분 걸음에 맞는 길을 고를 때만 씀. 7일 안에 부모님이 시작하지 않으면 넣은 정보는 저절로 지워짐."
+      },
+      {
+        "no": "06",
+        "id": "44",
+        "screen": "시작 문자 결과",
+        "label": "아빠 못 받음",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/06-44시작문자결과-아빠못받음.png",
+        "title": "받지 못한 번호는 '발송 완료'로 보이지 않고 [다시 보내기]가 나옴",
+        "action": "결과를 보고 아빠 번호에 [다시 보내기], 이어 [연결 요청하러 가기]",
+        "narration": "실패를 감추지 않고 번호별로 그대로 보여 줌. 부모님은 문자 속 링크로 앱을 깔고 시작함(다음 플로우). 응원을 보내려면 연결 요청이 따로 필요함(자녀 응원 플로우)."
+      }
+    ]
+  },
+  {
+    "key": "first",
+    "name": "부모님 첫 연결",
+    "short": "첫 연결",
+    "es": "ES-02 · 흐름 B",
+    "summary": "자녀가 보낸 문자로 앱을 열고, 아이디 · 비밀번호 없이 숫자만으로 시작함",
+    "tag": "",
+    "steps": [
+      {
+        "no": "07",
+        "id": "01",
+        "screen": "앱 소개",
+        "label": "1장 쉼터",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/07-01앱소개-1장쉼터.png",
+        "title": "첫 장부터 '쉼터가 길에 미리 들어 있어요'를 보여 줌",
+        "action": "자녀가 보낸 문자 속 링크로 앱을 깔고 처음 엶",
+        "narration": "이 서비스가 무엇을 덜어 주는지 첫 장에서 바로 말함. 누구도 먼저 쉬자고 말하지 않아도 됨. 바쁘면 [건너뛰기]로 넘어감."
+      },
+      {
+        "no": "08",
+        "id": "01",
+        "screen": "앱 소개",
+        "label": "3장 추억",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/08-01앱소개-3장추억.png",
+        "title": "셋째 장 '함께 걸은 날이 추억으로 남아요' 뒤에 [시작하기]",
+        "action": "그림 3장을 넘기고 [시작하기]를 누름",
+        "narration": "그림은 쉼터 · 같은 길 · 추억 3장뿐. 아래에 의료 서비스가 아니라는 한 줄이 늘 붙음."
+      },
+      {
+        "no": "09",
+        "id": "02",
+        "screen": "휴대폰 연결",
+        "label": "시작번호 넣기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/09-02휴대폰연결-시작번호넣기.png",
+        "title": "자녀가 보낸 문자 속 시작번호 6자리로 휴대폰을 연결함",
+        "action": "내 번호를 넣으면 문자 속 숫자가 저절로 채워지고 [연결하기]를 누름",
+        "narration": "아이디 · 비밀번호를 만들지 않음. 5번 틀리면 10분 잠기고 풀리는 시각을 보여 줌. 기한이 지나면 \"자녀분께 다시 받아 주세요\"로 안내함."
+      },
+      {
+        "no": "10",
+        "id": "03",
+        "screen": "개인정보 동의",
+        "label": "꼭 필요한 동의",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/10-03개인정보동의-꼭필요한동의.png",
+        "title": "꼭 필요한 동의 하나만 받음, 위치 동의는 걷기 시작할 때 따로",
+        "action": "동의 칸을 누르고 [동의하고 다음]",
+        "narration": "여러 동의를 한꺼번에 몰아 묻지 않음. 동의하지 않으면 자녀가 넣어 둔 임시 정보를 바로 지우고 처음으로 돌아감."
+      },
+      {
+        "no": "11",
+        "id": "04",
+        "screen": "내 정보 확인",
+        "label": "자녀가 준비한 정보",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/11-04내정보확인-자녀가준비한정보.png",
+        "title": "자녀가 준비한 정보를 '맞나요?'로 확인만 함",
+        "action": "부부 이름 · 나이대 · 걸음 빠르기를 보고 [맞아요]",
+        "narration": "다시 입력하지 않고 눈으로 확인만 함. 틀린 곳이 있으면 [고칠게요]로 고칠 것만 골라 고침."
+      },
+      {
+        "no": "12",
+        "id": "05",
+        "screen": "간편 핀 만들기",
+        "label": "한 번 더 넣기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/12-05간편핀만들기-한번더넣기.png",
+        "title": "다음부터 쓸 숫자 6자리를 두 번 넣음, \"거의 다 됐어요!\"",
+        "action": "숫자 6자리를 정하고 한 번 더 넣음",
+        "narration": "큰 숫자판으로 누르기 쉬움. 1 · 2 · 3 같은 쉬운 숫자는 다른 숫자를 권함."
+      },
+      {
+        "no": "13",
+        "id": "07",
+        "screen": "메인",
+        "label": "첫 메인",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/13-07메인-첫메인.png",
+        "title": "연결이 끝나면 메인, '오늘 걷기 좋은 길' 큰 카드 하나가 먼저 보임",
+        "action": "첫 연결을 마치고 메인을 봄",
+        "narration": "고를 것이 많으면 헤매므로 오늘 길 하나를 크게 보여 줌. 지난 나들이 · 다음에 갈 길 · 포인트가 그 아래에 이어짐."
+      },
+      {
+        "no": "14",
+        "id": "06",
+        "screen": "간편 핀 입력",
+        "label": "다음 실행",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/14-06간편핀입력-다음실행.png",
+        "title": "다음에 열 때는 숫자 6자리만 넣으면 바로 메인",
+        "action": "다음 날 앱을 열고 숫자 6자리를 넣음",
+        "narration": "숫자를 잊으면 자녀에게 새 시작번호를 받아 다시 연결하는 길을 화면에 적어 둠."
+      }
+    ]
+  },
+  {
+    "key": "child",
+    "name": "자녀 연결 · 응원",
+    "short": "자녀 응원",
+    "es": "ES-11 · ES-10 · 흐름 H",
+    "summary": "부모님이 수락한 만큼만 자녀에게 보이고, 자녀 응원은 다음 나들이에서 쉴 때 열림(자식들의 적립금)",
+    "tag": "S-29",
+    "steps": [
+      {
+        "no": "15",
+        "id": "45",
+        "screen": "부모님 연결 요청",
+        "label": "연결 요청 보내기",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/15-45부모님연결요청-연결요청보내기.png",
+        "title": "자녀가 연결할 부모님과 내 호칭을 고르고 연결 요청을 보냄",
+        "action": "엄마 · 아빠를 고르고 [연결 요청 보내기]",
+        "narration": "연결해야 응원을 보낼 수 있음. 부모님이 직접 수락해야만 연결됨."
+      },
+      {
+        "no": "16",
+        "id": "07",
+        "screen": "메인",
+        "label": "연결 요청 띠",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/16-07메인-연결요청띠.png",
+        "title": "부모님 메인 위쪽에 '딸이 연결을 요청했어요' 띠가 뜸",
+        "action": "메인 띠의 [보기]를 누름",
+        "narration": "특보가 있는 날에는 특보 띠가 맨 위에 먼저 나옴. 요청은 놓쳐도 메인에 남아 있음."
+      },
+      {
+        "no": "17",
+        "id": "09",
+        "screen": "자녀 연결 요청",
+        "label": "수락 전 안내",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/17-09자녀연결요청-수락전안내.png",
+        "title": "수락하면 할 수 있는 것과 수락해도 보이지 않는 것을 나눠 보여 줌",
+        "action": "내용을 읽고 [수락하기]",
+        "narration": "지금 어디 있는지, 누가 먼저 쉬자고 했는지는 수락해도 자녀에게 보이지 않음. 자녀는 응원 한 줄과 두 분이 켜 둔 것만 봄."
+      },
+      {
+        "no": "18",
+        "id": "10",
+        "screen": "자녀에게 보이는 것",
+        "label": "응원 받기만 켬",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/18-10자녀에게보이는것-응원받기만켬.png",
+        "title": "자녀에게 보일 것은 부모님이 직접 고름, 처음엔 모두 꺼짐",
+        "action": "'응원 받기'만 켜고 [다 됐어요]",
+        "narration": "위치 · 걸은 길, 누가 쉬자고 했는지, 화장실을 찾았는지, 걸음 빠르기는 늘 보이지 않음. 켜고 끄는 것은 언제든 내 정보에서 바꿈."
+      },
+      {
+        "no": "19",
+        "id": "45",
+        "screen": "부모님 연결 요청",
+        "label": "엄마 연결됨",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/19-45부모님연결요청-엄마연결됨.png",
+        "title": "자녀 화면에 '엄마 연결됨'이 뜨고 [응원 보내기]가 열림",
+        "action": "연결 결과 문자를 받고 같은 화면에서 [응원 보내기]",
+        "narration": "아빠는 아직 고르지 않으셨다고 그대로 보여 줌. 서두르게 하는 말은 쓰지 않음."
+      },
+      {
+        "no": "20",
+        "id": "46",
+        "screen": "응원 보내기",
+        "label": "응원 고르기",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/20-46응원보내기-응원고르기.png",
+        "title": "응원 한 줄을 고르거나 직접 써서 보냄, 다음 나들이에서 쉴 때 열림",
+        "action": "\"천천히, 재밌게 다녀오세요\" 같은 문구를 고르고 [보내기]",
+        "narration": "한 번 나들이에 열릴 응원 수에 한도가 있음. 많이 쌓으려고 무리해서 걷지 않게 하려는 장치."
+      },
+      {
+        "no": "21",
+        "id": "47",
+        "screen": "응원 저장 완료",
+        "label": "응원 담음",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/21-47응원저장완료-응원담음.png",
+        "title": "\"응원을 담았어요\" 다음 나들이에서 쉴 때 열림",
+        "action": "저장 완료를 보고 필요하면 [응원 하나 더 보내기]",
+        "narration": "응원은 쉼터에서 쉴 때 하나씩 열림(함께 걷기 플로우의 쉬는 중 화면). 쉬는 일이 미안함이 아니라 자녀의 응원을 여는 일이 됨."
+      },
+      {
+        "no": "22",
+        "id": "49",
+        "screen": "내 번호 확인",
+        "label": "다른 휴대폰",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/22-49내번호확인-다른휴대폰.png",
+        "title": "처음과 다른 휴대폰으로 링크를 열면 내 번호부터 확인함",
+        "action": "문자로 받은 숫자 6자리를 넣고 [확인]",
+        "narration": "링크가 다른 사람에게 넘어가도 부모님 정보가 보이지 않게 막음."
+      },
+      {
+        "no": "23",
+        "id": "48",
+        "screen": "링크 만료",
+        "label": "새 링크 보냄",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/23-48링크만료-새링크보냄.png",
+        "title": "72시간이 지난 링크는 열리지 않고 새 링크를 문자로 보냄",
+        "action": "[새 링크를 문자로 받기]를 누름",
+        "narration": "오래된 링크로는 부모님 정보에 닿지 않음. 새 링크 받기는 한 번 누르면 끝."
+      },
+      {
+        "no": "24",
+        "id": "50",
+        "screen": "부모님 휴대폰 연결 끊기",
+        "label": "연결 끊기",
+        "who": "자녀 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/24-50부모님휴대폰연결끊기-연결끊기.png",
+        "title": "부모님이 휴대폰을 잃어버리면 자녀가 그 휴대폰 연결을 끊음",
+        "action": "끊을 분을 고르고 [연결 끊기]",
+        "narration": "끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않음. 새 휴대폰은 시작번호로 다시 연결함."
+      }
+    ]
+  },
+  {
+    "key": "course",
+    "name": "길 고르기 · 쉼터 미리 보기",
+    "short": "길 고르기",
+    "es": "ES-03 · ES-04 · 흐름 C · D",
+    "summary": "길을 버스 노선표처럼 쉼터 순서로 보고, 걷기 전에 두 분이 함께 쉼터를 확인함(쉼 정류장 길)",
+    "tag": "S-01",
+    "steps": [
+      {
+        "no": "25",
+        "id": "08",
+        "screen": "지역 고르기",
+        "label": "지역 고르기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/25-08지역고르기-지역고르기.png",
+        "title": "메인에서 [지역 바꾸기], 어느 쪽에서 걸을지 고름",
+        "action": "서울 북부를 고르고 [이 지역으로]",
+        "narration": "지역은 큰 글씨 여섯 개 중에서 고름. 고른 지역에 맞춰 메인 추천이 바뀜."
+      },
+      {
+        "no": "26",
+        "id": "07",
+        "screen": "메인",
+        "label": "오늘 길",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/26-07메인-오늘길.png",
+        "title": "\"쉼터 4곳이 20분 안팎마다 있어 두 분 걸음에 맞춘 길\"을 크게 추천함",
+        "action": "'오늘 걷기 좋은 길' 큰 카드를 누름",
+        "narration": "추천 이유에 누가 더 약한지는 쓰지 않음. 둘 다 무리 없는 길이라고만 말함. 다른 추천 길은 아래에 이어짐."
+      },
+      {
+        "no": "27",
+        "id": "11",
+        "screen": "코스 상세",
+        "label": "이유 문장",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/27-11코스상세-이유문장.png",
+        "title": "거리 · 쉬는 시간을 넣은 예상 시간 · 오르막과 계단, 그리고 \"왜 이 길이에요?\"",
+        "action": "지도와 이유 문장을 보고 [쉼터 목록 보기]",
+        "narration": "쉬는 시간을 처음부터 걷는 시간에 넣어 셈함. 통제 정보는 확인한 시각과 \"최종 확인은 직접 해 주세요\"를 함께 보여 줌."
+      },
+      {
+        "no": "28",
+        "id": "12",
+        "screen": "쉼터 목록",
+        "label": "쉼터 순서",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/28-12쉼터목록-쉼터순서.png",
+        "title": "쉼터를 걷는 순서대로, 앞 쉼터에서 몇 분인지와 확인 날짜를 보여 줌",
+        "action": "화장실 · 벤치 · 그늘 · 찻집 순서를 함께 봄",
+        "narration": "쉼이 누가 부탁하는 일이 아니라 길에 원래 정해진 정류장이 됨. 확인됨(✓) · 다시 확인 중(⟳) · 미확인(?)을 모양으로도 구분해 색을 못 봐도 알 수 있음."
+      },
+      {
+        "no": "29",
+        "id": "13",
+        "screen": "쉼터 상세",
+        "label": "들머리 화장실",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/29-13쉼터상세-들머리화장실.png",
+        "title": "들머리 화장실 이용 시간과 마지막 확인 날짜를 미리 봄",
+        "action": "쉼터 하나를 눌러 자세히 봄",
+        "narration": "운영자가 현장에서 직접 확인한 날짜가 붙음. 가 보니 달랐으면 [잠겼어요] · [없어졌어요]로 바로 알릴 수 있음."
+      },
+      {
+        "no": "30",
+        "id": "14",
+        "screen": "다음에 갈 길 담기",
+        "label": "날짜 고르기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/30-14다음에갈길담기-날짜고르기.png",
+        "title": "[다음에 갈 길로 담기] 언제 갈지 고르면 배우자 메인에도 보임",
+        "action": "[이번 주말]을 고르고 [담기]",
+        "narration": "말로 약속하지 않아도 두 분 메인에 같은 길이 뜸. 날짜 없이 담아도 됨."
+      },
+      {
+        "no": "31",
+        "id": "15",
+        "screen": "길 정보 내려받기",
+        "label": "다 받음",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/31-15길정보내려받기-다받음.png",
+        "title": "산에서 전파가 약해도 길과 쉼터를 볼 수 있게 미리 받아 둠",
+        "action": "[길 정보 받기]로 받고 휴대폰 준비 칸을 확인",
+        "narration": "준비 칸 넷이 '됨 / 덜 됨'으로 보이고, 덜 된 칸은 [바꾸러 가기]로 고칠 곳에 바로 감."
+      }
+    ]
+  },
+  {
+    "key": "walk",
+    "name": "함께 걷기 · 쉼 정류장",
+    "short": "함께 걷기",
+    "es": "ES-05 · 흐름 E",
+    "summary": "같은 길을 같은 시각에 시작하고, 약한 쪽 걸음 기준으로 다음 쉼터를 알려 줌. 쉬면 자녀 응원이 열림",
+    "tag": "S-01 · S-29",
+    "steps": [
+      {
+        "no": "32",
+        "id": "16",
+        "screen": "함께 걷기 요청",
+        "label": "배우자 기다림",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/32-16함께걷기요청-배우자기다림.png",
+        "title": "엄마가 [함께 걷기 시작]을 누르면 아빠 휴대폰에 함께 걷자고 알림",
+        "action": "코스 상세에서 [함께 걷기 시작]을 누르고 기다림",
+        "narration": "지금 누구를 기다리는지 두 분 상태로 보여 줌. 기다리는 동안 코스를 다시 볼 수 있음."
+      },
+      {
+        "no": "33",
+        "id": "17",
+        "screen": "함께 걷기 참여 요청",
+        "label": "참여 요청",
+        "who": "아빠 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/33-17함께걷기참여요청-참여요청.png",
+        "title": "아빠 휴대폰에 \"같은 길을 함께 걸어요\" 참여 요청이 옴",
+        "action": "[참여할게요]를 누름",
+        "narration": "알림을 놓쳐도 앱을 열면 이 화면이 먼저 보임."
+      },
+      {
+        "no": "34",
+        "id": "18",
+        "screen": "위치 동의",
+        "label": "처음 받는 동의",
+        "who": "아빠 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/34-18위치동의-처음받는동의.png",
+        "title": "위치 동의는 이때 처음, 두 분이 각자 받음",
+        "action": "왜 · 얼마나 · 누구에게 보이는지 읽고 [동의하고 다음]",
+        "narration": "'배우자에게 내 위치 보임'은 꺼진 채 시작함. 동의하지 않아도 코스 보기는 계속 쓸 수 있음."
+      },
+      {
+        "no": "35",
+        "id": "19",
+        "screen": "시작 확인",
+        "label": "두 분 준비",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/35-19시작확인-두분준비.png",
+        "title": "두 분 모두 준비되면 같은 나들이를 같은 시각에 시작함",
+        "action": "[함께 걷기 시작]",
+        "narration": "해 지는 시각과 남은 시간이 늘 한 줄로 보임."
+      },
+      {
+        "no": "36",
+        "id": "20",
+        "screen": "함께 걷기",
+        "label": "다음 쉴곳",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/36-20함께걷기-다음쉴곳.png",
+        "title": "걷는 중 두 휴대폰에 다음 쉴곳 이름과 남은 시간이 똑같이 뜸",
+        "action": "걸으면서 다음 쉴곳까지 남은 시간을 봄",
+        "narration": "아래 큰 단추 넷(쉬고 싶어요 · 화장실 · 마치기 · 119)은 어느 화면에서도 자리가 바뀌지 않음. 장갑 낀 손으로도 누르기 쉬운 크기."
+      },
+      {
+        "no": "37",
+        "id": "20",
+        "screen": "함께 걷기",
+        "label": "곧 쉼터예요",
+        "who": "걷기 센 쪽 휴대폰",
+        "tag": "S-01",
+        "device": "mobile",
+        "image": "screenshots/37-20함께걷기-곧쉼터예요.png",
+        "title": "쉼터 10분 전, 걷기 센 쪽 휴대폰에 먼저 \"곧 쉼터예요\"가 옴",
+        "action": "센 쪽이 알림을 보고 \"저기서 쉬었다 가요\" 하며 먼저 쉼을 꺼냄",
+        "narration": "도착 시간은 약한 쪽 걸음으로 셈함. 5분 동안 확인하지 않으면 두 휴대폰 모두에 옴. 몸 상태는 묻지도 재지도 않음."
+      },
+      {
+        "no": "38",
+        "id": "21",
+        "screen": "쉬는 중",
+        "label": "응원 열림",
+        "who": "두 분 휴대폰",
+        "tag": "S-29",
+        "device": "mobile",
+        "image": "screenshots/38-21쉬는중-응원열림.png",
+        "title": "쉼터에 머무르면 저절로 '쉬는 중', 딸이 보낸 응원이 열리고 +10점",
+        "action": "쉼터 벤치에 앉아 쉼",
+        "narration": "쉬는 일이 미안함이 아니라 자녀 응원을 여는 일이 됨. 다시 움직이면 저절로 걷는 화면으로 돌아감."
+      },
+      {
+        "no": "39",
+        "id": "21",
+        "screen": "쉬는 중",
+        "label": "포인트 한도",
+        "who": "두 분 휴대폰",
+        "tag": "S-29",
+        "device": "mobile",
+        "image": "screenshots/39-21쉬는중-포인트한도.png",
+        "title": "하루 받을 포인트를 다 받으면 더 쌓이지 않음, 응원 글은 그대로 열림",
+        "action": "그날 여러 번 쉰 뒤 다시 쉼",
+        "narration": "더 쌓으려고 무리해서 걷지 않게 한도를 둠. 포인트는 돈이 아님."
+      }
+    ]
+  },
+  {
+    "key": "ourrest",
+    "name": "'우리 쉼' 신호 · 화장실",
+    "short": "'우리 쉼'",
+    "es": "ES-07 · ES-06 · 흐름 E",
+    "summary": "말 대신 단추 한 번으로 둘이 함께 쉼. 누가 · 왜 눌렀는지는 보이지 않고, 화장실 길은 누른 사람에게만 뜸",
+    "tag": "S-02",
+    "steps": [
+      {
+        "no": "40",
+        "id": "22",
+        "screen": "'우리 쉼' 보냄",
+        "label": "누른 사람 화면",
+        "who": "누른 사람 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/40-22우리쉼보냄-누른사람화면.png",
+        "title": "[쉬고 싶어요]를 누른 사람에게만 \"알렸어요\"와 3초 되돌리기가 보임",
+        "action": "걷다가 큰 단추 [쉬고 싶어요]를 누름",
+        "narration": "잘못 눌렀으면 3초 안에 되돌림. 1분 안에 또 누르면 \"이미 보냈어요\"로 두 번 가지 않음."
+      },
+      {
+        "no": "41",
+        "id": "22",
+        "screen": "'우리 쉼' 보냄",
+        "label": "두 분 같은 문구",
+        "who": "두 분 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/41-22우리쉼보냄-두분같은문구.png",
+        "title": "3초 뒤 두 휴대폰에 같은 문구 \"우리 잠깐 쉬어 가요 · 쉴 곳까지 120m\"",
+        "action": "두 분이 같은 문구를 보고 [알겠어요]",
+        "narration": "누가 눌렀는지, 왜 눌렀는지는 어디에도 나오지 않음. 쉬자는 말을 막던 미안함 · 자존심 · 창피함을 단추 한 번이 대신함."
+      },
+      {
+        "no": "42",
+        "id": "22",
+        "screen": "'우리 쉼' 보냄",
+        "label": "전파 없음",
+        "who": "누른 사람 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/42-22우리쉼보냄-전파없음.png",
+        "title": "전파가 없으면 이 휴대폰만 진동으로 알리고, 전파가 돌아오면 저절로 다시 보냄",
+        "action": "산속 전파가 끊긴 곳에서 누름",
+        "narration": "\"연결 실패\" 같은 말 대신 지금 일어난 일과 다음 일을 쉬운 말로 알려 줌."
+      },
+      {
+        "no": "43",
+        "id": "23",
+        "screen": "가까운 쉼터 · 화장실 길",
+        "label": "가까운 화장실",
+        "who": "누른 사람 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/43-23가까운쉼터화장실길-가까운화장실.png",
+        "title": "[화장실]을 누르면 가장 가까운 화장실과 걸음 시간, 확인 날짜가 뜸",
+        "action": "큰 단추 [화장실]을 누르거나 신호 뒤 [화장실이 급해요]",
+        "narration": "화장실 길은 누른 사람 휴대폰에만 뜸. 확인된 곳이 없으면 없다고 정직하게 말함."
+      },
+      {
+        "no": "44",
+        "id": "24",
+        "screen": "걷는 길 보기",
+        "label": "화장실 가는 길",
+        "who": "누른 사람 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/44-24걷는길보기-화장실가는길.png",
+        "title": "확인한 걷는 길로 화장실까지 안내함 \"오른쪽 나무 계단으로 내려가요\"",
+        "action": "[길 보기]를 누르고 안내대로 걸음",
+        "narration": "다녀오면 [걷는 화면으로 돌아가기] 한 번으로 원래 화면에 돌아옴."
+      },
+      {
+        "no": "45",
+        "id": "20",
+        "screen": "함께 걷기",
+        "label": "배우자 화면 그대로",
+        "who": "배우자 휴대폰",
+        "tag": "S-02",
+        "device": "mobile",
+        "image": "screenshots/45-20함께걷기-배우자화면그대로.png",
+        "title": "그동안 배우자 화면은 걷는 화면 그대로, 화장실 말은 나오지 않음",
+        "action": "배우자는 평소처럼 다음 쉴곳을 보며 기다림",
+        "narration": "화장실은 배우자 화면 · 알림 · 자녀 화면 · 포인트 사유 어디에도 드러나지 않음."
+      }
+    ]
+  },
+  {
+    "key": "safety",
+    "name": "걷는 중 안전",
+    "short": "걷는 중 안전",
+    "es": "ES-05 · 흐름 E",
+    "summary": "특보 · 해 질 녘 · 길 벗어남 · 위급 상황에서 막지 않고 다음 행동을 알려 줌",
+    "tag": "",
+    "steps": [
+      {
+        "no": "46",
+        "id": "19",
+        "screen": "시작 확인",
+        "label": "특보 날",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/46-19시작확인-특보날.png",
+        "title": "특보가 있는 날엔 막지 않고 '오늘은 쉬어 가요'로 한 번 더 물음",
+        "action": "[다른 날 갈래요] 또는 [그래도 시작]을 고름",
+        "narration": "통제 중인 길은 시작을 막고 안내함. 특보는 두 분이 정하도록 한 번 더 여쭘."
+      },
+      {
+        "no": "47",
+        "id": "20",
+        "screen": "함께 걷기",
+        "label": "하산 안내",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/47-20함께걷기-하산안내.png",
+        "title": "\"남은 길 50분, 해 지기 전에 내려가려면 지금 내려가요\" 하산 안내 띠",
+        "action": "띠의 [내려가는 길 보기]를 누름",
+        "narration": "해 지는 시각과 약한 쪽 걸음으로 남은 시간을 셈함. 띠는 지도만 덮고 큰 단추 넷은 가리지 않음."
+      },
+      {
+        "no": "48",
+        "id": "24",
+        "screen": "걷는 길 보기",
+        "label": "내려가는 길",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/48-24걷는길보기-내려가는길.png",
+        "title": "가장 가까운 내려가는 길과 걸음 시간을 지도로 보여 줌",
+        "action": "지도를 보며 내려감",
+        "narration": "운영자가 확인한 걷는 길만 안내함."
+      },
+      {
+        "no": "49",
+        "id": "20",
+        "screen": "함께 걷기",
+        "label": "길 벗어남",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/49-20함께걷기-길벗어남.png",
+        "title": "\"길에서 벗어났어요\" 띠와 [돌아가는 길 보기]",
+        "action": "띠의 [돌아가는 길 보기]를 누름",
+        "narration": "갈림길에서 헤매도 탓하는 말 없이 돌아갈 길만 알려 줌."
+      },
+      {
+        "no": "50",
+        "id": "24",
+        "screen": "걷는 길 보기",
+        "label": "돌아가는 길",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/50-24걷는길보기-돌아가는길.png",
+        "title": "코스로 돌아가는 길, 지금 걸음으로 4분",
+        "action": "안내대로 코스로 돌아감",
+        "narration": "돌아오면 [걷는 화면으로 돌아가기]로 원래 화면에 감."
+      },
+      {
+        "no": "51",
+        "id": "25",
+        "screen": "119",
+        "label": "119 전화",
+        "who": "누른 사람 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/51-25119-119전화.png",
+        "title": "[119]를 누르면 휴대폰 전화로 119, 내 위치와 국가지점번호를 크게 보여 줌",
+        "action": "위급할 때 큰 단추 [119]를 누름",
+        "narration": "전화 중 구조대에 불러 줄 주소 · 번호 · 가까운 쉼터가 큰 글씨로 보임. 전파가 약하면 문자 안내로 바뀜."
+      },
+      {
+        "no": "52",
+        "id": "26",
+        "screen": "마치기 확인",
+        "label": "아직 걷고 계세요?",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/52-26마치기확인-아직걷고계세요.png",
+        "title": "정한 시간이 지나도 마치지 않으면 \"아직 걷고 계세요?\"를 물음",
+        "action": "[계속 걷고 있어요] 또는 [여기서 마치기]",
+        "narration": "답이 없으면 나들이를 멈추고, 다음에 앱을 열 때 메인에 한 줄로 알려 줌."
+      }
+    ]
+  },
+  {
+    "key": "memory",
+    "name": "마치고 남기기 · 추억",
+    "short": "남기기 · 추억",
+    "es": "ES-08 · ES-09 · 흐름 F · G",
+    "summary": "결과를 먼저 보여 주고, 후기 · 사진은 원할 때만 남김. 남긴 만큼 포인트와 추억이 쌓임",
+    "tag": "S-29",
+    "steps": [
+      {
+        "no": "53",
+        "id": "26",
+        "screen": "마치기 확인",
+        "label": "여기서 마칠까요?",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/53-26마치기확인-여기서마칠까요.png",
+        "title": "도착점 전에 [마치기]를 누르면 \"여기까지도 좋은 나들이예요\"",
+        "action": "[여기서 마치기] 또는 [더 걷기]를 고름",
+        "narration": "\"완주 실패\" 같은 말은 쓰지 않음. 중간에 마쳐도 좋은 나들이로 남김."
+      },
+      {
+        "no": "54",
+        "id": "27",
+        "screen": "나들이 결과",
+        "label": "결과 먼저",
+        "who": "두 분 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/54-27나들이결과-결과먼저.png",
+        "title": "결과 먼저, 걸은 시간 · 거리를 보여 주고 남기기는 고르게 함",
+        "action": "[후기 남기기] · [사진 남기기] · [나중에 남기기] 중 고름",
+        "narration": "지친 몸으로 쓰기를 강요하지 않음. 남기기는 추억 화면에서 언제든 다시 할 수 있음."
+      },
+      {
+        "no": "55",
+        "id": "28",
+        "screen": "한 줄 후기 쓰기",
+        "label": "배우자에게 한 줄",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/55-28한줄후기쓰기-배우자에게한줄.png",
+        "title": "배우자에게 쓰는 한 줄 후기, 별점은 고르고 싶을 때만",
+        "action": "\"아빠에게 한 줄\"을 쓰고 [남기기]",
+        "narration": "60자 안에서 짧게 씀. 쓴 한 줄은 추억에서 서로 볼 수 있음."
+      },
+      {
+        "no": "56",
+        "id": "29",
+        "screen": "사진 남기기",
+        "label": "사진 모으기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/56-29사진남기기-사진모으기.png",
+        "title": "두 분 사진이 한 나들이에 모임, 사진 속 위치 정보는 지우고 올림",
+        "action": "사진첩에서 고르고 [다 골랐어요]",
+        "narration": "전파가 약하면 대기 중으로 두었다가 나중에 저절로 올림. 올리는 중 2/3처럼 진행을 보여 줌."
+      },
+      {
+        "no": "57",
+        "id": "27",
+        "screen": "나들이 결과",
+        "label": "남김 표시",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/57-27나들이결과-남김표시.png",
+        "title": "남긴 것에는 '남김' 표시, 이제 [다 남겼어요]",
+        "action": "[다 남겼어요]를 누름",
+        "narration": "무엇을 했고 무엇이 남았는지 한눈에 보임."
+      },
+      {
+        "no": "58",
+        "id": "30",
+        "screen": "세 가지 질문",
+        "label": "질문 1/3",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/58-30세가지질문-질문13.png",
+        "title": "세 가지 질문, 답은 배우자 · 자녀에게 보이지 않고 건너뛰어도 됨",
+        "action": "\"오늘 정한 끝까지 함께 걸으셨어요?\"에 답함",
+        "narration": "서비스가 정말 도움이 되었는지 확인하려는 질문. 포인트는 주지 않아 억지로 답하지 않게 함."
+      },
+      {
+        "no": "59",
+        "id": "30",
+        "screen": "세 가지 질문",
+        "label": "질문 2/3",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/59-30세가지질문-질문23.png",
+        "title": "\"말 못 하고 참은 일이 있었나요?\" 둘째 질문",
+        "action": "있었다 · 없었다 중 고르거나 [건너뛰기]",
+        "narration": "이 답이 줄어드는지가 이 서비스가 덜어 주려는 마음을 재는 기준이 됨."
+      },
+      {
+        "no": "60",
+        "id": "31",
+        "screen": "남기기 완료",
+        "label": "포인트 받음",
+        "who": "엄마 휴대폰",
+        "tag": "S-29",
+        "device": "mobile",
+        "image": "screenshots/60-31남기기완료-포인트받음.png",
+        "title": "\"오늘 이만큼 걸었어요\" 후기 · 사진으로 +40점, 포인트는 돈이 아님",
+        "action": "[추억 보기] 또는 [메인으로]",
+        "narration": "받은 까닭은 후기 · 사진처럼 보여도 되는 것만 적음."
+      },
+      {
+        "no": "61",
+        "id": "32",
+        "screen": "추억 상세",
+        "label": "사진 · 한 줄 · 응원",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/61-32추억상세-사진한줄응원.png",
+        "title": "추억에는 두 분 사진 · 서로에게 쓴 한 줄 · 자녀 응원이 함께 남음",
+        "action": "메인의 [추억 보기]로 지난 나들이를 다시 봄",
+        "narration": "\"오늘 쉬어 가자고 해 줘서 고마웠어요\" 같은 한 줄이 다음 나들이로 이어지는 까닭이 됨."
+      },
+      {
+        "no": "62",
+        "id": "33",
+        "screen": "포인트 이력",
+        "label": "까닭 보기",
+        "who": "엄마 휴대폰",
+        "tag": "S-29",
+        "device": "mobile",
+        "image": "screenshots/62-33포인트이력-까닭보기.png",
+        "title": "포인트 이력에는 자녀 응원 · 후기 · 사진만 적힘",
+        "action": "메인의 [포인트 이력]을 누름",
+        "narration": "화장실처럼 드러나기 싫은 일은 포인트 까닭에 남지 않음. 바꾸거나 남에게 줄 수 없음."
+      }
+    ]
+  },
+  {
+    "key": "myinfo",
+    "name": "내 정보 · 지키는 장치",
+    "short": "내 정보",
+    "es": "ES-09 · 흐름 G",
+    "summary": "동의한 것을 다시 보고, 보이는 범위 · 요청 · 연결 끊기 · 탈퇴를 스스로 정함",
+    "tag": "",
+    "steps": [
+      {
+        "no": "63",
+        "id": "34",
+        "screen": "내 정보",
+        "label": "동의한 것",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/63-34내정보-동의한것.png",
+        "title": "내 정보에서 언제 무엇에 동의했는지와 위치 기록 보관 기간을 봄",
+        "action": "메인의 [내 정보]를 누름",
+        "narration": "위치 기록은 나들이가 끝난 뒤 90일 두고, 추억 지도로 남기기를 고르면 1년 둠."
+      },
+      {
+        "no": "64",
+        "id": "10",
+        "screen": "자녀에게 보이는 것",
+        "label": "처음엔 모두 꺼짐",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/64-10자녀에게보이는것-처음엔모두꺼짐.png",
+        "title": "[자녀에게 보이는 것] 처음엔 모두 꺼짐, 언제든 바꿈",
+        "action": "켜고 끌 것을 고르고 [다 됐어요]",
+        "narration": "부모님이 켜 둔 것만 자녀에게 보임."
+      },
+      {
+        "no": "65",
+        "id": "35",
+        "screen": "전화로 요청하기",
+        "label": "요청 고르기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/65-35전화로요청하기-요청고르기.png",
+        "title": "[전화로 요청하기] 고치기 · 지우기 · 쓰지 않게 하기를 골라 전화로 요청함",
+        "action": "요청 항목을 고르고 [전화 걸기]",
+        "narration": "글로 쓰기 어려운 분도 전화 한 통으로 요청함. 10일 안에 처리함."
+      },
+      {
+        "no": "66",
+        "id": "37",
+        "screen": "배우자 휴대폰 연결 끊기",
+        "label": "한 번 더 묻기",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/66-37배우자휴대폰연결끊기-한번더묻기.png",
+        "title": "배우자가 휴대폰을 잃어버리면 그 휴대폰 연결을 끊음, 한 번 더 물음",
+        "action": "[연결 끊기]를 누르고 확인 창에서 한 번 더 [연결 끊기]",
+        "narration": "끊으면 1분 안에 잃어버린 휴대폰에서 같이걷길이 보이지 않음."
+      },
+      {
+        "no": "67",
+        "id": "36",
+        "screen": "탈퇴하기",
+        "label": "남는 것 · 지우는 것",
+        "who": "엄마 휴대폰",
+        "tag": "",
+        "device": "mobile",
+        "image": "screenshots/67-36탈퇴하기-남는것지우는것.png",
+        "title": "탈퇴 전 남는 것과 지우는 것을 보여 주고 한 번 더 물음",
+        "action": "[탈퇴할게요]를 누르고 확인 창에서 고름",
+        "narration": "함께 쓴 후기 · 사진은 '탈퇴한 분'으로 남고, 내 위치 기록 · 내 정보는 지움."
+      }
+    ]
+  },
+  {
+    "key": "admin",
+    "name": "운영자 코스 · 쉼터 관리",
+    "short": "운영자",
+    "es": "흐름 I",
+    "summary": "쉼 정류장 길의 밑천인 쉼터 정보를 운영자가 현장에서 확인하고 낡지 않게 관리함",
+    "tag": "S-01",
+    "steps": [
+      {
+        "no": "68",
+        "id": "60",
+        "screen": "운영자 로그인",
+        "label": "역할별 메뉴",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/68-60운영자로그인-역할별메뉴.png",
+        "title": "회사 계정으로 들어가면 역할에 따라 보이는 메뉴가 달라짐",
+        "action": "[회사 계정으로 로그인]",
+        "narration": "코스 관리 역할은 코스 · 쉼터 · 통제 정보만, 개인정보 열람 역할은 권리 요청만 봄."
+      },
+      {
+        "no": "69",
+        "id": "61",
+        "screen": "코스 등록",
+        "label": "쉴곳 순서",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/69-61코스등록-쉴곳순서.png",
+        "title": "걸은 길 파일을 올리고 쉴곳 순서와 쉴곳 사이 표준시간을 넣음",
+        "action": "쉴곳마다 종류 · 시간 · 사진을 넣고 [등록]",
+        "narration": "부부 화면의 쉼터 순서와 \"앞 쉼터에서 18분\"이 여기서 나옴. 확인한 사람과 날짜가 저절로 붙음."
+      },
+      {
+        "no": "70",
+        "id": "61",
+        "screen": "코스 등록",
+        "label": "40분 넘음",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/70-61코스등록-40분넘음.png",
+        "title": "쉴곳 사이가 40분을 넘으면 등록이 막히고 사이에 쉴곳을 넣으라고 알림",
+        "action": "빨간 안내를 보고 쉴곳을 더함",
+        "narration": "쉼 없이 오래 걷는 구간이 생기지 않게 막는 장치. 쉼 정류장 길의 약속을 운영에서 지킴."
+      },
+      {
+        "no": "71",
+        "id": "62",
+        "screen": "쉼터 확인 목록",
+        "label": "제보 맨 위",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/71-62쉼터확인목록-제보맨위.png",
+        "title": "3개월 안에 확인한 쉼터 비율과 제보 들어온 쉼터를 맨 위에 보여 줌",
+        "action": "제보 2건(잠겼어요)인 화장실을 현장에서 다시 확인하고 사진과 함께 저장",
+        "narration": "부부가 누른 [잠겼어요]가 여기로 모임. 저장하면 부부 화면의 확인 날짜도 바뀜."
+      },
+      {
+        "no": "72",
+        "id": "63",
+        "screen": "통제 정보 관리",
+        "label": "통제 바뀜",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/72-63통제정보관리-통제바뀜.png",
+        "title": "통제 정보가 바뀐 길을 맨 위에 알리고, 출처별 마지막 확인 시각을 보여 줌",
+        "action": "통제 중인 길을 직접 확인하고 [등록]",
+        "narration": "3일 넘게 확인 못 한 출처의 길은 추천에서 잠시 뺌."
+      },
+      {
+        "no": "73",
+        "id": "64",
+        "screen": "권리 요청 목록",
+        "label": "기한 순서",
+        "who": "운영자 컴퓨터",
+        "tag": "",
+        "device": "desktop",
+        "image": "screenshots/73-64권리요청목록-기한순서.png",
+        "title": "부부가 전화로 한 요청을 기한 임박 순서로 처리함",
+        "action": "본인 확인을 하고 처리 내용을 적은 뒤 [처리 완료 · 결과 알리기]",
+        "narration": "본인 확인 없이는 처리가 막힘. 보관 기간이 지난 걸은 길 기록은 한 번에 지움."
+      }
+    ]
+  }
+];
+  const SOLUTIONS = {"S-01":"쉼 정류장 길 — 약한 쪽 걸음 기준으로 다음 쉼터 시간을 알려 줌","S-02":"'우리 쉼' 신호 — 단추 한 번, 누가 눌렀는지 보이지 않음","S-29":"자식들의 적립금 — 쉴 때 자녀 응원이 열리고 포인트가 쌓임"};
+
+  const $ = id => document.getElementById(id);
+  const tabsEl = document.querySelector('.flow-tabs');
+  const visited = flows.map(() => new Set());
+  let cur = { f: 0, s: 0 };
+
+  // 탭
+  flows.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'flow-tab'; b.dataset.flow = i;
+    b.setAttribute('role', 'tab'); b.id = 'tab-' + f.key;
+    b.textContent = f.short; b.title = f.name;
+    b.addEventListener('click', () => go(i, 0));
+    tabsEl.appendChild(b);
+  });
+
+  function stepListHtml(f, fi) {
+    const done = visited[fi].size, total = f.steps.length;
+    let h = '<h2 class="step-list__title">' + esc(f.name) + '</h2>' +
+      '<p class="step-list__es">' + esc(f.es) + '</p>' +
+      '<p class="flow-summary">' + esc(f.summary) + '</p>' +
+      '<div class="progress" aria-hidden="true"><div class="progress__bar" style="width:' + Math.round(done / total * 100) + '%"></div></div>' +
+      '<p class="progress__text">본 화면 ' + done + ' / ' + total + '</p><ol class="steps">';
+    f.steps.forEach((s, si) => {
+      const v = visited[fi].has(si), c = si === cur.s;
+      h += '<li><button type="button" class="step-btn' + (v ? ' is-visited' : '') + '" data-step="' + si + '"' +
+        (c ? ' aria-current="step"' : '') + '><span class="step-btn__mark" aria-hidden="true">' + (v ? '✓' : '') + '</span>' +
+        '<span><span class="step-btn__no">' + s.no + '</span> ' + esc(s.screen) + '<span class="step-btn__sub">' + esc(s.label) + '</span>' +
+        (v ? '<span class="sr-only">(봄)</span>' : '') + '</span></button></li>';
+    });
+    return h + '</ol>';
+  }
+
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+  function render() {
+    const f = flows[cur.f], s = f.steps[cur.s];
+    visited[cur.f].add(cur.s);
+    // 탭
+    tabsEl.querySelectorAll('.flow-tab').forEach((b, i) => b.setAttribute('aria-selected', i === cur.f ? 'true' : 'false'));
+    // 스텝 목록(넓은 화면 · 접힌 목록 둘 다)
+    const list = stepListHtml(f, cur.f);
+    $('stepInner').innerHTML = list;
+    $('stepToggleBody').innerHTML = list;
+    const curBtn = $('stepInner').querySelector('[aria-current="step"]');
+    if (curBtn) curBtn.scrollIntoView({ block: 'nearest' });
+    $('stepToggleLabel').textContent = '스텝 목록 (' + (cur.s + 1) + ' / ' + f.steps.length + ')';
+    // 화면
+    const dev = $('device');
+    dev.className = 'device device--' + s.device;
+    const img = $('shot');
+    img.src = s.image;
+    img.alt = s.no + ' ' + s.screen + ' 화면. ' + s.title;
+    // 나레이션
+    $('nNo').textContent = s.no + ' · ' + f.name + ' ' + (cur.s + 1) + '번째';
+    $('nScreen').textContent = s.id + ' ' + s.screen;
+    const tag = s.tag || f.tag;
+    let chips = '<span class="chip chip--who">' + esc(s.who) + '</span>';
+    const sols = tag ? tag.split(' · ') : [];
+    sols.forEach(t => { chips += '<span class="chip chip--sol">' + esc(t) + '</span>'; });
+    $('nChips').innerHTML = chips;
+    $('nTitle').textContent = s.title;
+    $('nAction').textContent = s.action;
+    $('nNarr').textContent = s.narration;
+    const sol = $('nSol');
+    if (sols.length) { sol.hidden = false; sol.textContent = sols.map(t => t + ' ' + (SOLUTIONS[t] || '')).join(' / '); }
+    else sol.hidden = true;
+    // 이동 단추
+    const first = cur.f === 0 && cur.s === 0;
+    const last = cur.f === flows.length - 1 && cur.s === f.steps.length - 1;
+    $('prev').disabled = first; $('next').disabled = last;
+    $('next').textContent = cur.s === f.steps.length - 1 && !last ? '다음 플로우 →' : '다음 →';
+    $('nCount').textContent = (cur.s + 1) + ' / ' + f.steps.length;
+    // 크게 보기 열려 있으면 같이 바꿈
+    $('zoomImg').src = s.image; $('zoomImg').alt = img.alt;
+    // 다음 그림 미리 불러오기
+    const nx = next(cur); if (nx) { const p = new Image(); p.src = flows[nx.f].steps[nx.s].image; }
+    history.replaceState(null, '', '#flow=' + f.key + '&step=' + (cur.s + 1));
+  }
+
+  function next(c) {
+    const f = flows[c.f];
+    if (c.s < f.steps.length - 1) return { f: c.f, s: c.s + 1 };
+    if (c.f < flows.length - 1) return { f: c.f + 1, s: 0 };
+    return null;
+  }
+  function prev(c) {
+    if (c.s > 0) return { f: c.f, s: c.s - 1 };
+    if (c.f > 0) return { f: c.f - 1, s: flows[c.f - 1].steps.length - 1 };
+    return null;
+  }
+  function go(f, s) { cur = { f, s }; render(); }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.step-btn');
+    if (b) go(cur.f, Number(b.dataset.step));
+  });
+  $('prev').addEventListener('click', () => { const p = prev(cur); if (p) go(p.f, p.s); });
+  $('next').addEventListener('click', () => { const n = next(cur); if (n) go(n.f, n.s); });
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowRight') { const n = next(cur); if (n) { e.preventDefault(); go(n.f, n.s); } }
+    else if (e.key === 'ArrowLeft') { const p = prev(cur); if (p) { e.preventDefault(); go(p.f, p.s); } }
+  });
+
+  // 크게 보기
+  const zoom = $('zoom');
+  $('shot').addEventListener('click', () => zoom.showModal());
+  $('zoomClose').addEventListener('click', () => zoom.close());
+  zoom.addEventListener('click', e => { if (e.target === zoom) zoom.close(); });
+  $('zoomImg').addEventListener('load', function () {
+    // 휴대폰 화면은 2배로 찍어 반만 크기로 보여 줌(실제 화면 크기)
+    const mobile = flows[cur.f].steps[cur.s].device === 'mobile';
+    this.style.width = mobile ? (this.naturalWidth / 2) + 'px' : Math.min(this.naturalWidth, window.innerWidth * 0.95) + 'px';
+  });
+
+  // 머리(탭) 높이를 재서 3단 높이 · 화면 크기를 맞춤
+  const headerEl = document.querySelector('.top');
+  const setH = () => document.documentElement.style.setProperty('--header-h', headerEl.offsetHeight + 'px');
+  setH(); new ResizeObserver(setH).observe(headerEl);
+
+  // 주소로 시작 위치 정하기(#flow=walk&step=6)
+  function fromHash() {
+    const m = location.hash.match(/flow=([a-z]+)(?:&step=(\d+))?/);
+    if (m) {
+      const fi = flows.findIndex(f => f.key === m[1]);
+      if (fi >= 0) { cur.f = fi; cur.s = Math.min(Math.max((Number(m[2]) || 1) - 1, 0), flows[fi].steps.length - 1); }
+    }
+    render();
+  }
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+</script>
+</body>
+</html>

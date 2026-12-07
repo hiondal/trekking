@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<!--
+  화면: 62 쉼터 확인 목록 (uiux 3.3 · 5.9)
+  스토리: AFR-CRSE-020, UFR-CRSE-120
+  들어옴: 왼쪽 메뉴(코스 관리 역할)
+  나감: 61 · 63(메뉴) · 60([로그아웃])
+  머리줄: 운영 머리줄 + 왼쪽 메뉴 240px
+  글자: 운영자 화면 16px 허용(D-15, body.admin)
+  꼭 지킬 것: 제보 들어온 쉼터는 기한과 상관없이 맨 위. 사진 없이 저장 → 막음.
+              '불가'로 저장 → 화장실 찾기 후보에서 빠짐. 저장하면 부부 화면 확인 날짜도 바뀜
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쉼터 확인 목록 - 같이걷길 운영</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 운영자 공통 모양(머리줄 · 메뉴 · 작은 단추 · 표 · .mark)은 common.css 22절 */
+
+  .rate { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-s); }
+  .rate__num { font: var(--font-h1); color: var(--color-success); }
+  .avail { display: flex; flex-wrap: wrap; gap: var(--space-m); border: 0; }
+  .avail legend { font-weight: 600; margin-bottom: var(--space-xs); }
+  .photo-up { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-m); }
+  .photo-up label.btn { cursor: pointer; }
+  .photo-up input[type=file]:focus-visible + label { outline: var(--size-focus-ring) solid var(--color-focus); outline-offset: 2px; }
+  .avail-note { color: var(--color-warning); font-weight: 600; }
+</style>
+</head>
+<body class="admin">
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(제보 쉼터 맨 위)|nophoto:사진 없이 저장(막힘)|unavailable:이용 불가로 고름|saved:저장함"
+  quick="nophoto|unavailable|saved"></proto-tools>
+
+<div class="app">
+  <admin-top></admin-top>
+  <div class="admin-layout">
+    <admin-nav></admin-nav>
+    <main class="admin-main" id="main">
+      <h1 class="admin-title">쉼터 확인 목록</h1>
+      <p class="rate"><span>3개월 안에 확인한 쉼터</span><span class="rate__num" id="rate"></span><span class="admin-sub">(목표 90% 이상)</span></p>
+
+      <div class="table-wrap">
+        <table class="admin-table">
+          <caption>확인할 쉼터(제보 들어온 쉼터가 맨 위)</caption>
+          <thead><tr><th scope="col">상태</th><th scope="col">쉼터</th><th scope="col">코스</th><th scope="col">마지막 확인</th><th scope="col">제보</th><th scope="col"><span class="sr-only">재확인</span></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+
+      <form class="admin-panel" id="recheck-form" novalidate aria-labelledby="recheck-title">
+        <h2 class="admin-panel__title" id="recheck-title">현장 재확인 등록</h2>
+        <div class="form-row">
+          <div class="field">
+            <label class="field__label" for="r-shelter">쉼터</label>
+            <select class="admin-select" id="r-shelter"></select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="r-date">확인 날짜</label>
+            <input class="input" id="r-date" type="date" value="2027-03-02">
+          </div>
+        </div>
+        <fieldset class="avail">
+          <legend>이용</legend>
+          <label class="check-row"><input type="radio" name="avail" value="ok" checked>가능</label>
+          <label class="check-row"><input type="radio" name="avail" value="no">불가</label>
+        </fieldset>
+        <p class="avail-note" id="avail-note" hidden>불가로 저장하면 화장실 찾기 후보에서 빠져요</p>
+        <div class="field">
+          <span class="field__label" id="photo-label">사진(꼭 넣음)</span>
+          <div class="photo-up">
+            <input type="file" id="r-photo" accept="image/*" class="sr-only" aria-labelledby="photo-label" aria-describedby="photo-err">
+            <label class="btn btn--secondary" for="r-photo"><app-icon name="camera"></app-icon>올리기</label>
+            <span id="photo-name" class="admin-sub"></span>
+          </div>
+          <p class="field__error" id="photo-err" role="alert" hidden></p>
+        </div>
+        <p class="admin-sub" id="r-note">저장하면 부부 화면의 확인 날짜도 바뀌어요</p>
+        <div><button type="submit" class="btn btn--primary">저장</button></div>
+      </form>
+    </main>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, esc = GW.UI.esc, icon = GW.icon;
+
+  GW.adminInit('course');
+  /* 제보 · 기한 지남 줄(DATA.operator.reports · overdue). 제보 쉼터가 맨 위 */
+  var ROWS = D.operator.reports.map(function (r) {
+    var c = D.courses[r.course];
+    return { tag: 'report', shelter: c.shelters[r.index], course: c.name, reports: r.text + ' ×' + r.n, n: r.n };
+  }).concat(D.operator.overdue.map(function (r) {
+    var c = D.courses[r.course];
+    return { tag: 'overdue', shelter: c.shelters[r.index], course: c.name, reports: '-' };
+  }));
+  document.getElementById('rate').textContent = D.operator.shelterRate;
+
+  var sel = document.getElementById('r-shelter');
+  sel.innerHTML = ROWS.map(function (r, i) { return '<option value="' + i + '">' + esc(r.shelter.name) + '</option>'; }).join('');
+
+  var rowsEl = document.getElementById('rows');
+  rowsEl.innerHTML = ROWS.map(function (r, i) {
+    var mark = r.tag === 'report'
+      ? '<span class="mark mark--urgent">' + icon('warning') + '제보 ' + r.n + '건</span>'
+      : '<span class="mark mark--warn">' + icon('hourglass') + '기한 지남</span>';
+    return '<tr><td>' + mark + '</td><td>' + esc(r.shelter.name) + '</td><td>' + esc(r.course) + '</td>' +
+      '<td>' + esc(r.shelter.checked || '-') + '</td><td>' + esc(r.reports) + '</td>' +
+      '<td><button type="button" class="row-btn" data-pick="' + i + '">재확인 등록</button></td></tr>';
+  }).join('');
+  rowsEl.querySelectorAll('[data-pick]').forEach(function (b) {
+    b.addEventListener('click', function () { sel.value = b.getAttribute('data-pick'); document.getElementById('r-date').focus(); });
+  });
+
+  var form = document.getElementById('recheck-form');
+  var photo = document.getElementById('r-photo');
+  var photoErr = document.getElementById('photo-err');
+  var photoName = document.getElementById('photo-name');
+  var note = document.getElementById('avail-note');
+  var hasPhoto = false;
+
+  function showPhotoErr(on) {
+    photoErr.innerHTML = on ? icon('warning') + '<span>사진이 있어야 저장할 수 있어요</span>' : '';
+    photoErr.hidden = !on;
+  }
+  function setAvail(v) {
+    form.querySelector('input[value="' + v + '"]').checked = true;
+    note.hidden = v !== 'no';
+  }
+
+  function render(state) {
+    showPhotoErr(false);
+    hasPhoto = state === 'saved' || state === 'unavailable';   // 기본: 아직 사진 안 고름
+    photoName.textContent = hasPhoto ? '현장사진.jpg' : '';
+    setAvail(state === 'unavailable' ? 'no' : 'ok');
+    if (state === 'nophoto') showPhotoErr(true);
+    if (state === 'saved') GW.UI.toast(C.saved);
+  }
+
+  form.addEventListener('change', function (e) {
+    if (e.target.name === 'avail') note.hidden = e.target.value !== 'no';
+    if (e.target === photo && photo.files.length) { hasPhoto = true; photoName.textContent = photo.files[0].name; showPhotoErr(false); }
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!hasPhoto) { showPhotoErr(true); photo.focus(); return; }
+    GW.Proto.setState('saved');
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

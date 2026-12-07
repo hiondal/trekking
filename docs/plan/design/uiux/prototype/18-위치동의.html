@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<!--
+  화면: 18 위치 동의 (uiux 3.1 · 5.4)
+  스토리: UFR-WALK-010 · 050b · 310b, NFR-COMM-100
+  들어옴: 16 (배우자가 참여하면 저절로) · 17 [참여할게요] · 11(두 분이 거의 동시에 시작)
+  나감: 19 시작 확인([동의하고 다음] · 동의하지 않을게요 → [다음]) · 11([코스 보기]) · 16 또는 17([← 뒤로]) · 07([⌂ 메인으로])
+  머리줄: 기본
+  넘겨 받는 값: { courseId, from }  /  넘겨 주는 값: 19 에 { courseId }. 저장값 consentLoc = true | false
+  문구: 목적 · 보유 기간 90일 · 보이는 범위는 uiux 5.4 와이어프레임 글 그대로(34 내 정보 · 약관과 글자까지 같아야 함)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>위치 동의 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .why { display: flex; flex-direction: column; gap: var(--space-s); }
+  .why ul { list-style: none; display: flex; flex-direction: column; gap: var(--space-s); }
+  .why li { position: relative; padding-left: var(--space-l); font: var(--font-body); }
+  .why li::before { content: '·'; position: absolute; left: var(--space-xs); font-weight: 700; }
+  .perm { list-style: none; display: flex; flex-direction: column; gap: var(--space-s); }
+  .perm li { display: flex; align-items: center; gap: var(--space-s); flex-wrap: wrap; min-height: var(--size-text-button); font: var(--font-body); }
+  .perm li svg { width: 24px; height: 24px; flex: none; }
+  .perm .ok svg { color: var(--color-success); }
+  .perm .todo svg { color: var(--color-warning); }
+  .perm .name { flex: 1 1 auto; font-weight: 600; }
+  .perm .text-btn { padding: 0 var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(배터리 절약 예외 덜 됨)|allok:휴대폰 허용 모두 됨|permdeny:위치 허용 안 됨|checked:동의 칸 누름|declined:동의하지 않음"
+  quick="checked|permdeny|declined"></proto-tools>
+
+<div class="app">
+  <app-header title="위치 동의" back="16-함께걷기요청.html"></app-header>
+  <main class="screen" id="main">
+    <h2 class="screen-question">걷는 동안 위치를 쓸게요</h2>
+
+    <div id="declined-band"></div>
+
+    <section class="section">
+      <div class="why">
+        <h2 class="section-title">왜 쓰나요?</h2>
+        <ul>
+          <li>다음 쉼터까지 시간을 알려 드리려고</li>
+          <li>두 분이 멀리 떨어지면 알림 시각을 맞추려고 서로의 위치를 씁니다</li>
+        </ul>
+      </div>
+      <div class="why">
+        <h2 class="section-title">얼마나 두나요?</h2>
+        <ul><li>나들이가 끝난 뒤 90일(추억 지도로 남기기를 고르면 1년)</li></ul>
+      </div>
+      <div class="why">
+        <h2 class="section-title">배우자에게 보이나요?</h2>
+        <ul><li>시작할 때 직접 켜야만 보여요(처음엔 꺼짐) 보이게 하면 배우자에게 ‘제공’하는 것이에요</li></ul>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <label class="agree-row" for="agree">
+      <input type="checkbox" id="agree">
+      <span>위치 이용에 동의해요(걷기에 꼭 필요)</span>
+    </label>
+
+    <hr class="divider">
+
+    <section class="section">
+      <h2 class="section-title">휴대폰에서 이렇게 허용해 주세요</h2>
+      <ul class="perm" id="perm"></ul>
+    </section>
+  </main>
+
+  <div class="bottom-bar" id="bottom"></div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, UI = GW.UI, icon = GW.icon, esc = UI.esc;
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var agree = document.getElementById('agree');
+  var perms = { loc: true, noti: true, bat: false };
+  var declined = false;
+
+  // 어디서 왔는지에 따라 [← 뒤로] 도착을 바꿈(16 또는 17)
+  var backTo = pd.from === '17' ? '17-함께걷기참여요청.html' : '16-함께걷기요청.html';
+  var bb = document.querySelector('[data-back]');
+  if (bb) { var nb = bb.cloneNode(true); bb.replaceWith(nb); nb.addEventListener('click', function () { GW.navigateTo(backTo, { courseId: id }); }); }
+
+  function permRow(key, name, extraText) {
+    var ok = perms[key];
+    return '<li class="' + (ok ? 'ok' : 'todo') + '">' + icon(ok ? 'check' : 'warning') + '<span class="name">' + name +
+      '<span class="sr-only">' + (ok ? ' 됨' : ' 덜 됨') + '</span></span>' +
+      (ok ? '' : '<button type="button" class="text-btn" data-perm="' + key + '">바꾸러 가기</button>') + '</li>';
+  }
+  function paintPerm() {
+    document.getElementById('perm').innerHTML =
+      permRow('loc', '위치: 항상 허용') + permRow('noti', '알림: 허용') + permRow('bat', '배터리 절약 예외');
+  }
+  function paintBottom() {
+    var h;
+    if (declined) {
+      h = '<button type="button" class="btn btn--primary" id="next-decl">다음</button>' +
+        '<button type="button" class="text-btn text-btn--block" id="see">코스 보기</button>';
+    } else {
+      var off = !agree.checked;
+      h = '<button type="button" class="btn btn--primary" id="agree-go"' + (off ? ' aria-disabled="true"' : '') + '>동의하고 다음</button>' +
+        (off ? '<p class="btn-reason" id="reason">위 동의 칸을 눌러야 다음으로 갈 수 있어요</p>' : '') +
+        '<button type="button" class="text-btn text-btn--block" id="decline">동의하지 않을게요</button>';
+    }
+    document.getElementById('bottom').innerHTML = h;
+  }
+
+  function render(state) {
+    declined = state === 'declined';
+    perms = { loc: true, noti: true, bat: false };
+    if (state === 'allok') perms.bat = true;
+    if (state === 'permdeny') perms.loc = false;
+    agree.checked = state === 'checked' || state === 'allok';
+    document.getElementById('declined-band').innerHTML = declined
+      ? '<notice-band type="info" text="알림이 늦을 수 있어요"></notice-band>' : '';
+    paintPerm(); paintBottom();
+  }
+
+  agree.addEventListener('change', paintBottom);
+  document.getElementById('perm').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-perm]');
+    if (!b) return;
+    perms[b.getAttribute('data-perm')] = true;  // 휴대폰 설정에서 바꾸고 돌아온 것으로 봄
+    UI.toast(GW.COPY.saved);
+    paintPerm();
+  });
+  document.getElementById('bottom').addEventListener('click', function (e) {
+    var t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'agree-go') {
+      if (t.getAttribute('aria-disabled') === 'true') { agree.focus(); return; }
+      Store.set('consentLoc', true);
+      GW.navigateTo('19-시작확인.html', { courseId: id });
+    } else if (t.id === 'decline') {
+      Store.set('consentLoc', false);
+      GW.Proto.setState('declined');
+    } else if (t.id === 'next-decl') {
+      GW.navigateTo('19-시작확인.html', { courseId: id });
+    } else if (t.id === 'see') {
+      GW.navigateTo('11-코스상세.html', { courseId: id });
+    }
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

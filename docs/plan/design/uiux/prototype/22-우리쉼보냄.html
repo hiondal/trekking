@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<!--
+  화면: 22 '우리 쉼' 보냄 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-160 · 170
+  들어옴: 20 · 21 큰 단추 '쉬고 싶어요'(누른 사람) / '우리 쉼' 신호를 받은 휴대폰(두 분 화면)
+  나감: 23(누른 사람만 [화장실이 급해요]) · 20([알겠어요] · [← 걷는 화면으로]) · 큰 단추 넷(20과 같음)
+  머리줄: [← 걷는 화면으로](uiux 6.1, 22 ~ 26). 제목은 두 분 화면이 같도록 '우리 쉼'(누른 쪽 · 받은 쪽 구분 없음)
+  꼭 지킬 것
+   - 큰 단추 넷은 <walk-buttons> 부품 그대로(20 · 21 · 22 같은 자리 · 크기 · 색)
+   - 누른 사람 화면(진동 · "알렸어요" · 3초 [되돌리기] · [화장실이 급해요])과
+     두 분 공통 화면("우리 잠깐 쉬어 가요")을 상태로 나눔. 누가 눌렀는지는 공통 화면에 0건
+   - [화장실이 급해요] → 누른 사람만 23. 상대에게는 같은 '우리 쉼' 문구만(D-6)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>우리 쉼 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .our-panel { padding: var(--space-m) var(--space-l); display: flex; flex-direction: column; gap: var(--space-sm); background: var(--color-bg); }
+  .sent { background: var(--color-surface); border: 2px solid var(--color-success); border-radius: var(--radius-l); padding: var(--space-m); display: flex; flex-direction: column; gap: var(--space-sm); }
+  .sent__msg { font: var(--font-h2); color: var(--color-success); display: flex; align-items: center; gap: var(--space-s); }
+  .sent__msg svg { width: var(--size-icon-button); height: var(--size-icon-button); flex: none; }
+  .undo-row { display: flex; align-items: center; gap: var(--space-sm); }
+  .undo-row .btn { width: auto; flex: none; }
+  .undo-bar { flex: 1 1 auto; height: 12px; border-radius: var(--radius-pill); background: var(--color-disabled-bg); overflow: hidden; }
+  .undo-bar span { display: block; height: 100%; background: var(--color-success); transform-origin: left center; }
+  .undo-bar.is-running span { animation: undo-shrink 3s linear forwards; }
+  @keyframes undo-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+  .undo-sec { font: var(--font-body-sm); font-weight: 600; color: var(--color-text-sub); min-width: 3em; text-align: right; }
+  .our-band { gap: var(--space-xs); }
+  .our-band__title { font: var(--font-h1); color: var(--color-rest-pressed); }
+  .our-band__dist { font: var(--font-h3); }
+  .our-band__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-s); flex-wrap: wrap; margin-top: var(--space-s); }
+  .our-band__place { font: var(--font-body); font-weight: 600; display: flex; align-items: center; gap: var(--space-s); }
+  .our-band__foot .band__btn { min-width: 120px; }
+  .walk-layout .walk-map-wrap { min-height: 140px; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:누른 사람(알렸어요 · 3초 되돌리기)|undone:되돌림(보내지 않았어요)|both:두 분 화면(3초 뒤)|already:1분 안에 또 누름(이미 보냈어요)|noloc:위치 동의 없음(거리 없이)|failed:전파 없음(이 휴대폰만 진동)|resent:전파 돌아옴(저절로 보냄)|late:많이 늦게 감(상대 화면 꼬리표)"
+  quick="both|failed|late"></proto-tools>
+
+<div class="app walk-layout">
+  <app-header title="우리 쉼" home="walk"></app-header>
+
+  <main class="screen" id="main">
+    <div class="our-panel" id="panel"></div>
+    <div class="walk-map-wrap">
+      <route-map id="map" course="sol" mode="walk"></route-map>
+    </div>
+  </main>
+
+  <walk-buttons></walk-buttons>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, O = C.ourRest, Store = GW.Store, UI = GW.UI, esc = UI.esc;
+  var course = Store.course();
+  var w0 = Store.get('walk');
+  var place = course.shelters[typeof w0.nextIndex === 'number' ? w0.nextIndex : D.walk.nextIndex] || course.shelters[1];
+  var LATE_MIN = D.walk.ourRestLateMin; // uiux 5.5 22 '많이 늦게 감' 예시 값
+  var panel = document.getElementById('panel');
+  var timers = [];
+
+  // 진동(1초 안, uiux 8.5). 누른 적 없는 페이지에선 UI.vibrate 가 알아서 건너뜀
+  function buzz() { UI.vibrate([60, 40, 60]); }
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+  // 누른 사람 화면: ✓ 알렸어요 (+ 3초 되돌리기)
+  function sentHtml(msg, withUndo) {
+    return '<section class="sent" role="status" aria-live="assertive">' +
+      '<p class="sent__msg">' + GW.icon('check') + esc(msg) + '</p>' +
+      (withUndo
+        ? '<div class="undo-row"><button type="button" class="btn btn--secondary" id="undo">' + esc(O.undo) + '</button>' +
+          '<div class="undo-bar is-running" aria-hidden="true"><span></span></div>' +
+          '<span class="undo-sec" id="undo-sec">3초</span></div>'
+        : '') +
+      '</section>';
+  }
+  function infoHtml(type, text) {
+    return '<notice-band type="' + type + '" text="' + esc(text) + '"></notice-band>';
+  }
+  var urgentHtml = '<button type="button" class="btn btn--secondary" id="urgent">' + esc(O.urgent) + '</button>';
+
+  // 두 분 화면: 누른 쪽 · 받은 쪽이 똑같음(누가 · 왜 0건)
+  function bothHtml(opt) {
+    return '<section class="band band--ourrest our-band" role="alert" aria-labelledby="our-title">' +
+      (opt.late ? '<span class="band__late">' + C.fill(C.status.late, { n: opt.late }) + '</span>' : '') +
+      '<h2 class="our-band__title" id="our-title">' + esc(O.title) + '</h2>' +
+      (opt.noDist ? '' : '<p class="our-band__dist">' + esc(C.fill(O.dist, { dist: D.walk.ourRestDistance })) + '</p>') +
+      '<div class="our-band__foot">' +
+      '<p class="our-band__place"><shelter-icon kind="' + place.kind + '" no-label></shelter-icon>' + esc(place.name) + '</p>' +
+      '<a class="band__btn" href="20-함께걷기.html">' + esc(O.ok) + '</a>' +
+      '</div></section>';
+  }
+
+  function send() {
+    buzz(); // 1초 안 진동(uiux 8.5)
+    var w = Store.get('walk'); w.ourRestAt = Date.now(); Store.set('walk', w);
+  }
+
+  function render(state) {
+    clearTimers();
+    var html = '';
+    switch (state) {
+      case 'default':
+        send();
+        html = sentHtml(O.sent, true) + urgentHtml;
+        // 3초 줄 + 남은 초. 3초가 지나면 두 분 화면으로
+        [1, 2].forEach(function (s) {
+          timers.push(setTimeout(function () { var el = document.getElementById('undo-sec'); if (el) el.textContent = (3 - s) + '초'; }, s * 1000));
+        });
+        timers.push(setTimeout(function () { GW.Proto.setState('both'); }, 3000));
+        break;
+      case 'undone':
+        html = infoHtml('info', O.undone);
+        break;
+      case 'already':
+        html = infoHtml('info', O.already) + urgentHtml;
+        break;
+      case 'failed':
+        buzz();
+        html = infoHtml('info', O.failed) + urgentHtml;
+        break;
+      case 'resent':
+        send();
+        html = sentHtml(O.sent, false) + urgentHtml;
+        timers.push(setTimeout(function () { GW.Proto.setState('both'); }, 3000));
+        break;
+      case 'noloc':
+        html = bothHtml({ noDist: true });
+        break;
+      case 'late':
+        html = bothHtml({ late: LATE_MIN });
+        break;
+      default: // both
+        html = bothHtml({});
+    }
+    panel.innerHTML = html;
+
+    var undo = document.getElementById('undo');
+    if (undo) undo.addEventListener('click', function () {
+      // 3초 안 되돌리기 → 상대에게 가지 않음
+      var w = Store.get('walk'); w.ourRestAt = null; Store.set('walk', w);
+      GW.Proto.setState('undone');
+    });
+    var urgent = document.getElementById('urgent');
+    if (urgent) urgent.addEventListener('click', function () {
+      // 누른 사람만 23 으로. 상대 화면은 '우리 쉼' 그대로(화장실 기록 남기지 않음)
+      GW.navigateTo('23-가까운쉼터화장실길.html', { from: 'ourrest' });
+    });
+  }
+
+  // 1분 안에 또 누름 → 새 신호 없이 "이미 보냈어요"
+  var recent = w0.ourRestAt && (Date.now() - w0.ourRestAt) < 60000;
+  if (GW.Proto.state === 'default' && recent) GW.Proto.state = 'already';
+
+  GW.Proto.onState(render);
+  var sel = document.querySelector('proto-tools select');
+  if (sel) sel.value = GW.Proto.state;
+});
+</script>
+</body>
+</html>

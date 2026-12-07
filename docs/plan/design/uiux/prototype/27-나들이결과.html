@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<!--
+  화면: 27 나들이 결과 (uiux 3.1 · 5.6)
+  스토리: UFR-WALK-120a · 120b · 130 · 180 · 220 · 240
+  들어옴: 20 [마치기](도착점 가까이, 확인 창 없이) · 26 [여기서 마치기](중간 마침, pageData { mode: 'mid' }) · 28 · 29(남긴 뒤 돌아옴)
+  나감: 28 [후기 남기기] · 29 [사진 남기기] · 30 세 가지 질문([다 남겼어요] · [나중에 남기기], D-7) ·
+        24 [가까운 하산 길 보기](중간 마침만) · 07([⌂ 메인으로])
+  머리줄: 제목 + [⌂ 메인으로]만(걷기가 끝나 [← 뒤로]로 걷는 화면에 돌아가지 않음)
+  꼭 지킬 것: 결과(코스 · 날짜 · 걸은 시간 · 거리)가 먼저, 남기기는 고를 때만. 확보 안 된 값은 '-'(지어낸 숫자 0건)
+              '완주 실패' · '포기' 0건. 휴대폰 안 기록으로 바로 보임(전파 없어도)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>나들이 결과 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .result { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .result__course { font: var(--font-h3); }
+  .result__nums { font: var(--font-h2); }
+  .result__nums span + span::before { content: ' · '; font-weight: 400; color: var(--color-text-muted); }
+  .leave-btn { justify-content: space-between; }
+  .leave-btn .leave-btn__mark { display: inline-flex; align-items: center; gap: var(--space-xs); font: var(--font-body-sm); font-weight: 700; color: var(--color-success); }
+  .leave-btn .leave-btn__mark svg { width: var(--size-icon); height: var(--size-icon); }
+  .notice-line { font: var(--font-body-sm); color: var(--color-text-sub); background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); padding: var(--space-sm) var(--space-m); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools could
+  states="default:기본(들어온 까닭 · 남긴 것대로)|full:끝까지(아무것도 안 남김)|mid:중간 마침(가까운 하산 길)|review:후기 남김 ✓|both:후기 · 사진 남김 ✓|visible:배우자에게 내 위치 보였음|novalue:값 없음('-')|map:(C) 추억 지도 스위치(시범 중 추가 보기 켜기)"
+  quick="mid|review|visible"></proto-tools>
+
+<div class="app">
+  <app-header title="나들이 결과" back="none"></app-header>
+
+  <main class="screen" id="main">
+    <proto-img name="img-08" ratio="2/1"></proto-img>
+    <h2 class="screen-question" id="headline"></h2>
+
+    <section class="result" aria-label="오늘 나들이">
+      <p class="result__course" id="r-course"></p>
+      <p class="result__nums" id="r-nums"></p>
+    </section>
+    <a class="btn btn--secondary" id="descend" href="24-걷는길보기.html" hidden><app-icon name="pin"></app-icon>가까운 하산 길 보기</a>
+
+    <hr class="divider">
+
+    <section class="section" aria-labelledby="leave-title">
+      <h3 class="section-title" id="leave-title">오늘을 남겨 볼까요?</h3>
+      <p class="t-sm t-sub">언제든 추억에서도 돼요</p>
+      <div class="btn-stack">
+        <a class="btn btn--secondary leave-btn" id="go-review" href="28-한줄후기쓰기.html"></a>
+        <a class="btn btn--secondary leave-btn" id="go-photo" href="29-사진남기기.html"></a>
+      </div>
+    </section>
+
+    <div class="switch-row could is-flex">
+      <span id="map-label">이 길을 추억 지도로 1년 남길까요?</span>
+      <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="map-label" id="map-switch">
+        <span class="switch__track" aria-hidden="true"></span><span class="switch__text" aria-hidden="true">꺼짐</span>
+      </button>
+    </div>
+
+    <p class="notice-line" id="loc-notice" hidden>이번 나들이에서 배우자에게 내 위치가 보였어요</p>
+  </main>
+
+  <div class="bottom-bar" id="bar">
+    <a class="btn btn--primary" id="all-done" href="30-세가지질문.html">다 남겼어요</a>
+    <a class="btn btn--secondary" id="later" href="30-세가지질문.html">나중에 남기기</a>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+  var input = GW.getPageData() || {};
+  var rec = D.record;
+  var course = D.courses[rec.courseId] || Store.course();
+
+  // 걷기 끝 표시(이 휴대폰). 20 으로 돌아가도 '끝난 나들이'로 앎
+  // 26 에서 오면 중간 마침, 20 도착점 가까이에서 오면 끝까지, 28 · 29 에서 돌아오면 앞서 정한 값 그대로
+  Store.update('walk', function (w) {
+    w.finished = input.mode === 'mid' ? 'mid' : (w.nearEnd ? 'end' : (w.finished || 'end'));
+    w.resting = false; return w;
+  });
+
+  function leaveLabel(text, done) {
+    return '<span>' + esc(text) + '</span>' +
+      (done ? '<span class="leave-btn__mark">' + icon('check') + '<span class="sr-only">남김</span></span>' : '');
+  }
+
+  function render(state) {
+    var w = Store.get('walk');
+    var left = Store.get('left');
+    var mid = input.mode === 'mid' || w.finished === 'mid';
+    var visible = !!w.partnerVisible;
+    var novalue = false;
+    if (state !== 'default') { mid = false; visible = false; left = { review: false, photo: false }; }
+    if (state === 'mid') mid = true;
+    if (state === 'review') left = { review: true, photo: false };
+    if (state === 'both') left = { review: true, photo: true };
+    if (state === 'visible') visible = true;
+    if (state === 'novalue') novalue = true;
+
+    // 제목: 끝까지 "오늘 함께 잘 걸었어요" / 중간 마침 "여기까지도 좋은 나들이예요"
+    document.getElementById('headline').textContent = mid ? C.finishGood : '오늘 함께 잘 걸었어요';
+    document.getElementById('r-course').textContent = course.name + ' · ' + rec.date;
+    document.getElementById('r-nums').innerHTML =
+      '<span>걸은 시간 ' + esc(rec.duration || '-') + '</span><span>' + esc(novalue ? '-' : (rec.distance || '-')) + '</span>';
+
+    var descend = document.getElementById('descend');
+    descend.hidden = !mid;
+
+    document.getElementById('go-review').innerHTML = leaveLabel('후기 남기기', left.review);
+    document.getElementById('go-photo').innerHTML = leaveLabel('사진 남기기', left.photo);
+    document.getElementById('loc-notice').hidden = !visible;
+
+    // [다 남겼어요]는 하나라도 남겼을 때만(uiux 5.6)
+    document.getElementById('all-done').hidden = !(left.review || left.photo);
+  }
+
+  document.getElementById('descend').addEventListener('click', function (e) {
+    e.preventDefault();
+    GW.navigateTo('24-걷는길보기.html', { purpose: 'descend', from: 'finish' });
+  });
+
+  // (C) 추억 지도 스위치
+  var sw = document.getElementById('map-switch');
+  sw.addEventListener('click', function () {
+    var on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.querySelector('.switch__text').textContent = on ? '켜짐' : '꺼짐';
+    GW.UI.toast(C.saved);
+  });
+
+  GW.clearPageData();
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

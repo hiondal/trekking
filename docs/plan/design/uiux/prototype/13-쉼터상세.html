@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<!--
+  화면: 13 쉼터 상세 (uiux 3.1 · 5.3)
+  스토리: UFR-CRSE-070 · 120
+  들어옴: 12 쉼터 목록(행 누름) · 20 함께 걷기(다음 쉴곳 카드, uiux 5.3)
+  나감: 12([← 뒤로], 20 에서 왔으면 20) · 07([⌂ 메인으로])
+  머리줄: 기본([← 뒤로] + 쉼터 이름 + [⌂ 메인으로])
+  넘겨 받는 값: { courseId, index, back }
+  제보: 누르면 "알려 주셔서 고마워요" 잠깐 알림. 제보만으로 쉼터 상태를 바꾸지 않음(같은 쉼터 · 같은 내용은 횟수만 더함)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쉼터 상세 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .kind-line { display: flex; align-items: center; gap: var(--space-s); font: var(--font-h2); }
+  .info-lines { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .report-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+  .report-row .btn { padding: var(--space-sm) var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(벤치 쉼터 · 확인됨)|recheck:다시 확인 중|unknown:미확인|toilet:화장실(이용 시간)|reported:제보 누른 뒤"
+  quick="recheck|unknown|reported"></proto-tools>
+
+<div class="app">
+  <app-header title="쉼터 상세" back="12-쉼터목록.html"></app-header>
+  <main class="screen" id="main">
+    <div id="photo"></div>
+
+    <section class="section" aria-label="쉼터 정보">
+      <p class="kind-line" id="kind"></p>
+      <div class="info-lines">
+        <p class="t-body" id="detail"></p>
+        <p class="t-body" id="check"></p>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section">
+      <h2 class="t-h3">가 보니 달랐나요?</h2>
+      <div class="report-row">
+        <button type="button" class="btn btn--secondary" data-report="locked">잠겼어요</button>
+        <button type="button" class="btn btn--secondary" data-report="gone">없어졌어요</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc;
+  var pd = GW.getPageData() || {};
+  var courseId = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[courseId]) courseId = 'sol';
+  var index = pd.index != null ? pd.index : 1;
+  // 20 다음 쉴곳 카드로 들어오면 [← 뒤로]는 20(걷는 화면)으로. 다시 열어도 같게 저장
+  var back = pd.back || (pd.courseId ? null : Store.get('shelterBack', null)) || '12-쉼터목록.html';
+  Store.set('shelterBack', back === '12-쉼터목록.html' ? null : back);
+  document.querySelector('app-header').setAttribute('back', back);
+  Store.set('viewCourse', courseId);
+  GW.clearPageData();
+  var course = D.courses[courseId];
+  if (!course.shelters[index]) index = 0;
+  var base = course.shelters[index];
+
+  // 종류 이름 · 설명(uiux 5.3 와이어프레임 문구 + 종류별 가상 보충)
+  var KIND = { toilet: '화장실', bench: '벤치 쉼터', shade: '그늘 쉼터', teahouse: '찻집' };
+  var DETAIL = { bench: '벤치 3개 · 그늘 있음', shade: '그늘 있음', teahouse: '쉬어 갈 수 있는 곳' };
+
+  function render(state) {
+    var s = JSON.parse(JSON.stringify(base));
+    if (state === 'recheck') { s = course.shelters[2] || s; }
+    if (state === 'unknown') { s = course.shelters[3] || s; }
+    if (state === 'toilet') { s = course.shelters[0]; }
+    if (state === 'recheck' || state === 'unknown' || state === 'toilet') {
+      if (course.id !== 'sol' && state !== 'toilet') s = Object.assign({}, s, { status: state === 'recheck' ? 'recheck' : 'unknown', checked: state === 'recheck' ? '5월 30일' : null });
+    }
+    document.title = s.name + ' - 같이걷길';
+    document.querySelector('app-header').setAttribute('title', s.name);
+    document.getElementById('photo').innerHTML = '<proto-img name="img-07" ratio="4/3" alt="' + esc(s.name) + ' 사진"></proto-img>';
+    document.getElementById('kind').innerHTML = '<shelter-icon kind="' + s.kind + '" status="' + s.status + '" no-label></shelter-icon>' + esc(KIND[s.kind]);
+    document.getElementById('detail').textContent = s.kind === 'toilet' ? '이용 시간 ' + (s.hours || D.walk.toilets[0].hours) : DETAIL[s.kind];
+    var chk;
+    if (s.status === 'recheck') chk = '마지막 확인 ' + esc(s.checked) + ' <span aria-hidden="true">⟳</span> 다시 확인 중';
+    else if (s.status === 'unknown') chk = '<span aria-hidden="true">?</span> 미확인';
+    else chk = '마지막 확인 ' + esc(s.checked) + ' <span aria-hidden="true">✓</span> 운영자 현장 확인';
+    document.getElementById('check').innerHTML = chk;
+    mark(state === 'reported' ? 'locked' : null);
+  }
+
+  function mark(kind) {
+    document.querySelectorAll('[data-report]').forEach(function (b) {
+      var on = b.getAttribute('data-report') === kind;
+      b.textContent = (on ? '✓ ' : '') + (b.getAttribute('data-report') === 'locked' ? '잠겼어요' : '없어졌어요');
+    });
+  }
+
+  document.querySelector('.report-row').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-report]');
+    if (!b) return;
+    var kind = b.getAttribute('data-report');
+    // 같은 쉼터 · 같은 내용은 한 건에 횟수만 더함. 쉼터 상태는 바꾸지 않음
+    var key = courseId + ':' + index + ':' + kind;
+    var rep = Store.get('reports', {}) || {};
+    rep[key] = (rep[key] || 0) + 1;
+    Store.set('reports', rep);
+    mark(kind);
+    UI.toast(C.thanksReport);
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

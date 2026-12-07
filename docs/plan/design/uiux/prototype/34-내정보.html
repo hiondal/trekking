@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!--
+  화면: 34 내 정보 (uiux 3.1 · 5.7)
+  스토리: UFR-MEMB-130, UFR-WALK-310b
+  들어옴: 07 메인([내 정보])
+  나감: 10 자녀에게 보이는 것 · 37 배우자 휴대폰 연결 끊기 · 35 전화로 요청하기 · 36 탈퇴하기 · 07 메인
+  머리줄: 기본([← 뒤로] + 제목 + [⌂ 메인으로])
+  본인 것만 보임. 배우자 정보 · 체력은 보이지 않음
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 정보 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .facts { list-style: none; display: flex; flex-direction: column; gap: var(--space-xs); font: var(--font-body); }
+  .agrees { list-style: none; display: flex; flex-direction: column; gap: var(--space-s); font: var(--font-body); }
+  .agrees li { display: flex; align-items: flex-start; gap: var(--space-s); }
+  .agrees svg { width: 24px; height: 24px; flex: none; margin-top: 4px; color: var(--color-primary); }
+  .keep-note { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .leave-link { align-self: center; margin-top: var(--space-m); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(엄마 · 그림대로)|husband:아빠 휴대폰|noloc:위치 동의를 하지 않은 경우"
+  quick="husband|noloc"></proto-tools>
+
+<div class="app">
+  <app-header title="내 정보" back="07-메인.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section" aria-label="내 소개">
+      <h2 class="screen-question" id="who"></h2>
+      <ul class="facts">
+        <li id="pace"></li>
+        <li id="phone"></li>
+      </ul>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section" aria-labelledby="agree-title">
+      <h2 class="section-title" id="agree-title">동의한 것</h2>
+      <ul class="agrees" id="agrees"></ul>
+      <p class="keep-note">위치 기록은 나들이가 끝난 뒤 90일 두어요<br>(추억 지도로 남기기를 고르면 1년)</p>
+    </section>
+
+    <hr class="divider">
+
+    <section class="btn-stack" aria-label="내 정보 관리">
+      <a class="btn btn--secondary" href="10-자녀에게보이는것.html">자녀에게 보이는 것</a>
+      <a class="btn btn--secondary" href="37-배우자휴대폰연결끊기.html">배우자 휴대폰 연결 끊기</a>
+      <a class="btn btn--secondary" href="35-전화로요청하기.html">전화로 요청하기</a>
+    </section>
+
+    <a class="text-btn text-btn--block leave-link" href="36-탈퇴하기.html">탈퇴하기</a>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, Store = GW.Store, icon = GW.icon;
+  GW.Proto.onState(function (state) {
+    var p = state === 'husband' ? D.people.husband : (state === 'default' ? Store.me() : D.people.wife);
+    document.getElementById('who').textContent = p.call + ' · ' + p.age;
+    document.getElementById('pace').textContent = '걸음 빠르기: ' + p.pace;
+    document.getElementById('phone').textContent = '이 휴대폰: 연결됨(12월 1일부터)';
+    var items = ['개인정보 이용(12월 1일)', '걸음 빠르기 정보 이용(12월 1일)'];
+    if (state !== 'noloc') items.push('위치 이용(12월 13일)');
+    document.getElementById('agrees').innerHTML = items.map(function (t) { return '<li>' + icon('check') + '<span>' + t + '</span></li>'; }).join('');
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!--
+  화면: 48 링크 만료 (uiux 3.2 · 5.8)
+  스토리: UFR-MEMB-100, UFR-WALK-330
+  들어옴: 안내 문자 속 주소를 72시간 뒤에 엶
+  나감: 없음(새 링크를 문자로 받으면 그 문자에서 다시 시작). 머리줄에도 이동 단추 없음
+  머리줄: 제목만(부모님 정보가 아무것도 보이지 않아야 하므로 [⌂ 처음으로] · [← 뒤로] 없음)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>링크 만료 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .expired { display: flex; flex-direction: column; gap: var(--space-xl); padding-top: var(--space-xl); }
+  .sent { display: flex; flex-direction: column; gap: var(--space-s); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools states="default:기본|sending:문자 보내는 중|sent:새 링크를 보냄" quick="sent"></proto-tools>
+
+<div class="app">
+  <app-header title="링크 만료" back="none" home="none"></app-header>
+
+  <main class="screen" id="main">
+    <div class="expired">
+      <h2 class="screen-question" style="margin:0">링크 기한(72시간)이<br>지났어요</h2>
+      <div class="sent" id="sent" role="status" hidden>
+        <notice-band type="success" text="새 링크를 문자로 보냈어요. 문자를 확인해 주세요"></notice-band>
+      </div>
+    </div>
+  </main>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn btn--primary" id="get">새 링크를 문자로 받기</button>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var UI = GW.UI;
+  var btn = document.getElementById('get'), sent = document.getElementById('sent');
+  var timer = null;
+
+  function render(s) {
+    clearTimeout(timer);
+    UI.busy(btn, false); btn.removeAttribute('aria-disabled'); sent.hidden = true;
+    if (s === 'sending') UI.busy(btn, true, '보내는 중');
+    if (s === 'sent') { sent.hidden = false; btn.setAttribute('aria-disabled', 'true'); }
+  }
+  btn.addEventListener('click', function () {
+    if (btn.getAttribute('aria-busy') === 'true' || btn.getAttribute('aria-disabled') === 'true') return;
+    UI.busy(btn, true, '보내는 중');
+    timer = setTimeout(function () { GW.Proto.setState('sent'); }, 900);
+  });
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

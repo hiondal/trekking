@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!--
+  화면: 23 가까운 쉼터 · 화장실 길 (uiux 3.1 · 5.5)
+  스토리: UFR-WALK-140 · 150
+  들어옴: 20 · 21 · 22 큰 단추 '화장실'(나만 조용히) · 22 [화장실이 급해요](D-6)
+  나감: 24 걷는 길 보기([길 보기] · 다른 곳 줄) · 20([← 걷는 화면으로])
+  머리줄: [← 걷는 화면으로](22 ~ 26). 큰 단추 넷은 이 화면에 없음
+  꼭 지킬 것: 이 화면은 요청한 사람 휴대폰에만. 배우자 화면 · 자녀 화면 · 포인트 사유 · Store 공유값 어디에도
+              화장실 요청 흔적을 남기지 않음(Store 에 쓰지 않음, 24 로 넘기는 pageData 만 씀)
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>가까운 쉼터 · 화장실 길 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .near-card { gap: var(--space-s); }
+  .near-card__name { font: var(--font-h1); display: flex; align-items: center; gap: var(--space-sm); }
+  .near-card__time { font: var(--font-h3); }
+  .near-card__meta { font: var(--font-body-sm); color: var(--color-text-sub); display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+  .near-card__meta svg { width: 20px; height: 20px; color: var(--color-success); }
+  .near-card .btn { margin-top: var(--space-s); }
+  .more { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-l); }
+  .more summary {
+    min-height: var(--size-row); padding: 0 var(--space-l);
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-s);
+    font: var(--font-body); font-weight: 600; color: var(--color-accent); cursor: pointer; list-style: none;
+  }
+  .more summary::-webkit-details-marker { display: none; }
+  .more summary svg { width: var(--size-icon); height: var(--size-icon); transition: transform var(--motion-fast); }
+  .more[open] summary svg { transform: rotate(180deg); }
+  .more__body { padding: 0 var(--space-m) var(--space-m); display: flex; flex-direction: column; gap: var(--space-sm); }
+  .cand__status { white-space: nowrap; font: var(--font-body-sm); font-weight: 600; color: var(--color-text-sub); }
+  .cand__status--ok { color: var(--color-success); }
+  .range-label { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .course-toilets { display: flex; flex-direction: column; gap: var(--space-s); }
+  .course-toilets li { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--size-row); padding: var(--space-s) var(--space-m);
+    background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-m); }
+  .course-toilets__body { display: flex; flex-direction: column; }
+  .course-toilets__name { font: var(--font-h3); }
+  .course-toilets__sub { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(가장 가까운 곳)|more:다른 곳 펼침|range:20분 안 고름|none:확인된 곳 없음|noloc:위치 동의 없음(목록만)"
+  quick="more|none|noloc"></proto-tools>
+
+<div class="app">
+  <app-header title="가까운 쉼터&nbsp;· 화장실 길" home="walk"></app-header>
+
+  <main class="screen" id="main">
+    <div id="content" class="stack-m"></div>
+  </main>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, esc = GW.UI.esc, icon = GW.icon;
+  var course = Store.course();
+  var list = D.walk.toilets;                                     // 걸음 시간 가까운 순(잠김 · 이용 불가는 이미 빠짐)
+  var ok = list.filter(function (t) { return t.status === 'ok'; });
+  var unknown = list.filter(function (t) { return t.status !== 'ok'; }); // '? 미확인'은 아래에
+  var nearest = ok[0];
+  var content = document.getElementById('content');
+  var range = null;                                              // 20 · 40 · 60분 범위(고를 때만)
+
+  function go(t) {
+    return GW.navigateTo('24-걷는길보기.html', { purpose: 'toilet', toiletIndex: list.indexOf(t) });
+  }
+
+  function nearestHtml(t) {
+    return '<section class="section" aria-labelledby="near-title">' +
+      '<h2 class="section-title" id="near-title">가장 가까운 곳</h2>' +
+      '<div class="card card--raised near-card">' +
+      '<p class="near-card__name"><shelter-icon kind="' + t.kind + '" status="' + t.status + '" no-label></shelter-icon>' + esc(t.name) + '</p>' +
+      '<p class="near-card__time">지금 걸음으로 ' + t.min + '분</p>' +
+      '<p class="near-card__meta">확인 ' + esc(t.checked) + icon('check') + '<span class="sr-only">확인됨</span>' +
+      (t.hours ? '<span aria-hidden="true">·</span>' + esc(t.hours) : '') + '</p>' +
+      '<button type="button" class="btn btn--primary" id="go-near"><app-icon name="pin"></app-icon>길 보기</button>' +
+      '</div></section>';
+  }
+
+  function candRow(t) {
+    var known = t.status === 'ok';
+    return '<a class="list-row" href="24-걷는길보기.html" data-idx="' + list.indexOf(t) + '">' +
+      '<shelter-icon kind="' + t.kind + '" status="' + t.status + '" no-label></shelter-icon>' +
+      '<span class="list-row__body"><span class="list-row__title">' + esc(t.name) + '</span>' +
+      '<span class="list-row__sub">' + t.min + '분</span></span>' +
+      '<span class="cand__status' + (known ? ' cand__status--ok' : '') + '">' + (known ? '확인 ' + esc(t.checked) : '? 미확인') + '</span>' +
+      '</a>';
+  }
+
+  function moreHtml(open) {
+    var others = ok.slice(1).concat(unknown).filter(function (t) { return !range || t.min <= range; });
+    return '<details class="more" id="more"' + (open ? ' open' : '') + '>' +
+      '<summary>다른 곳도 볼래요' + icon('chevronDown') + '</summary>' +
+      '<div class="more__body">' +
+      (others.length ? others.map(candRow).join('') : '<p class="t-sm t-sub">' + range + '분 안에는 다른 곳이 없어요</p>') +
+      '<p class="range-label" id="range-label">걸어서 갈 시간</p>' +
+      '<div class="chips" role="group" aria-labelledby="range-label">' +
+      [20, 40, 60].map(function (m) {
+        return '<button type="button" class="chip" data-range="' + m + '" aria-pressed="' + (range === m) + '">' + m + '분 안</button>';
+      }).join('') + '</div></div></details>';
+  }
+
+  // 위치 없이 볼 수 있는 코스 화장실 목록(걸음 시간은 위치가 있어야 알 수 있어 뺌)
+  function courseToiletsHtml() {
+    var t = course.shelters.filter(function (s) { return s.kind === 'toilet'; });
+    return '<section class="section" aria-labelledby="ct-title"><h2 class="section-title" id="ct-title">이 코스 화장실</h2>' +
+      '<ul class="course-toilets">' + t.map(function (s) {
+        return '<li><shelter-icon kind="toilet" status="' + s.status + '" no-label></shelter-icon>' +
+          '<span class="course-toilets__body"><span class="course-toilets__name">' + esc(s.name) + '</span>' +
+          '<span class="course-toilets__sub">' + (s.checked ? '확인 ' + esc(s.checked) : '? 미확인') +
+          (s.hours ? ' · ' + esc(s.hours) : '') + '</span></span></li>';
+      }).join('') + '</ul></section>';
+  }
+
+  function render(state) {
+    range = state === 'range' ? 20 : null;
+    var html;
+    if (state === 'none') {
+      html = '<div class="empty"><p class="t-h3">가까이에 확인된 화장실이 없어요</p></div>' + courseToiletsHtml();
+    } else if (state === 'noloc') {
+      html = '<notice-band type="info" text="화장실 길은 위치 동의 뒤에 볼 수 있어요"></notice-band>' + courseToiletsHtml();
+    } else {
+      html = nearestHtml(nearest) + moreHtml(state === 'more' || state === 'range');
+    }
+    content.innerHTML = html;
+    bind();
+  }
+
+  function bind() {
+    var b = document.getElementById('go-near');
+    if (b && !b.dataset.bound) { b.dataset.bound = '1'; b.addEventListener('click', function () { go(nearest); }); }
+    content.querySelectorAll('[data-idx]').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); go(list[+a.getAttribute('data-idx')]); });
+    });
+    content.querySelectorAll('[data-range]').forEach(function (c) {
+      c.addEventListener('click', function () {
+        var m = +c.getAttribute('data-range');
+        range = range === m ? null : m;              // 같은 칩을 다시 누르면 풀림
+        var more = document.getElementById('more');
+        more.outerHTML = moreHtml(true);
+        bind();
+        var again = content.querySelector('[data-range="' + m + '"]');
+        if (again) again.focus();
+      });
+    });
+  }
+
+  GW.clearPageData();
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>

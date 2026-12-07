@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<!--
+  화면: 19 시작 확인 (uiux 3.1 · 5.4)
+  스토리: UFR-WALK-010
+  들어옴: 18 위치 동의 · 15([← 뒤로] 등)
+  나감: 20 함께 걷기([함께 걷기 시작] · [그래도 시작]) · 07([다른 길 보기] · [다른 날 갈래요] · [⌂ 메인으로]) ·
+        15([길 정보 받기] · [이어 받기]) · 18([← 뒤로])
+  머리줄: 기본
+  넘겨 받는 값: { courseId }  /  넘겨 주는 값: 15 에 { courseId, resume }. 20 에는 저장값 walk 로 courseId · 내 위치 보임 전달
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>시작 확인 - 같이걷길</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .ready-line { display: flex; gap: var(--space-xl); flex-wrap: wrap; font: var(--font-h2); }
+  .ready-line span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+  .ready-line svg { width: 28px; height: 28px; }
+  .ready-line .ok { color: var(--color-success); }
+  .ready-line .wait { color: var(--color-text-sub); }
+  .sun-box { display: flex; flex-direction: column; gap: var(--space-xs); }
+  .sun-box .big { font: var(--font-h2); display: flex; align-items: center; gap: var(--space-s); }
+  .sun-box .big svg { width: 28px; height: 28px; color: var(--color-info); }
+  .sun-warn { display: flex; align-items: flex-start; gap: var(--space-s); font: var(--font-body); font-weight: 600; color: var(--color-warning); }
+  .sun-warn svg { width: 24px; height: 24px; flex: none; margin-top: 4px; }
+  .switch-hint { font: var(--font-body-sm); color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">본문으로 건너뛰기</a>
+<proto-tools
+  states="default:기본(두 분 준비됨)|alertday:특보 있음|nosun:해가 모자람|noweather:날씨 확인 불가|nodownwifi:길 정보 안 받음(와이파이)|nodownnet:길 정보 안 받음(와이파이 아님)|partialdown:반쯤 받은 길 정보(시작 막음)|closed:통제 중 · 통제 정보 오래됨(시작 막음)|partnerwait:배우자 준비 덜 됨|mewait:내 위치 동의 안 함(내가 준비 덜 됨)"
+  quick="alertday|partialdown|closed|partnerwait"></proto-tools>
+
+<div class="app">
+  <app-header title="시작 확인" back="18-위치동의.html"></app-header>
+  <main class="screen" id="main">
+    <section class="section">
+      <h2 class="screen-question" id="q"></h2>
+      <p class="ready-line" id="ready"></p>
+    </section>
+
+    <div id="bands" class="stack-s"></div>
+
+    <section class="sun-box" aria-label="해 지는 시각">
+      <p class="big"><app-icon name="sunset"></app-icon><span id="sun"></span></p>
+      <p class="t-body" id="sun-left"></p>
+      <div id="sun-warn"></div>
+    </section>
+
+    <hr class="divider">
+
+    <section class="section">
+      <div class="switch-row">
+        <span id="pv-label">배우자에게 내 위치 보임</span>
+        <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="pv-label" id="pv-switch">
+          <span class="switch__track" aria-hidden="true"></span><span class="switch__text" aria-hidden="true">꺼짐</span>
+        </button>
+      </div>
+      <p class="switch-hint" id="pv-hint"></p>
+    </section>
+  </main>
+
+  <div class="bottom-bar" id="bottom"></div>
+</div>
+
+<script src="common.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var D = GW.DATA, C = GW.COPY, Store = GW.Store, UI = GW.UI, esc = UI.esc, icon = GW.icon;
+  var pd = GW.getPageData() || {};
+  var id = pd.courseId || Store.get('viewCourse', 'sol');
+  if (!D.courses[id]) id = 'sol';
+  Store.set('viewCourse', id);
+  GW.clearPageData();
+  var c = D.courses[id];
+  var me = Store.me(), other = Store.partner();
+  var sw = document.getElementById('pv-switch');
+
+  document.getElementById('sun').textContent = '오늘 해 지는 시각 ' + D.walk.sunset;
+  document.getElementById('sun-left').textContent = '해 지기까지 ' + D.walk.sunsetLeft;
+  document.getElementById('pv-hint').textContent = '켜면 걷는 동안 ' + other.call + ' 화면에 내 위치가 보여요';
+
+  function paintSwitch() {
+    var on = !!Store.get('walk').partnerVisible;
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.querySelector('.switch__text').textContent = on ? '켜짐' : '꺼짐';
+  }
+  paintSwitch();
+  sw.addEventListener('click', function () {
+    var w = Store.get('walk'); w.partnerVisible = !w.partnerVisible; Store.set('walk', w);
+    paintSwitch(); UI.toast(C.saved);
+  });
+
+  function band(type, text, action, go) {
+    return '<notice-band type="' + type + '" text="' + esc(text) + '"' + (action ? ' action="' + esc(action) + '"' : '') +
+      (go ? ' action-go="' + go + '"' : '') + '></notice-band>';
+  }
+  function mark(cls, who, ic) { return '<span class="' + cls + '">' + who + ' ' + icon(ic) + '<span class="sr-only">' + (cls === 'ok' ? '준비됐어요' : '기다려요') + '</span></span>'; }
+
+  function render(state) {
+    var meReady = state !== 'mewait' && Store.get('consentLoc', true) !== false;
+    if (state !== 'default' && state !== 'mewait') meReady = true;
+    var partnerReady = state !== 'partnerwait';
+    var ctl = c.control.status;
+    var blockedClosed = state === 'closed' || ctl !== 'open';
+    var partial = state === 'partialdown' || (Store.get('download', null) === 'partial' && state === 'default');
+    var wait = !meReady || !partnerReady;
+
+    // 제목 · 준비 상태
+    document.getElementById('q').textContent = wait ? '두 분 준비를 확인해요' : '두 분 모두 준비됐어요';
+    // 엄마 · 아빠 순서는 늘 같게(엄마 먼저)
+    var wifeReady = Store.get('me') === 'husband' ? partnerReady : meReady;
+    var husbReady = Store.get('me') === 'husband' ? meReady : partnerReady;
+    document.getElementById('ready').innerHTML =
+      mark(wifeReady ? 'ok' : 'wait', D.people.wife.call, wifeReady ? 'check' : 'hourglass') +
+      mark(husbReady ? 'ok' : 'wait', D.people.husband.call, husbReady ? 'check' : 'hourglass');
+
+    // 띠 · 안내
+    var b = '';
+    if (blockedClosed) b += band('safety', '지금은 들어갈 수 없는 구간이 있어요');
+    if (state === 'alertday') b += band('safety', C.restDay + ' · ' + D.weatherAlert.region + ' ' + D.weatherAlert.text);
+    if (state === 'noweather') b += band('safety', C.error.weatherNone);
+    if (state === 'nodownwifi') b += band('info', '길 정보를 아직 받지 않았어요', '길 정보 받기', '15-길정보내려받기.html');
+    if (state === 'nodownnet') b += band('info', '전파가 없으면 안내가 늦을 수 있어요');
+    if (partial) b += band('safety', '길 정보를 마저 받아 주세요');
+    document.getElementById('bands').innerHTML = b;
+    document.querySelectorAll('#bands [action-go]').forEach(function (n) {
+      var a = n.querySelector('[data-band-go]');
+      if (a) a.addEventListener('click', function (e) { e.preventDefault(); GW.navigateTo('15-길정보내려받기.html', { courseId: id }); });
+    });
+
+    document.getElementById('sun-warn').innerHTML = state === 'nosun'
+      ? '<p class="sun-warn">' + icon('warning') + '<span>해 지기 전에 내려오기 어려울 수 있어요</span></p>' : '';
+
+    // 아래 단추
+    var h = '';
+    if (blockedClosed) {
+      h = '<button type="button" class="btn btn--primary" data-act="other">다른 길 보기</button>';
+    } else if (partial) {
+      h = '<button type="button" class="btn btn--primary" data-act="resume">이어 받기</button>';
+    } else if (wait) {
+      var who = !meReady ? me.call : other.call;
+      h = '<button type="button" class="btn btn--primary" aria-disabled="true">함께 걷기 시작</button>' +
+        '<p class="btn-reason">' + esc(who) + ' … 위치 허용을 기다려요</p>';
+    } else if (state === 'alertday') {
+      h = '<button type="button" class="btn btn--primary" data-act="other">다른 날 갈래요</button>' +
+        '<button type="button" class="btn btn--secondary" data-act="start">그래도 시작</button>';
+    } else {
+      h = '<button type="button" class="btn btn--primary" data-act="start">' + icon('flag') + '함께 걷기 시작</button>';
+    }
+    document.getElementById('bottom').innerHTML = h;
+  }
+
+  document.getElementById('bottom').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (!b) return;
+    var a = b.getAttribute('data-act');
+    if (a === 'other') GW.navigateTo('07-메인.html');
+    else if (a === 'resume') GW.navigateTo('15-길정보내려받기.html', { courseId: id, resume: true });
+    else if (a === 'start') {
+      // 새 나들이: 지난 나들이의 마침(finished) · 쉬는 중(resting) · '우리 쉼'(ourRestAt) · 도착점(nearEnd) 흔적을 지움
+      Store.resetWalk(id);
+      Store.remove('walkRequest');
+      GW.navigateTo('20-함께걷기.html');
+    }
+  });
+
+  GW.Proto.onState(render);
+});
+</script>
+</body>
+</html>
