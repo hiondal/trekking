@@ -141,7 +141,7 @@
       { id: 'done', label: '끊었어요' },
       { id: 'already', label: '이미 끊어 둔 상태' },
     ],
-    note: '잃어버린 휴대폰은 1분 안에 같이걷길이 보이지 않음. 걷는 중이었다면 그 휴대폰 위치 기록이 멈춤. 새 휴대폰은 자녀가 보낸 시작번호로 다시 연결(02).',
+    note: '잃어버린 휴대폰은 1분 안에 쉬엄쉬엄이 보이지 않음. 걷는 중이었다면 그 휴대폰 위치 기록이 멈춤. 새 휴대폰은 자녀가 보낸 시작번호로 다시 연결(02).',
     render({ v }) {
       const sp = data.me.spouse;
       if (v === 'confirm') {
@@ -156,7 +156,7 @@
         const done = v === 'done';
         return `<div class="scr">${ui.topbar({ title: '휴대폰 연결 끊기' })}
           <div class="scr-body">
-            ${ui.result({ icon: done ? 'checkCircle' : 'unlink', tone: done ? '' : 'warn', title: done ? '끊었어요' : '이미 연결을 끊어 두었어요', text: done ? `1분 안에 ${sp} 휴대폰에서 같이걷길이 보이지 않아요` : `${sp} 휴대폰은 지금 연결되어 있지 않아요` })}
+            ${ui.result({ icon: done ? 'checkCircle' : 'unlink', tone: done ? '' : 'warn', title: done ? '끊었어요' : '이미 연결을 끊어 두었어요', text: done ? `1분 안에 ${sp} 휴대폰에서 쉬엄쉬엄이 보이지 않아요` : `${sp} 휴대폰은 지금 연결되어 있지 않아요` })}
             <div class="card mt-24 row-flex" style="align-items:flex-start"><span class="ibox primary sm">${icon('smartphone')}</span><span class="body">새 휴대폰은 자녀분께 시작번호를 다시 받아 연결해요</span></div>
           </div>
           ${ui.cta(ui.btn('메인으로', { go: '07' }) + ui.btn('내 정보로', { kind: 'secondary', go: '34' }))}
@@ -166,7 +166,7 @@
         <div class="scr-body">
           ${ui.headline(`${sp} 휴대폰을 잃어버리셨나요?`)}
           <div class="card mt-16">${ui.bullets([
-            '끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않아요(1분 안)',
+            '끊으면 잃어버린 휴대폰에서 쉬엄쉬엄이 보이지 않아요(1분 안)',
             '걷는 중이었다면 그 휴대폰의 위치 기록도 멈춰요',
             '새 휴대폰은 자녀분께 시작번호를 다시 받아 연결해요',
           ], 'info')}</div>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 같이걷길 홍보 사이트 묶기: 랜딩페이지(/)와 프로토타입 v2(/prototype/)를 한 폴더로 모음
+# 쉬엄쉬엄 홍보 사이트 묶기: 랜딩페이지(/)와 프로토타입 v2(/prototype/)를 한 폴더로 모음
 # 사용: bash tools/site/build-site.sh  → .temp/site 생성 후 Netlify에 올림
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

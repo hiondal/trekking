@@ -1,4 +1,4 @@
-/* 같이걷길 v2 — 선 아이콘(24 × 24, 굵기 2). Lucide 아이콘 모양을 따라 그림(ISC License) */
+/* 쉬엄쉬엄 v2 — 선 아이콘(24 × 24, 굵기 2). Lucide 아이콘 모양을 따라 그림(ISC License) */
 (function () {
   const P = {
     back: '<path d="M15 18l-6-6 6-6"/>',

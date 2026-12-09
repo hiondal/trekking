@@ -162,7 +162,7 @@
             <div class="flex1"><div class="label">두 분이 함께 쓰는 이용권을 준비하고 있어요</div><div class="body-sm sub">지금은 모두 무료예요</div></div>
             <button class="btn btn-tonal" style="min-height:48px;padding:0 14px;font-size:18px" data-interest>관심 있어요</button>
           </div>
-          <p class="body-sm muted mt-24" style="padding:0 4px">출처: 산림청 숲길 정보(공공누리 제1유형) · 쉼터는 같이걷길이 현장에서 확인</p>
+          <p class="body-sm muted mt-24" style="padding:0 4px">출처: 산림청 숲길 정보(공공누리 제1유형) · 쉼터는 쉬엄쉬엄이 현장에서 확인</p>
         </div>
         ${ui.cta(warnNote + bottom)}
       </div>`;

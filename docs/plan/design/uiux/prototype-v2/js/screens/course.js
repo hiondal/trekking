@@ -62,10 +62,10 @@
         <div class="scr-body">
           ${ui.headline(C.name, '출발점에서 걷는 순서예요')}
           <div class="chips mt-12">${ui.badge('쉼터 4곳', 'rest', 'bench')}${ui.badge('화장실 2곳', 'toilet', 'toilet')}</div>
-          ${v === 'checking' ? `<div class="mt-16">${ui.banner({ tone: 'warn', icon: 'refresh', text: '확인한 지 6개월이 지난 곳은 같이걷길이 다시 확인하고 있어요' })}</div>` : ''}
+          ${v === 'checking' ? `<div class="mt-16">${ui.banner({ tone: 'warn', icon: 'refresh', text: '확인한 지 6개월이 지난 곳은 쉬엄쉬엄이 다시 확인하고 있어요' })}</div>` : ''}
           ${v === 'unknown' ? `<div class="mt-16">${ui.banner({ tone: 'neutral', icon: 'help', text: '\'미확인\'은 아직 현장에서 보지 못한 곳이에요. 다른 쉼터를 먼저 생각해 두세요' })}</div>` : ''}
           <div class="list mt-16">${rows}</div>
-          <p class="body-sm muted mt-16" style="padding:0 4px">확인 날짜는 같이걷길이 현장에서 직접 본 날이에요. 6개월이 지나면 다시 확인해요.</p>
+          <p class="body-sm muted mt-16" style="padding:0 4px">확인 날짜는 쉬엄쉬엄이 현장에서 직접 본 날이에요. 6개월이 지나면 다시 확인해요.</p>
         </div>
       </div>`;
     },
@@ -94,14 +94,14 @@
       const reported = v === 'reported';
       return `<div class="scr">${ui.topbar({ title: s.name })}
         <div class="scr-body">
-          ${reported ? `<div style="margin-bottom:12px">${ui.banner({ tone: 'success', icon: 'checkCircle', title: '알려 주셔서 고마워요', text: '같이걷길이 현장을 확인한 뒤 바꿀게요' })}</div>` : ''}
+          ${reported ? `<div style="margin-bottom:12px">${ui.banner({ tone: 'success', icon: 'checkCircle', title: '알려 주셔서 고마워요', text: '쉬엄쉬엄이 현장을 확인한 뒤 바꿀게요' })}</div>` : ''}
           ${photo}
           <div class="mt-16" style="padding:0 4px">
             ${ui.badge(App.stopLabel[s.type] + (s.type === 'bench' ? ' 쉼터' : ''), App.stopTone[s.type] === 'primary' ? 'primary' : App.stopTone[s.type], App.stopIcon[s.type])}
             <h1 class="title-1" style="margin:10px 0 0">${s.name}</h1>
             <p class="body sub" style="margin:4px 0 0">${s.where}</p>
           </div>
-          <div class="card mt-16">${ui.kv([['있는 것', s.has]].concat(s.open ? [['여는 시간', s.open]] : [], [['마지막 확인', checkVal]]))}<p class="body-sm sub" style="margin:4px 0 0">${st === 'unknown' ? '아직 같이걷길이 현장에서 보지 못했어요' : st === 'checking' ? '마지막으로 현장에서 확인한 날이에요' : '같이걷길 운영자가 현장에서 확인했어요'}</p></div>
+          <div class="card mt-16">${ui.kv([['있는 것', s.has]].concat(s.open ? [['여는 시간', s.open]] : [], [['마지막 확인', checkVal]]))}<p class="body-sm sub" style="margin:4px 0 0">${st === 'unknown' ? '아직 쉬엄쉬엄이 현장에서 보지 못했어요' : st === 'checking' ? '마지막으로 현장에서 확인한 날이에요' : '쉬엄쉬엄 운영자가 현장에서 확인했어요'}</p></div>
           ${st === 'checking' ? `<div class="mt-12">${ui.banner({ tone: 'warn', icon: 'refresh', text: '확인한 지 6개월이 지나 다시 확인하고 있어요. 그사이 달라졌을 수 있어요' })}</div>` : ''}
           ${st === 'unknown' ? `<div class="mt-12">${ui.banner({ tone: 'neutral', icon: 'help', text: '아직 현장에서 확인하지 못했어요. 열려 있는지 알 수 없어요' })}</div>` : ''}
 
@@ -110,7 +110,7 @@
             <button class="btn btn-secondary" data-report="locked">${icon('lock')}<span>잠겼어요</span></button>
             <button class="btn btn-secondary" data-report="gone">${icon('x')}<span>없어졌어요</span></button>
           </div>
-          <p class="body-sm sub mt-12" style="padding:0 4px">다음에 오는 분이 헛걸음하지 않게 알려 주세요. 같이걷길이 확인한 뒤 바꿔요.</p>
+          <p class="body-sm sub mt-12" style="padding:0 4px">다음에 오는 분이 헛걸음하지 않게 알려 주세요. 쉬엄쉬엄이 확인한 뒤 바꿔요.</p>
         </div>
       </div>`;
     },
@@ -328,7 +328,7 @@
           <div class="scr-body" style="padding-top:48px">
             <div class="center" style="color:var(--ink-inverse)"><div class="display" style="font-size:64px">10:12</div><div class="body" style="opacity:.85">12월 9일 수요일</div></div>
             <div class="card mt-32" data-go="17" role="button" tabindex="0" style="cursor:pointer;box-shadow:var(--shadow-float)">
-              <div class="row-flex" style="gap:8px"><span class="ibox sm primary">${icon('walk')}</span><span class="label">같이걷길</span><span class="spacer"></span><span class="body-sm sub">지금</span></div>
+              <div class="row-flex" style="gap:8px"><span class="ibox sm primary">${icon('walk')}</span><span class="label">쉬엄쉬엄</span><span class="spacer"></span><span class="body-sm sub">지금</span></div>
               <p class="body" style="margin:12px 0 0;font-weight:600">${C.name}를 함께 걷자는 요청이 왔어요</p>
               <p class="body-sm sub" style="margin:4px 0 0">${ME}가 보냈어요 · 눌러서 열기</p>
             </div>

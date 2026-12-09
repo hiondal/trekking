@@ -19,10 +19,10 @@
   const PACES = ['보통보다 빠르게', '보통으로', '천천히 쉬엄쉬엄'];
   const REGIONS = ['서울 북부', '서울 동부', '서울 남부', '경기 북부', '경기 남부', '인천 · 경기 서부'];
 
-  /* ───────── 공통 머리: 웹 머리(같이걷길) + [뒤로] · 제목 ───────── */
+  /* ───────── 공통 머리: 웹 머리(쉬엄쉬엄) + [뒤로] · 제목 ───────── */
   const HOME = `<button class="tb-btn" data-go="45" style="min-height:48px">${icon('home')}<span>처음으로</span></button>`;
   const head = (title, o = {}) => {
-    const top = `<div class="web-top" style="min-height:56px;padding:4px 8px 4px 16px"><span class="brand-dot">${icon('footprints')}</span><span>같이걷길</span><span class="spacer"></span>${o.home ? HOME : ''}</div>`;
+    const top = `<div class="web-top" style="min-height:56px;padding:4px 8px 4px 16px"><span class="brand-dot">${icon('footprints')}</span><span>쉬엄쉬엄</span><span class="spacer"></span>${o.home ? HOME : ''}</div>`;
     const back = o.back ? `<button class="tb-btn" data-go="${o.back}" aria-label="뒤로">${icon('back')}<span>뒤로</span></button>` : '';
     return top + ui.topbar({ title, white: true, left: back, right: '' });
   };
@@ -511,7 +511,7 @@
     note: '연결을 수락받은 부모님 휴대폰만 끊을 수 있음. 확인 창을 거쳐 1분 안에 끊김. 새 휴대폰은 앱에서 시작번호로 다시 연결.',
     render({ v }) {
       if (v === 'confirm') {
-        return ui.dialog('50', `<h2>엄마 휴대폰 연결을 끊을까요?</h2><p>1분 안에 그 휴대폰에서 같이걷길이 보이지 않아요</p>
+        return ui.dialog('50', `<h2>엄마 휴대폰 연결을 끊을까요?</h2><p>1분 안에 그 휴대폰에서 쉬엄쉬엄이 보이지 않아요</p>
           <div class="stack">${ui.btn('연결 끊기', { kind: 'danger', go: '50/done' })}${ui.btn('그만두기', { kind: 'secondary', go: '50' })}</div>`);
       }
       if (v === 'done' || v === 'none') {
@@ -530,7 +530,7 @@
             ${ui.choice(`${P.mom.call}(연결됨)`, '', true)}
             ${both ? ui.choice(`${P.dad.call}(연결됨)`, '', false) : `<div class="choice" style="cursor:default;color:var(--ink-sub)"><span class="ibox sm">${icon('lock')}</span><span class="c-main" style="font-weight:500">${P.dad.call}는 연결 전이라 끊을 수 없어요</span></div>`}
           </div>
-          <div class="banner info mt-24">${icon('info')}<div class="b-main">끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않아요. 새 휴대폰은 시작번호로 다시 연결해요</div></div>
+          <div class="banner info mt-24">${icon('info')}<div class="b-main">끊으면 잃어버린 휴대폰에서 쉬엄쉬엄이 보이지 않아요. 새 휴대폰은 시작번호로 다시 연결해요</div></div>
         </div>
         ${ui.cta(ui.btn('연결 끊기', { kind: 'danger', go: '50/confirm', icon: 'unlink' }))}
       </div>`;

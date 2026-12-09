@@ -83,7 +83,7 @@
     render({ v }) {
       if (v === 'resend') {
         return ui.sheet('02', `<h2>시작번호를 다시 받고 싶어요</h2>
-          <p class="sheet-text">시작번호는 자녀분이 다시 보내 줄 수 있어요. 자녀분께 '같이걷길 시작번호를 다시 보내 줘'라고 말해 주세요</p>
+          <p class="sheet-text">시작번호는 자녀분이 다시 보내 줄 수 있어요. 자녀분께 '쉬엄쉬엄 시작번호를 다시 보내 줘'라고 말해 주세요</p>
           ${ui.legal('시작번호는 정해진 기간이 지나거나 한 번 쓰면 다시 쓸 수 없어요')}
           <div class="mt-24 stack">${ui.btn('전화로 문의하기', { kind: 'secondary', icon: 'phone', toast: '고객 센터로 전화를 걸어요' })}${ui.btn('닫기', { kind: 'ghost', go: '02' })}</div>`);
       }
@@ -200,7 +200,7 @@
     render({ v }) {
       if (v === 'decline') {
         return ui.dialog('03', `<h2>자녀분이 넣은 정보는<br>바로 지워요</h2>
-          <p>동의하지 않으면 같이걷길을 쓸 수 없어서 처음 화면으로 돌아가요. 자녀분께는 '아직 시작하지 않으셨어요'만 알려요</p>
+          <p>동의하지 않으면 쉬엄쉬엄을 쓸 수 없어서 처음 화면으로 돌아가요. 자녀분께는 '아직 시작하지 않으셨어요'만 알려요</p>
           <div class="stack">${ui.btn('지우고 처음으로', { kind: 'danger', attrs: 'data-wipe' })}${ui.btn('다시 생각해 볼게요', { kind: 'ghost', go: '03' })}</div>`);
       }
       const on = v === 'checked';
@@ -212,9 +212,9 @@
         ${bar('개인정보 동의', '02')}
         <div class="scr-body">
           ${ui.steps(1, 2)}
-          <div class="mt-16">${ui.headline('같이걷길을 쓰려면<br>이것만 동의해 주세요')}</div>
+          <div class="mt-16">${ui.headline('쉬엄쉬엄을 쓰려면<br>이것만 동의해 주세요')}</div>
           <div class="mt-24">${consentCard(on, { title: '개인정보 이용에 동의해요(꼭)', sub: '이름 · 휴대폰 번호 · 연령대 · 걸음 빠르기 · 보관: 탈퇴할 때까지', more, error: v === 'need' })}</div>
-          <div class="mt-12">${errLine('같이걷길을 쓰려면 꼭 필요해요. 두 분께 맞는 길을 고르는 데만 써요', { hidden: v !== 'need' })}</div>
+          <div class="mt-12">${errLine('쉬엄쉬엄을 쓰려면 꼭 필요해요. 두 분께 맞는 길을 고르는 데만 써요', { hidden: v !== 'need' })}</div>
           <div class="card flat tight row-flex mt-16" style="align-items:flex-start"><span class="ibox sm primary">${icon('pin')}</span><p class="body-sm sub" style="margin:8px 0 0">위치 동의는 걷기를 시작할 때 따로 여쭤봐요</p></div>
         </div>
         ${ui.cta(ui.btn('동의하고 다음', { attrs: 'data-next' }) + ui.btn('동의하지 않을게요', { kind: 'ghost', go: '03/decline' }))}
@@ -406,7 +406,7 @@
       const lock = LOCKS[v];
       const msg = v === 'wrong' ? pinMsg('숫자가 맞지 않아요. 4번 더 넣을 수 있어요', 'error') : pinMsg('');
       return `<div class="scr white">
-        ${ui.topbar({ white: true, left: '', right: '', title: '같이걷길' })}
+        ${ui.topbar({ white: true, left: '', right: '', title: '쉬엄쉬엄' })}
         <div class="scr-body" style="display:flex;flex-direction:column">
           <div class="center"><span class="badge primary">${icon('user')}${ME.couple} · ${ME.nick}</span></div>
           <h1 class="title-1 center" style="margin:16px 0 0">숫자 6자리를<br>넣어 주세요</h1>

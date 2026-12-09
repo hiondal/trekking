@@ -25,7 +25,7 @@
     const on = list.querySelector('.nav-item.on');
     if (on) on.scrollIntoView({ block: 'nearest' });
     const group = meta && App.groups.find((g) => g.id === meta.group);
-    const device = (def && def.device) || (group && group.who === 'child' ? '자녀 휴대폰 · 문자 링크 화면' : '부모님 휴대폰 · 같이걷길 앱');
+    const device = (def && def.device) || (group && group.who === 'child' ? '자녀 휴대폰 · 문자 링크 화면' : '부모님 휴대폰 · 쉬엄쉬엄 앱');
     document.getElementById('deviceLabel').textContent = device;
     document.getElementById('infoNum').textContent = id;
     document.getElementById('infoName').textContent = meta ? meta.name : '';
@@ -35,7 +35,7 @@
       ? `<div class="variants-title">상태</div><div class="variants">${vs.map((x) => `<a href="#/${id}${x.id ? '/' + x.id : ''}" class="${(x.id || '') === v ? 'on' : ''}">${x.label}</a>`).join('')}</div>`
       : '';
     document.getElementById('infoNote').textContent = (def && def.note) || '';
-    document.title = `${id} ${meta ? meta.name : ''} · 같이걷길 v2`;
+    document.title = `${id} ${meta ? meta.name : ''} · 쉬엄쉬엄 v2`;
   });
 
   if (!location.hash) location.hash = '#/01';

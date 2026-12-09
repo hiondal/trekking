@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 같이걷길 홍보 사이트 다시 올리기: 묶기(build-site.sh) → Netlify에 올리기
+# 쉬엄쉬엄 홍보 사이트 다시 올리기: 묶기(build-site.sh) → Netlify에 올리기
 # 사용: bash tools/site/deploy.sh            실제 주소에 반영
 #       bash tools/site/deploy.sh --draft    미리보기 주소에만 올림(실제 주소는 그대로)
 set -euo pipefail

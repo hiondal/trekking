@@ -37,7 +37,7 @@ lines = [f'  --{t["name"]}: {t["value"]};' for fam in ('color',) for t in tok[fa
 for fam in ('spacing', 'radius', 'shadow', 'size'):
     lines += [f'  --{t["name"]}: {t["value"]};' for t in tok[fam]['tokens']]
 lines += [f'  --font-{k}: {v};' for k, v in tok['type']['families'].items()]
-css = '/* 같이걷길 - tokens.json 에서 만듦 */\n:root {\n' + '\n'.join(lines) + '\n}\n' + open(os.path.join(root, 'project/components/bundle.css')).read()
+css = '/* 쉬엄쉬엄 - tokens.json 에서 만듦 */\n:root {\n' + '\n'.join(lines) + '\n}\n' + open(os.path.join(root, 'project/components/bundle.css')).read()
 out = os.path.join(uiux, 'landing')
 os.makedirs(os.path.join(out, 'images'), exist_ok=True)
 import shutil
