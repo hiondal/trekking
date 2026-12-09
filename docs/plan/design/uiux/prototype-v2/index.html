@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>같이걷길 프로토타입 v2</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%230b7a4b%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body>
+<div class="proto">
+  <aside class="nav" aria-label="화면 목록">
+    <div class="nav-head">
+      <div class="nav-brand"><span class="logo"></span><div><strong>같이걷길</strong><small>프로토타입 v2 · 화면 48개</small></div></div>
+      <button class="nav-close" data-nav-close aria-label="목록 닫기">✕</button>
+    </div>
+    <div class="nav-list" id="navList"></div>
+    <div class="nav-foot"><button class="reset" id="resetBtn">처음부터 다시 보기</button></div>
+  </aside>
+
+  <main class="stage">
+    <div class="device-label" id="deviceLabel">부모님 휴대폰</div>
+    <div class="phone">
+      <div class="statusbar" aria-hidden="true"><span>10:12</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg><svg viewBox="0 0 28 24"><rect x="1" y="6" width="22" height="12" rx="3" stroke="currentColor" stroke-width="2" fill="none"/><rect x="4" y="9" width="14" height="6" rx="1" fill="currentColor"/><path d="M26 10v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></div>
+      <div class="screen-host" id="host"></div>
+    </div>
+    <button class="nav-open" data-nav-open>화면 목록</button>
+  </main>
+
+  <aside class="info" aria-label="화면 설명">
+    <div class="info-card">
+      <div class="info-num" id="infoNum">07</div>
+      <h2 id="infoName">메인</h2>
+      <dl>
+        <dt>맡은 스토리</dt><dd id="infoStories"></dd>
+      </dl>
+      <div id="infoVariants"></div>
+      <p class="info-note" id="infoNote"></p>
+    </div>
+    <div class="info-card tips">
+      <h3>보는 법</h3>
+      <ul>
+        <li>휴대폰 안 단추를 누르면 실제 앱처럼 이어져요.</li>
+        <li>왼쪽 목록에서 어느 화면이든 바로 열 수 있어요.</li>
+        <li>'상태' 단추로 같은 화면의 다른 경우(전파 없음, 특보 등)를 봐요.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script src="js/icons.js"></script>
+<script src="js/core.js"></script>
+<script src="js/screens/onboarding.js"></script>
+<script src="js/screens/main.js"></script>
+<script src="js/screens/course.js"></script>
+<script src="js/screens/walk.js"></script>
+<script src="js/screens/record.js"></script>
+<script src="js/screens/me.js"></script>
+<script src="js/screens/child.js"></script>
+<script src="js/shell.js"></script>
+</body>
+</html>

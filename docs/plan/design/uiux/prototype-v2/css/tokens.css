@@ -1,0 +1,85 @@
+/* 같이걷길 v2 — generated from tokens.json (디자인 시스템 아티팩트와 같은 값) */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+
+:root, [data-theme="light"] {
+  /* 바탕 */
+  --bg: #f2f4f3;            /* 앱 바탕(옅은 회색) */
+  --surface: #ffffff;       /* 카드 · 아래 창 · 머리줄 */
+  --surface-sunken: #f2f4f3;/* 흰 카드 안 입력칸 · 묶음 바탕 */
+  --surface-dark: #141a17;  /* 사진 크게 보기 */
+  /* 글자 */
+  --ink: #191f1c;
+  --ink-sub: #4b5450;
+  --ink-muted: #646d69;
+  --ink-inverse: #ffffff;
+  /* 선 */
+  --line: #e3e7e5;          /* 꾸밈 나눔선 */
+  --line-strong: #7f8783;   /* 입력칸 · 보조 단추 테두리(3:1 이상) */
+  /* 대표 · 보조 */
+  --primary: #0b7a4b;
+  --primary-press: #08603b;
+  --primary-soft: #e5f3ec;
+  --rest: #b8430c;
+  --rest-press: #93360a;
+  --rest-soft: #fdeee4;
+  --rest-ink: #a83c08;
+  --toilet: #1f5fd1;
+  --toilet-soft: #e8effc;
+  /* 상태 */
+  --success: #0b7a4b;
+  --success-soft: #e5f3ec;
+  --warning: #8a5a00;
+  --warning-soft: #fdf3d7;
+  --danger: #c4261f;
+  --danger-press: #9f1e18;
+  --danger-soft: #fdecea;
+  --info: #1f5fd1;
+  --info-soft: #e8effc;
+  /* 지도 */
+  --map-ground: #eef2ec;
+  --map-park: #dcebdc;
+  --map-water: #d3e4f5;
+  --map-road: #ffffff;
+  --map-route: #0b7a4b;
+  --map-done: #8a928e;
+  --map-exit: #8a5a00;
+  --map-me: #1f5fd1;
+  /* 그림자 */
+  --shadow-card: 0 1px 2px rgba(20, 26, 23, 0.04), 0 4px 16px rgba(20, 26, 23, 0.06);
+  --shadow-float: 0 8px 28px rgba(20, 26, 23, 0.16);
+}
+
+:root {
+  /* 간격(4의 배수) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  /* 모서리 */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  /* 크기 */
+  --touch-min: 56px;
+  --btn-h: 60px;
+  --walk-btn-h: 112px;
+  /* 글꼴 */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+}
+
+/* 글자 단계 — 18px 아래 글자 없음 */
+.display  { font: 800 44px/1.15 var(--font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.title-1  { font: 700 28px/1.35 var(--font-sans); letter-spacing: -0.02em; }
+.title-2  { font: 700 24px/1.4 var(--font-sans); letter-spacing: -0.015em; }
+.title-3  { font: 600 22px/1.4 var(--font-sans); letter-spacing: -0.01em; }
+.body     { font: 400 20px/1.55 var(--font-sans); }
+.body-sm  { font: 400 18px/1.5 var(--font-sans); }
+.label    { font: 600 18px/1.4 var(--font-sans); }
+.button   { font: 600 20px/1.3 var(--font-sans); }
+.button-walk { font: 700 24px/1.25 var(--font-sans); }
+.input    { font: 500 24px/1.3 var(--font-sans); }
