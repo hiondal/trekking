@@ -1,0 +1,134 @@
+/* 같이걷길 부품 스타일
+   - 값은 tokens.json(→ tokens.css)의 변수만 씀. 색 · 간격 · 모서리 · 그림자 값을 여기 다시 적지 않음
+   - 아래 :root 의 글자 묶음 변수는 tokens.json type 의 '앱 화면' 단계와 같은 값을 한 줄로 줄여 쓴 것
+   - 클래스 이름은 gw- 로 시작(tokens.css 가 만드는 .h1 · .body 같은 글자 클래스와 겹치지 않게) */
+
+:root {
+  --font-display: 700 40px/1.2 var(--font-family);
+  --font-h1: 700 28px/1.35 var(--font-family);
+  --font-h2: 700 24px/1.4 var(--font-family);
+  --font-h3: 600 22px/1.4 var(--font-family);
+  --font-body: 400 20px/1.5 var(--font-family);
+  --font-body-sm: 400 18px/1.5 var(--font-family);
+  --font-button: 600 20px/1.3 var(--font-family);
+  --font-button-walk: 700 24px/1.25 var(--font-family);
+  --motion-base: 300ms ease-in-out;
+  --motion-fast: 100ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-base: 0ms; --motion-fast: 0ms; }
+}
+
+body {
+  margin: 0;
+  font: var(--font-body);
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.gw-ico { width: var(--size-icon); height: var(--size-icon); flex: none; }
+
+/* 포커스: 하늘 파랑 3px + 2px 띄움(모든 누를 곳 공통) */
+.gw-btn:focus-visible, .gw-walk__btn:focus-visible, .gw-card:focus-visible, .gw-band__action:focus-visible {
+  outline: var(--size-focus-ring) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- 단추 ---------- */
+.gw-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-s);
+  min-height: var(--size-button); padding: 0 var(--space-xl);
+  font: var(--font-button); border-radius: var(--radius-m); border: 2px solid transparent;
+  text-decoration: none; cursor: pointer; transition: background var(--motion-fast);
+}
+.gw-btn--block { display: flex; width: 100%; }
+.gw-btn--primary { background: var(--color-primary); color: var(--color-surface); }
+.gw-btn--primary:active { background: var(--color-primary-pressed); }
+.gw-btn--secondary { background: var(--color-surface); color: var(--color-primary); border-color: var(--color-border-strong); }
+.gw-btn--secondary:active { background: var(--color-primary-soft); }
+.gw-btn--danger { background: var(--color-surface); color: var(--color-error); border-color: var(--color-error); }
+.gw-btn--text {
+  min-height: var(--size-text-button); padding: 0 var(--space-m); border-radius: var(--radius-s);
+  background: none; color: var(--color-accent); text-decoration: underline; text-underline-offset: 4px;
+}
+.gw-btn[disabled], .gw-btn.is-disabled { background: var(--color-disabled-bg); color: var(--color-disabled-text); border-color: transparent; cursor: not-allowed; }
+
+/* ---------- 걷는 중 큰 단추 넷(자리 고정 2 × 2) ---------- */
+.gw-walk { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.gw-walk__btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-xs);
+  min-height: var(--size-button-walk); padding: var(--space-sm) var(--space-s);
+  font: var(--font-button-walk); border-radius: var(--radius-l); border: 3px solid transparent; cursor: pointer;
+}
+.gw-walk__btn .gw-ico { width: var(--size-icon-walk); height: var(--size-icon-walk); }
+.gw-walk__btn--rest { background: var(--color-rest); color: var(--color-surface); }
+.gw-walk__btn--rest:active { background: var(--color-rest-pressed); }
+.gw-walk__btn--toilet { background: var(--color-surface); color: var(--color-accent); border-color: var(--color-accent); }
+.gw-walk__btn--finish { background: var(--color-surface); color: var(--color-text); border-color: var(--color-border-strong); }
+.gw-walk__btn--sos { background: var(--color-emergency); color: var(--color-surface); }
+
+/* ---------- 알림 띠 ---------- */
+.gw-band {
+  display: flex; align-items: flex-start; gap: var(--space-sm);
+  padding: var(--space-m) var(--space-l); border-radius: var(--radius-l); font: var(--font-body);
+}
+.gw-band .gw-ico { width: var(--size-icon-button); height: var(--size-icon-button); margin-top: 1px; }
+.gw-band__text { flex: 1; }
+.gw-band__text strong { display: block; font: var(--font-h3); }
+.gw-band--rest { background: var(--color-rest); color: var(--color-surface); min-height: 96px; box-shadow: var(--shadow-2); }
+.gw-band--together { background: var(--color-rest-soft); color: var(--color-text); border: 3px solid var(--color-rest); }
+.gw-band--safety { background: var(--color-warning-soft); color: var(--color-warning); border: 2px solid var(--color-warning-border); }
+.gw-band--info { background: var(--color-info-soft); color: var(--color-text); }
+.gw-band--info .gw-ico { color: var(--color-info); }
+.gw-band__action {
+  align-self: center; min-height: var(--size-text-button); padding: 0 var(--space-m);
+  font: var(--font-button); border-radius: var(--radius-m); border: 2px solid currentColor;
+  background: transparent; color: inherit; cursor: pointer;
+}
+
+/* ---------- 카드 ---------- */
+.gw-card {
+  display: flex; flex-direction: column; gap: var(--space-sm);
+  background: var(--color-surface); border-radius: var(--radius-l); padding: var(--space-l);
+  box-shadow: var(--shadow-1); color: var(--color-text); text-decoration: none;
+}
+.gw-card--raised { box-shadow: var(--shadow-2); }
+.gw-card:active { background: var(--color-primary-soft); }
+.gw-card__photo { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-m); display: block; background: var(--color-map-fallback); }
+.gw-card__title { font: var(--font-h2); margin: 0; }
+.gw-card__reason { font: var(--font-body); margin: 0; }
+.gw-card__meta { font: var(--font-body-sm); color: var(--color-text-sub); margin: 0; display: flex; align-items: center; gap: var(--space-xs); }
+
+.gw-tag {
+  display: inline-flex; align-items: center; gap: var(--space-xs); align-self: flex-start;
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-pill);
+  font: var(--font-body-sm); font-weight: 600; background: var(--color-primary-soft); color: var(--color-primary);
+}
+.gw-tag--rest { background: var(--color-rest-soft); color: var(--color-rest-pressed); }
+.gw-tag--warning { background: var(--color-warning-soft); color: var(--color-warning); }
+
+/* 다음 쉴곳 카드 */
+.gw-next { box-shadow: var(--shadow-2); gap: var(--space-xs); }
+.gw-next__label { font: var(--font-body-sm); color: var(--color-text-sub); margin: 0; }
+.gw-next__name { font: var(--font-h2); margin: 0; display: flex; align-items: center; gap: var(--space-s); }
+.gw-next__name img, .gw-next__name svg { width: var(--size-icon-walk); height: var(--size-icon-walk); }
+.gw-next__num { font: var(--font-display); margin: var(--space-xs) 0 0; color: var(--color-primary); }
+
+/* 응원 카드 */
+.gw-cheer { background: var(--color-rest-soft); box-shadow: none; }
+.gw-cheer__head { display: flex; align-items: center; gap: var(--space-s); font: var(--font-h3); color: var(--color-rest-pressed); margin: 0; }
+.gw-cheer__msg { font: var(--font-body); margin: 0; }
+
+/* ---------- 쉼터 표시(아이콘 + 글자 이름) ---------- */
+.gw-shelters { display: flex; flex-wrap: wrap; gap: var(--space-m); }
+.gw-shelter { display: flex; flex-direction: column; align-items: center; gap: var(--space-xs); min-width: 64px; }
+.gw-shelter img { width: var(--size-icon-walk); height: var(--size-icon-walk); }
+.gw-shelter span { font: var(--font-body-sm); font-weight: 600; color: var(--color-text); }
+.gw-shelter--unknown img { opacity: .55; filter: grayscale(1); }
+.gw-shelter--unknown span { color: var(--color-text-muted); }
+
+/* 미리보기 틀(부품 카드 안에서만 씀) */
+.gw-demo { padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-m); max-width: 480px; }
+.gw-demo--row { flex-direction: row; flex-wrap: wrap; max-width: none; align-items: center; }

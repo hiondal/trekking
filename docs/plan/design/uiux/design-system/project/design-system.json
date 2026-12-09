@@ -1,0 +1,354 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-09T07:45:02Z"
+ },
+ "title": "같이걷길",
+ "namespace": "Gatigeotgil",
+ "libraries": [],
+ "sections": {},
+ "groups": [
+  "Photos",
+  "Shelters",
+  "Icons"
+ ],
+ "assetGroups": {
+  "Photos": {
+   "name": "Photos",
+   "tile": "l",
+   "order": [
+    "img-01.jpg",
+    "img-02.jpg",
+    "img-03.jpg",
+    "img-04.jpg",
+    "img-05.jpg",
+    "img-06a.jpg",
+    "img-06b.jpg",
+    "img-07.jpg",
+    "img-08.jpg",
+    "img-09.jpg",
+    "img-10.jpg",
+    "img-11.jpg"
+   ],
+   "files": {
+    "img-01.jpg": {
+     "name": "img-01.jpg",
+     "blob": "152167bd40304d588072f8828a70dd34",
+     "size": 337735,
+     "type": "image/jpeg"
+    },
+    "img-02.jpg": {
+     "name": "img-02.jpg",
+     "blob": "73271255c4a1827054d7466434742a44",
+     "size": 333940,
+     "type": "image/jpeg"
+    },
+    "img-03.jpg": {
+     "name": "img-03.jpg",
+     "blob": "28948a09a6ed076a5daac5ab68686c3a",
+     "size": 294519,
+     "type": "image/jpeg"
+    },
+    "img-04.jpg": {
+     "name": "img-04.jpg",
+     "blob": "5b12e006d52aabfd894efc9c7fe0495d",
+     "size": 289676,
+     "type": "image/jpeg"
+    },
+    "img-05.jpg": {
+     "name": "img-05.jpg",
+     "blob": "aa15487c2ca329aafeee440714a11b7e",
+     "size": 324273,
+     "type": "image/jpeg"
+    },
+    "img-06a.jpg": {
+     "name": "img-06a.jpg",
+     "blob": "00de4ffc12bb99b91c15b36889c917da",
+     "size": 361983,
+     "type": "image/jpeg"
+    },
+    "img-06b.jpg": {
+     "name": "img-06b.jpg",
+     "blob": "fc2a70c43a76e12f5f4683b2b0841f46",
+     "size": 323164,
+     "type": "image/jpeg"
+    },
+    "img-07.jpg": {
+     "name": "img-07.jpg",
+     "blob": "4982fa1da05fe97736e91ef19d0d924a",
+     "size": 336014,
+     "type": "image/jpeg"
+    },
+    "img-08.jpg": {
+     "name": "img-08.jpg",
+     "blob": "893943a2858c76abd2e47504832f42e5",
+     "size": 309226,
+     "type": "image/jpeg"
+    },
+    "img-09.jpg": {
+     "name": "img-09.jpg",
+     "blob": "5c7830d0cfbcf54b328ac1af036eed89",
+     "size": 262028,
+     "type": "image/jpeg"
+    },
+    "img-10.jpg": {
+     "name": "img-10.jpg",
+     "blob": "e67676b31b7cc8de4d252ca398dfa809",
+     "size": 541129,
+     "type": "image/jpeg"
+    },
+    "img-11.jpg": {
+     "name": "img-11.jpg",
+     "blob": "508ce345c43b615990170dfba5a7b0c5",
+     "size": 403332,
+     "type": "image/jpeg"
+    }
+   }
+  },
+  "Shelters": {
+   "name": "Shelters",
+   "tile": "s",
+   "order": [
+    "shelter-toilet.svg",
+    "shelter-bench.svg",
+    "shelter-shade.svg",
+    "shelter-teahouse.svg"
+   ],
+   "files": {
+    "shelter-toilet.svg": {
+     "name": "shelter-toilet.svg",
+     "blob": "68a09f8b0748ef54bcb843637a2e2ae6",
+     "size": 403,
+     "type": "image/svg+xml"
+    },
+    "shelter-bench.svg": {
+     "name": "shelter-bench.svg",
+     "blob": "cf50b60706746b8553dad2409f6209e6",
+     "size": 359,
+     "type": "image/svg+xml"
+    },
+    "shelter-shade.svg": {
+     "name": "shelter-shade.svg",
+     "blob": "079c47a6a557569c7fd18018d78cda92",
+     "size": 319,
+     "type": "image/svg+xml"
+    },
+    "shelter-teahouse.svg": {
+     "name": "shelter-teahouse.svg",
+     "blob": "5ba011a0251a063541b68518c8a171f8",
+     "size": 397,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "Icons": {
+   "name": "Icons",
+   "tile": "xs",
+   "order": [
+    "back.svg",
+    "bench.svg",
+    "camera.svg",
+    "check.svg",
+    "chevronDown.svg",
+    "chevronRight.svg",
+    "close.svg",
+    "download.svg",
+    "flag.svg",
+    "gear.svg",
+    "home.svg",
+    "hourglass.svg",
+    "info.svg",
+    "letter.svg",
+    "pause.svg",
+    "person.svg",
+    "phone.svg",
+    "pin.svg",
+    "signalGood.svg",
+    "signalNone.svg",
+    "signalWeak.svg",
+    "star.svg",
+    "sunset.svg",
+    "target.svg",
+    "thumb.svg",
+    "toilet.svg",
+    "warning.svg"
+   ],
+   "files": {
+    "back.svg": {
+     "name": "back.svg",
+     "blob": "e1837b2f25faf62a156c25b18544a4b5",
+     "size": 214,
+     "type": "image/svg+xml"
+    },
+    "bench.svg": {
+     "name": "bench.svg",
+     "blob": "e279cc8031f5f4150a2ec1bc0f0c5f33",
+     "size": 274,
+     "type": "image/svg+xml"
+    },
+    "camera.svg": {
+     "name": "camera.svg",
+     "blob": "482d6e0a3630584239796e2c64524bad",
+     "size": 263,
+     "type": "image/svg+xml"
+    },
+    "check.svg": {
+     "name": "check.svg",
+     "blob": "55fe604939c53546ac9752d309dddf4b",
+     "size": 214,
+     "type": "image/svg+xml"
+    },
+    "chevronDown.svg": {
+     "name": "chevronDown.svg",
+     "blob": "426feabea3c6e535457084899dceb330",
+     "size": 212,
+     "type": "image/svg+xml"
+    },
+    "chevronRight.svg": {
+     "name": "chevronRight.svg",
+     "blob": "13ab19aace0b44efcd510bc3e40a512b",
+     "size": 212,
+     "type": "image/svg+xml"
+    },
+    "close.svg": {
+     "name": "close.svg",
+     "blob": "58b2a7484bd7f09db017a2f57ad8c006",
+     "size": 220,
+     "type": "image/svg+xml"
+    },
+    "download.svg": {
+     "name": "download.svg",
+     "blob": "e9da7a36492114c83cf068c2119b0436",
+     "size": 229,
+     "type": "image/svg+xml"
+    },
+    "flag.svg": {
+     "name": "flag.svg",
+     "blob": "d9e882bd129af7b3f3b92bfa23c0664f",
+     "size": 247,
+     "type": "image/svg+xml"
+    },
+    "gear.svg": {
+     "name": "gear.svg",
+     "blob": "66e14eb5f852a2aefd329286f4c560b9",
+     "size": 322,
+     "type": "image/svg+xml"
+    },
+    "home.svg": {
+     "name": "home.svg",
+     "blob": "ee89c91e4c25f98f339a12833612c1ff",
+     "size": 253,
+     "type": "image/svg+xml"
+    },
+    "hourglass.svg": {
+     "name": "hourglass.svg",
+     "blob": "ece9362abae1776166ba5e67146a0e02",
+     "size": 265,
+     "type": "image/svg+xml"
+    },
+    "info.svg": {
+     "name": "info.svg",
+     "blob": "33fa502d2e2362307cdbc87f8231c13d",
+     "size": 257,
+     "type": "image/svg+xml"
+    },
+    "letter.svg": {
+     "name": "letter.svg",
+     "blob": "810fac5c018c85757bcb8b4f5d042b9f",
+     "size": 267,
+     "type": "image/svg+xml"
+    },
+    "pause.svg": {
+     "name": "pause.svg",
+     "blob": "d3f03595af071b1477b7aaafb8f87133",
+     "size": 215,
+     "type": "image/svg+xml"
+    },
+    "person.svg": {
+     "name": "person.svg",
+     "blob": "f7f5e1c00564b098c30760c55aa9305a",
+     "size": 263,
+     "type": "image/svg+xml"
+    },
+    "phone.svg": {
+     "name": "phone.svg",
+     "blob": "22276b28908a647ed2782ea449e40957",
+     "size": 284,
+     "type": "image/svg+xml"
+    },
+    "pin.svg": {
+     "name": "pin.svg",
+     "blob": "b31f49144e42b82e58d76bfbaa666ba8",
+     "size": 285,
+     "type": "image/svg+xml"
+    },
+    "signalGood.svg": {
+     "name": "signalGood.svg",
+     "blob": "eb83da0b18d4d0308c545cad80f00f55",
+     "size": 233,
+     "type": "image/svg+xml"
+    },
+    "signalNone.svg": {
+     "name": "signalNone.svg",
+     "blob": "c39f9914b39b8f156bf2759830dcf299",
+     "size": 245,
+     "type": "image/svg+xml"
+    },
+    "signalWeak.svg": {
+     "name": "signalWeak.svg",
+     "blob": "e7bdc3b331eea0f41b881ca71239effc",
+     "size": 362,
+     "type": "image/svg+xml"
+    },
+    "star.svg": {
+     "name": "star.svg",
+     "blob": "b98ba21278d604477ffe531dd1eacd29",
+     "size": 270,
+     "type": "image/svg+xml"
+    },
+    "sunset.svg": {
+     "name": "sunset.svg",
+     "blob": "f240ad470afb74b1ba08e53fa98b743c",
+     "size": 269,
+     "type": "image/svg+xml"
+    },
+    "target.svg": {
+     "name": "target.svg",
+     "blob": "6d6c416977709a5aabbac38504f58a0e",
+     "size": 310,
+     "type": "image/svg+xml"
+    },
+    "thumb.svg": {
+     "name": "thumb.svg",
+     "blob": "9bac6a363bb0d8f2862117b9748b5f38",
+     "size": 296,
+     "type": "image/svg+xml"
+    },
+    "toilet.svg": {
+     "name": "toilet.svg",
+     "blob": "53b7d886458f771e87951f6d15a10bc2",
+     "size": 357,
+     "type": "image/svg+xml"
+    },
+    "warning.svg": {
+     "name": "warning.svg",
+     "blob": "d71d71d7fadd4e488e3e869247ae199b",
+     "size": 254,
+     "type": "image/svg+xml"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "sections": []
+ },
+ "lastChange": {
+  "by": "ondal",
+  "at": "2026-12-09T07:45:02Z",
+  "via": "Claude Code",
+  "note": "프로토타입 style-guide · common.css에서 첫 디자인 시스템과 홍보 랜딩페이지를 만듦"
+ }
+}

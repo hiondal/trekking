@@ -1,0 +1,60 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>같이걷길</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-family); overflow: hidden; }
+  .cover { position: relative; height: 288px; overflow: hidden; }
+  .art { position: absolute; top: 0; left: 480px; width: 480px; height: 288px; overflow: hidden; }
+  .art svg { display: block; width: 480px; height: 288px; }
+  .forest { fill: var(--color-primary); }
+  .rest { fill: var(--color-rest); }
+  .tint { fill: var(--color-rest-soft); }
+  .ink { fill: var(--color-text); }
+  .sky { fill: var(--color-accent); }
+  .ground { fill: var(--color-bg); }
+  .stop-rest { fill: var(--color-rest); }
+  .route { fill: var(--color-primary-soft); }
+  .blk { rx: var(--radius-l); }
+  .pill { rx: 16px; }
+  .words { position: absolute; left: 40px; bottom: 40px; max-width: 440px; }
+  .name { margin: 0; font-size: 104px; line-height: .95; font-weight: 700; letter-spacing: -0.03em; color: var(--color-text); }
+  .tag { margin: 16px 0 0 4px; font-size: 14px; line-height: 20px; color: var(--color-text-sub); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      color-primary 176×248 slab bled off the top (the brand) · color-rest-soft 144×168 tint · color-text 144×216 bled off the right · color-rest 144×32 pill (rest only) · color-accent 72×32 pill (small, focus/info) — ≈35% of 960×288
+  arrangement one tall forest slab with satellites, bottoms on one line space-xl above the edge, space-m gutters
+  pattern     a literal motif from "쉼은 길의 정류장": route stops — a route pill cut into the slab with four space-m discs at a space-xxxl pitch (ground cut out), three color-rest stop discs on the tint
+  scales      sides in space-m multiples; gutters space-m; stop pitch space-xxxl; corners radius-l; pills rx = half of 32 (space-xxl)
+-->
+<rect class="forest blk" x="16" y="-16" width="176" height="248" rx="16"/>
+<rect class="route" x="96" y="24" width="16" height="184" rx="8"/>
+<circle class="ground" cx="104" cy="40" r="16"/>
+<circle class="ground" cx="104" cy="88" r="16"/>
+<circle class="ground" cx="104" cy="136" r="16"/>
+<circle class="ground" cx="104" cy="184" r="16"/>
+<rect class="sky pill" x="16" y="248" width="72" height="32" rx="16"/>
+<rect class="rest pill" x="208" y="48" width="144" height="32" rx="16"/>
+<rect class="tint blk" x="208" y="96" width="144" height="168" rx="16"/>
+<circle class="stop-rest" cx="240" cy="136" r="16"/>
+<circle class="stop-rest" cx="280" cy="184" r="16"/>
+<circle class="stop-rest" cx="320" cy="232" r="16"/>
+<rect class="ink blk" x="368" y="48" width="144" height="216" rx="16"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">같이걷길</h1>
+<p class="tag">둘이 함께, 끝까지 편하게 걷는 길 · 50 ~ 60대 부부를 위한 화면 규칙</p>
+</div>
+</div>
+</body>
+</html>

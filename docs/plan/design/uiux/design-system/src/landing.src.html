@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같이걷길 - 둘이 함께, 끝까지 편하게 걷는 길</title>
+<meta name="description" content="걷는 힘이 다른 50 ~ 60대 부부를 위한 걷기 서비스. 쉼터가 미리 들어 있는 길을 두 분 걸음에 맞춰 골라 드려요.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+@@HEAD@@
+<style>
+  /* 랜딩 전용 배치. 색 · 간격 · 모서리 · 그림자는 tokens 변수만 씀 */
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  .lp { background: var(--color-bg); color: var(--color-text); }
+  .lp *, .lp *::before, .lp *::after { box-sizing: border-box; }
+  .lp h1, .lp h2, .lp h3, .lp p, .lp ul, .lp ol, .lp figure { margin: 0; padding: 0; }
+  .lp ul, .lp ol { list-style: none; }
+  .lp img { display: block; max-width: 100%; }
+  :where(.lp) a { color: var(--color-accent); }
+  .lp .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 var(--space-l); }
+  .lp section { padding: 96px 0; scroll-margin-top: 80px; }
+  .lp .eyebrow { font: var(--font-body-sm); font-weight: 700; color: var(--color-primary); margin-bottom: var(--space-sm); }
+  .lp .sec-title { font: 700 36px/1.3 var(--font-family); margin-bottom: var(--space-m); }
+  .lp .sec-lead { font: 400 22px/1.6 var(--font-family); color: var(--color-text-sub); max-width: 680px; }
+  .lp .note { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp .skip { position: absolute; left: -9999px; top: 0; background: var(--color-surface); padding: var(--space-s) var(--space-m); z-index: 20; }
+  .lp .skip:focus { left: var(--space-m); top: var(--space-m); }
+  .lp a:focus-visible, .lp summary:focus-visible, .lp input:focus-visible {
+    outline: var(--size-focus-ring) solid var(--color-focus); outline-offset: 2px;
+  }
+
+  /* 머리줄 */
+  .lp-head { position: sticky; top: 0; z-index: 10; background: var(--color-bg); border-bottom: 1px solid var(--color-divider); }
+  .lp-head .wrap { display: flex; align-items: center; gap: var(--space-xl); min-height: 72px; }
+  .lp-logo { font: 700 26px/1 var(--font-family); color: var(--color-primary); text-decoration: none; display: flex; align-items: center; gap: var(--space-s); }
+  .lp-logo small { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp-nav { display: flex; gap: var(--space-xs); margin-left: auto; }
+  .lp-nav a { font: var(--font-body-sm); font-weight: 600; color: var(--color-text); text-decoration: none; padding: var(--space-sm) var(--space-sm); border-radius: var(--radius-s); }
+  .lp-nav a:hover { background: var(--color-primary-soft); }
+  .lp-head .gw-btn { min-height: 48px; padding: 0 var(--space-l); font: var(--font-body-sm); font-weight: 700; }
+
+  /* 첫 화면 */
+  .lp-hero { padding: 72px 0 96px; }
+  .lp-hero .wrap { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; }
+  .lp-hero h1 { font: 700 56px/1.2 var(--font-family); letter-spacing: -0.02em; margin: var(--space-m) 0 var(--space-xl); }
+  .lp-hero h1 em { font-style: normal; color: var(--color-primary); }
+  .lp-hero .lead { font: 400 22px/1.6 var(--font-family); color: var(--color-text-sub); margin-bottom: var(--space-xxl); }
+  .lp-hero .cta { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-xl); }
+  .lp-hero .cta .gw-btn { min-height: 64px; padding: 0 var(--space-xxl); font-size: 22px; }
+  .lp-hero .trust { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-m); }
+  .lp-hero .trust .gw-shelter img { width: 36px; height: 36px; }
+  .lp-hero .trust p { font: var(--font-body-sm); color: var(--color-text-sub); flex-basis: 100%; }
+  .lp-hero-fig { position: relative; }
+  .lp-hero-fig img { width: 100%; aspect-ratio: 4 / 3.4; object-fit: cover; border-radius: 24px; }
+  .lp-hero-fig .gw-band { position: absolute; left: -32px; bottom: 40px; max-width: 360px; }
+  .lp-hero-fig figcaption { margin-top: var(--space-sm); text-align: right; }
+
+  /* 문제 */
+  .lp-problem { background: var(--color-surface); }
+  .lp-quotes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-m); margin: 48px 0 var(--space-m); }
+  .lp-quote { background: var(--color-bg); border-radius: var(--radius-l); padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-m); }
+  .lp-quote p { font: 600 24px/1.45 var(--font-family); }
+  .lp-quote span { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp-turn { margin-top: 56px; padding: var(--space-xxl); border-radius: var(--radius-l); background: var(--color-primary); color: var(--color-surface); display: flex; gap: var(--space-xl); align-items: center; }
+  .lp-turn p { font: 600 26px/1.5 var(--font-family); }
+  .lp-turn svg { width: 56px; height: 56px; flex: none; }
+
+  /* 해결 셋 */
+  .lp-feature { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; margin-top: 72px; }
+  .lp-feature:nth-of-type(even) .lp-feature__art { order: -1; }
+  .lp-feature__num { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--radius-pill); background: var(--color-primary-soft); color: var(--color-primary); font: 700 22px/1 var(--font-family); margin-bottom: var(--space-m); }
+  .lp-feature h3 { font: 700 30px/1.35 var(--font-family); margin-bottom: var(--space-m); }
+  .lp-feature p.desc { font: var(--font-body); color: var(--color-text-sub); margin-bottom: var(--space-l); }
+  .lp-checks li { display: flex; gap: var(--space-s); font: var(--font-body); margin-bottom: var(--space-s); }
+  .lp-checks svg { width: 28px; height: 28px; flex: none; color: var(--color-success); margin-top: 1px; }
+  .lp-feature__art { background: var(--color-primary-soft); border-radius: 24px; padding: var(--space-xxl); }
+  .lp-feature__art--rest { background: var(--color-rest-soft); }
+
+  /* 정류장 노선표 */
+  .lp-route { background: var(--color-surface); border-radius: var(--radius-l); padding: var(--space-xl); box-shadow: var(--shadow-2); }
+  .lp-route h4 { font: var(--font-h3); margin: 0 0 var(--space-xs); }
+  .lp-route .note { margin-bottom: var(--space-l); }
+  .lp-stops { position: relative; }
+  .lp-stops::before { content: ""; position: absolute; left: 19px; top: 20px; bottom: 20px; width: 6px; border-radius: 3px; background: var(--color-primary); }
+  .lp-stop { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: var(--space-m); align-items: center; padding: var(--space-s) 0; }
+  .lp-stop img { width: 40px; height: 40px; background: var(--color-surface); }
+  .lp-stop b { font: var(--font-body); font-weight: 600; display: block; }
+  .lp-stop small { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp-stop .min { font: 700 20px/1 var(--font-family); color: var(--color-primary); white-space: nowrap; }
+
+  /* 휴대폰 틀 */
+  .lp-phones { display: flex; gap: var(--space-l); justify-content: center; }
+  .lp-phone { width: 240px; background: var(--color-text); border-radius: 36px; padding: 12px; box-shadow: var(--shadow-2); }
+  .lp-phone__screen { background: var(--color-bg); border-radius: 26px; overflow: hidden; min-height: 300px; display: flex; flex-direction: column; }
+  .lp-phone__bar { display: flex; justify-content: space-between; font: 600 18px/1 var(--font-family); padding: var(--space-m) var(--space-m) var(--space-s); color: var(--color-text-sub); }
+  .lp-phone__body { padding: var(--space-s) var(--space-sm) var(--space-m); display: flex; flex-direction: column; gap: var(--space-sm); flex: 1; }
+  .lp-phone .gw-band { padding: var(--space-m); font: var(--font-body-sm); flex-direction: column; gap: var(--space-s); }
+  .lp-phone .gw-band__text strong { font: 700 20px/1.35 var(--font-family); }
+  .lp-phone__who { font: var(--font-body-sm); color: var(--color-text-sub); text-align: center; margin-top: auto; }
+  .lp-phones + .note { text-align: center; margin-top: var(--space-l); }
+
+  .lp-cheer { display: grid; gap: var(--space-m); }
+  .lp-cheer img { border-radius: var(--radius-l); aspect-ratio: 16 / 9; object-fit: cover; width: 100%; }
+
+  /* 하루 흐름 */
+  .lp-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-l); margin-top: 48px; counter-reset: step; }
+  .lp-step { background: var(--color-surface); border-radius: var(--radius-l); overflow: hidden; box-shadow: var(--shadow-1); }
+  .lp-step img { aspect-ratio: 4 / 3; object-fit: cover; width: 100%; }
+  .lp-step div { padding: var(--space-l); }
+  .lp-step h3 { font: var(--font-h3); display: flex; align-items: center; gap: var(--space-s); margin-bottom: var(--space-s); }
+  .lp-step h3::before { counter-increment: step; content: counter(step); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-pill); background: var(--color-primary); color: var(--color-surface); font: 700 18px/1 var(--font-family); flex: none; }
+  .lp-step p { font: var(--font-body-sm); color: var(--color-text-sub); }
+
+  /* 걷는 중 화면 */
+  .lp-walk { background: var(--color-surface); }
+  .lp-walk .wrap { display: grid; grid-template-columns: 1fr 380px; gap: 72px; align-items: center; }
+  .lp-walk .lp-phone { width: 380px; }
+  .lp-walk .lp-phone__screen { min-height: 0; }
+  .lp-walk .lp-phone__body { gap: var(--space-m); padding: var(--space-s) var(--space-m) var(--space-l); }
+  .lp-big { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-m); margin-top: var(--space-xxl); }
+  .lp-big div { border-top: 3px solid var(--color-primary); padding-top: var(--space-m); }
+  .lp-big b { display: block; font: 700 40px/1.2 var(--font-family); color: var(--color-primary); }
+  .lp-big span { font: var(--font-body-sm); color: var(--color-text-sub); }
+
+  /* 자녀분께 */
+  .lp-kids .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+  .lp-kids-fig img { border-radius: 24px; aspect-ratio: 4 / 3; object-fit: cover; width: 100%; }
+  .lp-kid-steps { margin: var(--space-xl) 0; display: grid; gap: var(--space-sm); }
+  .lp-kid-steps li { display: grid; grid-template-columns: 40px 1fr; gap: var(--space-m); align-items: start; background: var(--color-surface); border-radius: var(--radius-m); padding: var(--space-m) var(--space-l); }
+  .lp-kid-steps i { font: 700 22px/40px var(--font-family); font-style: normal; color: var(--color-rest-pressed); background: var(--color-rest-soft); border-radius: var(--radius-pill); text-align: center; height: 40px; }
+  .lp-kid-steps b { display: block; font: var(--font-body); font-weight: 700; }
+  .lp-kid-steps span { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp-hidden { background: var(--color-surface); border: 2px solid var(--color-divider); border-radius: var(--radius-l); padding: var(--space-l); }
+  .lp-hidden h3 { font: var(--font-h3); margin-bottom: var(--space-s); }
+  .lp-hidden ul { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xs) var(--space-l); }
+  .lp-hidden li { font: var(--font-body-sm); display: flex; gap: var(--space-xs); align-items: center; }
+  .lp-hidden svg { width: 22px; height: 22px; color: var(--color-error); flex: none; }
+
+  /* 안심 약속 */
+  .lp-promise { background: var(--color-surface); }
+  .lp-promises { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-m); margin-top: 48px; }
+  .lp-promises li { background: var(--color-bg); border-radius: var(--radius-l); padding: var(--space-xl); }
+  .lp-promises svg { width: 40px; height: 40px; color: var(--color-primary); margin-bottom: var(--space-m); }
+  .lp-promises h3 { font: var(--font-h3); margin-bottom: var(--space-s); }
+  .lp-promises p { font: var(--font-body-sm); color: var(--color-text-sub); }
+  .lp-medical { margin-top: var(--space-xl); display: flex; gap: var(--space-s); align-items: center; font: var(--font-body-sm); font-weight: 600; color: var(--color-text); }
+  .lp-medical svg { width: 28px; height: 28px; color: var(--color-emergency); flex: none; }
+
+  /* 요금 */
+  .lp-price .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xl); }
+  .lp-plan { border-radius: 24px; padding: 40px; background: var(--color-surface); border: 2px solid var(--color-divider); }
+  .lp-plan--free { background: var(--color-primary-soft); border-color: var(--color-primary); }
+  .lp-plan .gw-tag { margin-bottom: var(--space-m); }
+  .lp-plan h3 { font: 700 30px/1.35 var(--font-family); margin-bottom: var(--space-s); }
+  .lp-plan .price { font: 700 40px/1.2 var(--font-family); color: var(--color-primary); margin: var(--space-m) 0; }
+  .lp-plan .price small { font: var(--font-body-sm); color: var(--color-text-sub); }
+
+  /* 자주 묻는 질문 */
+  .lp-faq { background: var(--color-surface); }
+  .lp-faq .wrap { max-width: 840px; }
+  .lp-faq details { border-bottom: 1px solid var(--color-divider); }
+  .lp-faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: var(--space-m); min-height: 72px; padding: var(--space-m) 0; font: var(--font-h3); }
+  .lp-faq summary::-webkit-details-marker { display: none; }
+  .lp-faq summary svg { width: 28px; height: 28px; flex: none; color: var(--color-accent); transition: transform var(--motion-base); }
+  .lp-faq details[open] summary svg { transform: rotate(180deg); }
+  .lp-faq details p { font: var(--font-body); color: var(--color-text-sub); padding: 0 0 var(--space-xl); }
+
+  /* 마무리 */
+  .lp-end { position: relative; color: var(--color-surface); background: var(--color-bg-dark); overflow: hidden; }
+  .lp-end__bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35; }
+  .lp-end .wrap { position: relative; text-align: center; max-width: 760px; }
+  .lp-end h2 { font: 700 44px/1.3 var(--font-family); margin-bottom: var(--space-m); }
+  .lp-end .sec-lead { color: var(--color-surface); margin: 0 auto 40px; }
+  .lp-form { display: flex; gap: var(--space-sm); max-width: 600px; margin: 0 auto; text-align: left; }
+  .lp-form label { position: absolute; left: -9999px; }
+  .lp-form input { flex: 1; min-width: 0; height: var(--size-input); border-radius: var(--radius-m); border: 2px solid var(--color-border-strong); padding: 0 var(--space-l); font: 500 22px/1.3 var(--font-family); color: var(--color-text); background: var(--color-surface); }
+  .lp-form .gw-btn { min-height: var(--size-input); }
+  .lp-form-msg { margin-top: var(--space-m); font: var(--font-body-sm); min-height: 27px; }
+  .lp-end .note { color: var(--color-surface); opacity: .9; margin-top: var(--space-s); }
+  .lp-consent { max-width: 600px; margin: var(--space-m) auto 0; text-align: left; }
+  .lp-consent__check { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--size-row); font: var(--font-body); font-weight: 600; cursor: pointer; }
+  .lp-consent__check input { width: 28px; height: 28px; accent-color: var(--color-primary); flex: none; }
+  .lp-consent__box { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xs) var(--space-m); margin: 0; padding: var(--space-m) var(--space-l); border-radius: var(--radius-m); background: var(--color-text); font: var(--font-body-sm); }
+  .lp-consent__box dt { font-weight: 700; }
+  .lp-consent__box dd { margin: 0; }
+  .lp-consent__no { font: var(--font-body-sm); margin-top: var(--space-s); }
+
+  .lp-foot { padding: 40px 0 56px; }
+  .lp-foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-m); }
+  .lp-foot p { font: var(--font-body-sm); color: var(--color-text-sub); }
+
+  /* 태블릿 · 휴대폰 */
+  @media (max-width: 1024px) {
+    .lp-nav { display: none; }
+    .lp-hero .wrap, .lp-feature, .lp-walk .wrap, .lp-kids .wrap, .lp-price .wrap { grid-template-columns: 1fr; gap: 40px; }
+    .lp-feature:nth-of-type(even) .lp-feature__art { order: 0; }
+    .lp-steps, .lp-promises { grid-template-columns: 1fr 1fr; }
+    .lp-walk .lp-phone { margin: 0 auto; }
+    .lp-hero-fig .gw-band { left: var(--space-m); }
+  }
+  @media (max-width: 640px) {
+    .lp section { padding: 64px 0; }
+    .lp-hero { padding: 40px 0 64px; }
+    .lp-hero h1 { font-size: 40px; }
+    .lp .sec-title { font-size: 28px; }
+    .lp-hero .cta .gw-btn { width: 100%; }
+    .lp-quotes, .lp-steps, .lp-promises, .lp-hidden ul { grid-template-columns: 1fr; }
+    .lp-phones { flex-direction: column; align-items: center; }
+    .lp-walk .lp-phone { width: 100%; max-width: 380px; }
+    .lp-turn { flex-direction: column; align-items: flex-start; padding: var(--space-xl); }
+    .lp-turn p { font-size: 22px; }
+    .lp-form { flex-direction: column; }
+    .lp-end h2 { font-size: 32px; }
+    .lp-head .gw-btn { display: none; }
+    .lp-hero-fig .gw-band { position: static; margin-top: calc(-1 * var(--space-xxl)); margin-left: var(--space-m); margin-right: var(--space-m); }
+  }
+</style>
+</head>
+<body>
+<div class="lp">
+<a class="skip" href="#top">본문으로 건너뛰기</a>
+
+<header class="lp-head">
+  <div class="wrap">
+    <a class="lp-logo" href="#top">같이걷길 <small>(가칭)</small></a>
+    <nav class="lp-nav" aria-label="이 페이지 안내">
+      <a href="#how">이렇게 걸어요</a>
+      <a href="#kids">자녀분께</a>
+      <a href="#promise">안심 약속</a>
+      <a href="#faq">자주 묻는 질문</a>
+    </nav>
+    <a class="gw-btn gw-btn--primary" href="#join">출시 소식 받기</a>
+  </div>
+</header>
+
+<main id="top">
+  <!-- 첫 화면 -->
+  <section class="lp-hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div>
+        <span class="gw-tag">50 ~ 60대 부부를 위한 함께 걷기</span>
+        <h1 id="hero-title">쉬자는 말,<br><em>이제 안 하셔도</em> 돼요</h1>
+        <p class="lead">쉼터가 미리 들어 있는 길을 두 분 걸음에 맞춰 골라 드려요.
+          누구도 무리하지 않고, 끝까지 함께 걷고 돌아와요.</p>
+        <div class="cta">
+          <a class="gw-btn gw-btn--primary" href="#join">출시 소식 받기</a>
+          <a class="gw-btn gw-btn--secondary" href="#how">어떻게 걷나요</a>
+        </div>
+        <div class="trust">
+          <div class="gw-shelters">
+            <div class="gw-shelter"><img src="@@sh-toilet@@" alt=""><span>화장실</span></div>
+            <div class="gw-shelter"><img src="@@sh-bench@@" alt=""><span>벤치</span></div>
+            <div class="gw-shelter"><img src="@@sh-shade@@" alt=""><span>그늘</span></div>
+            <div class="gw-shelter"><img src="@@sh-teahouse@@" alt=""><span>찻집</span></div>
+          </div>
+          <p>사람이 직접 가서 확인한 쉼터만, 확인한 날짜와 함께 보여 드려요</p>
+        </div>
+      </div>
+      <figure class="lp-hero-fig">
+        <img src="@@img-01@@" alt="둘레길 나무 벤치에 나란히 앉아 쉬는 부부의 뒷모습">
+        <div class="gw-band gw-band--rest" role="note">@@i-bench@@<p class="gw-band__text"><strong>곧 쉼터예요</strong>잠깐 쉬어 가요</p></div>
+        <figcaption class="note">그림은 이해를 돕는 장면이에요</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 문제 -->
+  <section class="lp-problem" aria-labelledby="problem-title">
+    <div class="wrap">
+      <p class="eyebrow">이런 날, 있으셨지요</p>
+      <h2 class="sec-title" id="problem-title">둘이 함께 나섰는데, 끝은 따로였던 날</h2>
+      <p class="sec-lead">한 분은 산을 잘 타고, 한 분은 무릎과 숨이 먼저 지쳐요.
+        서로 아끼는 마음 때문에 오히려 말을 꺼내기 어려워요.</p>
+      <div class="lp-quotes">
+        <figure class="lp-quote"><p>“미안해서 쉬자는 말을 끝내 못 했어요”</p><span>천천히 걷는 쪽의 마음</span></figure>
+        <figure class="lp-quote"><p>“괜찮냐고 자꾸 묻는 것도 눈치가 보였어요”</p><span>앞서 걷는 쪽의 마음</span></figure>
+        <figure class="lp-quote"><p>“화장실 가자는 말이 제일 어려웠어요”</p><span>둘 다의 마음</span></figure>
+      </div>
+      <p class="note">이해를 돕는 장면이며, 실제 고객의 말이 아니에요</p>
+      <div class="lp-turn">
+        @@i-bench@@
+        <p>버스가 정류장에 서는 일로 미안해하는 사람은 없어요.
+          같이걷길은 쉼을 누구의 부탁이 아니라, 길에 원래 있는 <u>정류장</u>으로 만들어요.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 해결 셋 -->
+  <section id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <p class="eyebrow">같이걷길이 하는 일</p>
+      <h2 class="sec-title" id="how-title">쉼이 길에 정해져 있어요</h2>
+      <p class="sec-lead">말하지 않아도 쉬어 가는 길. 세 가지로 도와 드려요.</p>
+
+      <article class="lp-feature">
+        <div>
+          <span class="lp-feature__num">1</span>
+          <h3>쉼 정류장 길</h3>
+          <p class="desc">화장실, 벤치, 그늘, 찻집을 30 ~ 40분 걸음마다 정류장으로 묶어 두었어요.
+            두 분 휴대폰에 다음 정류장이 똑같이 떠요.</p>
+          <ul class="lp-checks">
+            <li>@@i-check@@출발 전에 정류장을 함께 보고 떠나요</li>
+            <li>@@i-check@@쉼터 10분 전, "곧 쉼터예요" 알림이 와요</li>
+            <li>@@i-check@@몸 상태는 묻지도, 재지도 않아요</li>
+          </ul>
+        </div>
+        <div class="lp-feature__art">
+          <div class="lp-route">
+            <h4>솔숲 둘레길 1코스</h4>
+            <p class="note">4.2km · 2시간 30분 · 정류장 4곳</p>
+            <ol class="lp-stops">
+              <li class="lp-stop"><img src="@@sh-toilet@@" alt=""><span><b>들머리 화장실</b><small>11월 28일 확인</small></span><span class="min">출발</span></li>
+              <li class="lp-stop"><img src="@@sh-bench@@" alt=""><span><b>솔숲 벤치 쉼터</b><small>11월 28일 확인</small></span><span class="min">18분</span></li>
+              <li class="lp-stop"><img src="@@sh-shade@@" alt=""><span><b>소나무 그늘 쉼터</b><small>11월 28일 확인</small></span><span class="min">22분</span></li>
+              <li class="lp-stop"><img src="@@sh-teahouse@@" alt=""><span><b>산 아래 찻집</b><small>11월 28일 확인</small></span><span class="min">20분</span></li>
+            </ol>
+          </div>
+        </div>
+      </article>
+
+      <article class="lp-feature">
+        <div>
+          <span class="lp-feature__num">2</span>
+          <h3>말 대신 누르는 '우리 쉼'</h3>
+          <p class="desc">큰 단추 한 번이면 두 휴대폰에 함께 떠요.
+            누가 눌렀는지, 왜 눌렀는지는 보이지 않아요.</p>
+          <ul class="lp-checks">
+            <li>@@i-check@@물, 사진, 간식 때도 누구든 똑같이 눌러요</li>
+            <li>@@i-check@@화장실이 급하면 누른 분에게만 가까운 길을 보여 드려요</li>
+            <li>@@i-check@@"우리 잠깐 쉬어 가요", 둘의 쉼으로만 말해요</li>
+          </ul>
+        </div>
+        <div class="lp-feature__art lp-feature__art--rest">
+          <div class="lp-phones" aria-label="두 휴대폰에 같은 알림이 뜬 모습">
+            <div class="lp-phone"><div class="lp-phone__screen"><div class="lp-phone__bar"><span>10:42</span><span>함께 걷는 중</span></div>
+              <div class="lp-phone__body"><div class="gw-band gw-band--together">@@i-bench@@<p class="gw-band__text"><strong>우리 잠깐 쉬어 가요</strong>쉴 곳까지 120m</p></div><p class="lp-phone__who">한 분의 휴대폰</p></div></div></div>
+            <div class="lp-phone"><div class="lp-phone__screen"><div class="lp-phone__bar"><span>10:42</span><span>함께 걷는 중</span></div>
+              <div class="lp-phone__body"><div class="gw-band gw-band--together">@@i-bench@@<p class="gw-band__text"><strong>우리 잠깐 쉬어 가요</strong>쉴 곳까지 120m</p></div><p class="lp-phone__who">다른 한 분의 휴대폰</p></div></div></div>
+          </div>
+          <p class="note">두 화면은 늘 똑같아요</p>
+        </div>
+      </article>
+
+      <article class="lp-feature">
+        <div>
+          <span class="lp-feature__num">3</span>
+          <h3>쉬면 열리는 자녀 응원</h3>
+          <p class="desc">쉼터에서 쉴 때마다 자녀분이 미리 보낸 응원이 하나씩 열려요.
+            쉼이 '손해'가 아니라 '선물'이 되어요.</p>
+          <ul class="lp-checks">
+            <li>@@i-check@@응원은 쉼터에 앉아야 열려요</li>
+            <li>@@i-check@@어디서 쉬었는지는 자녀분께 보이지 않아요</li>
+          </ul>
+        </div>
+        <div class="lp-feature__art lp-feature__art--rest">
+          <div class="lp-cheer">
+            <img src="@@img-10@@" alt="벤치 위에 놓인 쪽지와 들꽃">
+            <div class="gw-card gw-cheer">
+              <p class="gw-cheer__head">@@i-letter@@딸이 보낸 응원</p>
+              <p class="gw-cheer__msg">엄마 아빠, 오늘도 천천히 쉬엄쉬엄 다녀오세요. 사진 기다릴게요!</p>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- 하루 흐름 -->
+  <section aria-labelledby="day-title" style="padding-top:0">
+    <div class="wrap">
+      <p class="eyebrow">같이걷길과 보내는 하루</p>
+      <h2 class="sec-title" id="day-title">길을 고르고, 함께 걷고, 추억으로 남겨요</h2>
+      <ol class="lp-steps">
+        <li class="lp-step"><img src="@@img-06a@@" alt="계곡을 따라 난 나무 데크길"><div><h3>길 고르기</h3><p>날씨와 두 분 걸음에 맞는 오늘의 길을 하나 크게 보여 드려요</p></div></li>
+        <li class="lp-step"><img src="@@img-02@@" alt="같은 길이 뜬 휴대폰 두 대를 든 손"><div><h3>함께 시작</h3><p>두 분이 각자 휴대폰으로 같은 길을 열고 함께 출발해요</p></div></li>
+        <li class="lp-step"><img src="@@img-07@@" alt="그늘막 아래 벤치 쉼터"><div><h3>쉬어 가기</h3><p>정류장마다 쉬고, 필요하면 '우리 쉼'을 눌러요</p></div></li>
+        <li class="lp-step"><img src="@@img-03@@" alt="저녁 식탁 위에 펼친 사진 앨범"><div><h3>추억 남기기</h3><p>한 줄 후기와 사진을 남기면 다음 나들이로 이어져요</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 걷는 중 화면 -->
+  <section class="lp-walk" aria-labelledby="walk-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">걷는 동안에는</p>
+        <h2 class="sec-title" id="walk-title">큰 글씨, 큰 단추 넷이면 충분해요</h2>
+        <p class="sec-lead">걸으면서 화면을 오래 볼 필요가 없어요.
+          다음 쉼터까지 남은 시간 하나만 크게, 단추는 늘 같은 자리에 있어요.</p>
+        <div class="lp-big">
+          <div><b>큰 글씨</b><span>가장 작은 글씨도 노안에 또렷하게 읽혀요</span></div>
+          <div><b>큰 단추</b><span>걸으면서도 손가락 하나로 쉽게 눌러요</span></div>
+          <div><b>미리 받기</b><span>전파가 약한 산에서도 길과 쉼터를 봐요</span></div>
+          <div><b>해 지는 시각</b><span>내려갈 시간을 미리 알려 드려요</span></div>
+        </div>
+      </div>
+      <div class="lp-phone" aria-label="걷는 중 화면 예시">
+        <div class="lp-phone__screen">
+          <div class="lp-phone__bar"><span>10:42</span><span>솔숲 둘레길 1코스</span></div>
+          <div class="lp-phone__body">
+            <div class="gw-card gw-next">
+              <p class="gw-next__label">다음 쉴곳</p>
+              <p class="gw-next__name"><img src="@@sh-bench@@" alt="">솔숲 벤치 쉼터</p>
+              <p class="gw-next__num">12분</p>
+              <p class="gw-next__label">쉴곳까지 남은 시간</p>
+            </div>
+            <div class="gw-walk">
+              <span class="gw-walk__btn gw-walk__btn--rest">@@i-bench@@쉬고 싶어요</span>
+              <span class="gw-walk__btn gw-walk__btn--toilet">@@i-toilet@@화장실</span>
+              <span class="gw-walk__btn gw-walk__btn--finish">@@i-flag@@마치기</span>
+              <span class="gw-walk__btn gw-walk__btn--sos">@@i-phone@@119</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 자녀분께 -->
+  <section class="lp-kids" id="kids" aria-labelledby="kids-title">
+    <div class="wrap">
+      <figure class="lp-kids-fig"><img src="@@img-11@@" alt="길 위에서 손을 흔드는 사람"></figure>
+      <div>
+        <p class="eyebrow">자녀분께</p>
+        <h2 class="sec-title" id="kids-title">부모님 나들이, 문자 한 통으로 선물하세요</h2>
+        <p class="sec-lead">앱 설치나 가입 없이, 문자로 받은 링크에서 시작해요.</p>
+        <ol class="lp-kid-steps">
+          <li><i>1</i><p><b>부모님 번호 넣기</b><span>두 분 번호를 넣으면 시작번호가 문자로 가요</span></p></li>
+          <li><i>2</i><p><b>응원 미리 보내기</b><span>쉼터에서 쉴 때 하나씩 열릴 응원을 써 두세요</span></p></li>
+          <li><i>3</i><p><b>마친 소식 받기</b><span>부모님이 허락하신 것만, 나들이를 마치면 알려 드려요</span></p></li>
+        </ol>
+        <div class="lp-hidden">
+          <h3>자녀분께 늘 보이지 않는 것</h3>
+          <ul>
+            <li>@@i-close@@지금 위치와 걸은 길</li>
+            <li>@@i-close@@누가 쉬자고 했는지</li>
+            <li>@@i-close@@화장실을 찾았는지</li>
+            <li>@@i-close@@걸음 빠르기</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 안심 약속 -->
+  <section class="lp-promise" id="promise" aria-labelledby="promise-title">
+    <div class="wrap">
+      <p class="eyebrow">안심 약속</p>
+      <h2 class="sec-title" id="promise-title">확인한 것만, 정직하게 알려 드려요</h2>
+      <ul class="lp-promises">
+        <li>@@i-check@@<h3>직접 확인한 쉼터</h3><p>확인한 날짜를 늘 함께 보여 드리고, 오래된 곳은 '다시 확인 중'이라고 써요</p></li>
+        <li>@@i-person@@<h3>몸은 묻지 않아요</h3><p>체력이나 몸 상태를 묻거나 재지 않아요. 걸음 빠르기만 생활 말로 골라요</p></li>
+        <li>@@i-pin@@<h3>위치는 걷는 동안만</h3><p>두 분 각각 동의한 동안에만 위치를 쓰고, 마치면 멈춰요</p></li>
+        <li>@@i-phone@@<h3>119는 늘 같은 자리</h3><p>걷는 중 화면 오른쪽 아래, 언제든 한 번에 눌러요</p></li>
+      </ul>
+      <p class="lp-medical">@@i-warning@@이 서비스는 의료 서비스가 아니에요. 위급하면 119에 전화하세요</p>
+    </div>
+  </section>
+
+  <!-- 요금 -->
+  <section class="lp-price" aria-labelledby="price-title">
+    <div class="wrap">
+      <div class="lp-plan lp-plan--free">
+        <span class="gw-tag">늘 무료</span>
+        <h3 id="price-title">쉼은 돈 받지 않아요</h3>
+        <p class="price">0원</p>
+        <ul class="lp-checks">
+          <li>@@i-check@@'우리 쉼' 신호</li>
+          <li>@@i-check@@쉼 정류장 길 보기</li>
+          <li>@@i-check@@119 단추와 해 지는 시각 안내</li>
+        </ul>
+      </div>
+      <div class="lp-plan">
+        <span class="gw-tag gw-tag--rest">2027년 9월 예정</span>
+        <h3>둘이 이용권</h3>
+        <p class="price">연 3만 원 <small>부부 한 쌍 기준(예정)</small></p>
+        <ul class="lp-checks">
+          <li>@@i-check@@두 분 걸음에 맞춘 길 추천 더 보기</li>
+          <li>@@i-check@@함께 걸은 추억 모아 보기</li>
+        </ul>
+        <p class="note">금액과 내용은 출시 전에 바뀔 수 있어요</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 자주 묻는 질문 -->
+  <section class="lp-faq" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <p class="eyebrow">자주 묻는 질문</p>
+      <h2 class="sec-title" id="faq-title">궁금하신 점</h2>
+      <details><summary>두 사람 모두 휴대폰이 있어야 하나요?@@i-chevronDown@@</summary>
+        <p>네. 두 분이 각자 휴대폰으로 같은 길을 열어야 함께 걷기를 시작할 수 있어요. 그래야 알림이 두 분께 똑같이 가요.</p></details>
+      <details><summary>산에서 전파가 약하면 어떻게 되나요?@@i-chevronDown@@</summary>
+        <p>출발 전에 길 정보를 내려받아 두면 전파가 약해도 길과 쉼터를 볼 수 있어요. 알림이 늦게 오면 "12분 전 알림"처럼 늦었다고 알려 드려요.</p></details>
+      <details><summary>어느 지역부터 쓸 수 있나요?@@i-chevronDown@@</summary>
+        <p>서울, 경기, 인천의 둘레길과 낮은 산길부터 시작해요. 정류장은 사람이 직접 확인한 곳만 넣기 때문에 길을 하나씩 늘려 가요.</p></details>
+      <details><summary>무릎이 안 좋은데 써도 되나요?@@i-chevronDown@@</summary>
+        <p>두 분 걸음에 맞는 길과 쉼터를 골라 드리지만, 의료 서비스는 아니에요. 몸이 불편하시면 의사와 먼저 상의해 주세요. 위급하면 119에 전화하세요.</p></details>
+      <details><summary>글씨가 작아 보이면 어떻게 하나요?@@i-chevronDown@@</summary>
+        <p>휴대폰 글씨 크기 설정을 그대로 따라요. 글씨를 키워도 글이 잘리지 않고, 걷는 중 큰 단추 넷은 한 화면에 늘 보여요.</p></details>
+    </div>
+  </section>
+
+  <!-- 마무리 -->
+  <section class="lp-end" id="join" aria-labelledby="end-title">
+    <img class="lp-end__bg" src="@@img-09@@" alt="">
+    <div class="wrap">
+      <h2 id="end-title">다음 주말, 두 분이 끝까지 함께 걸어요</h2>
+      <p class="sec-lead">같이걷길은 출시를 준비하고 있어요. 문을 열면 가장 먼저 알려 드릴게요.</p>
+      <form class="lp-form" id="join-form" novalidate>
+        <label for="phone">휴대폰 번호</label>
+        <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="휴대폰 번호(예: 010-0000-0000)">
+        <button type="submit" class="gw-btn gw-btn--primary" id="join-btn">출시 소식 받기</button>
+      </form>
+      <div class="lp-consent">
+        <label class="lp-consent__check"><input type="checkbox" id="consent" form="join-form"> <span>개인정보 수집 · 이용에 동의해요(꼭 필요)</span></label>
+        <dl class="lp-consent__box">
+          <dt>모으는 것</dt><dd>휴대폰 번호</dd>
+          <dt>쓰는 곳</dt><dd>같이걷길 출시 알림 문자 1번</dd>
+          <dt>지우는 때</dt><dd>출시 알림을 보낸 뒤 바로(늦어도 2027년 12월 31일)</dd>
+        </dl>
+        <p class="lp-consent__no">동의하지 않으셔도 되지만, 그러면 출시 알림을 받을 수 없어요</p>
+      </div>
+      <p class="lp-form-msg" id="join-msg" role="status" aria-live="polite"></p>
+      <p class="note" id="demo-note">시안 화면이라 번호는 어디에도 보내지거나 저장되지 않아요</p>
+    </div>
+  </section>
+</main>
+
+<footer class="lp-foot">
+  <div class="wrap">
+    <p>같이걷길(가칭) · 50 ~ 60대 부부를 위한 함께 걷기</p>
+    <p>그림은 이해를 돕는 장면이에요 · 이 서비스는 의료 서비스가 아니에요</p>
+  </div>
+</footer>
+</div>
+@@CONFIG@@
+<script>
+(function () {
+  // config.js 에 Supabase 주소와 공개 키가 있으면 실제로 보내고, 없으면 시안처럼 동작함
+  var cfg = window.GW_SUPABASE || {};
+  var live = !!(cfg.url && cfg.key);
+  var form = document.getElementById('join-form');
+  var input = document.getElementById('phone');
+  var consent = document.getElementById('consent');
+  var btn = document.getElementById('join-btn');
+  var msg = document.getElementById('join-msg');
+  document.getElementById('demo-note').hidden = live;
+
+  function say(text, field) {
+    msg.textContent = text;
+    if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+  }
+  function done() {
+    input.value = ''; consent.checked = false;
+    say(live ? '고마워요. 출시되면 문자로 알려 드릴게요'
+             : '고마워요. 출시되면 문자로 알려 드릴게요(시안이라 실제로 보내지는 않아요)');
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    input.removeAttribute('aria-invalid'); consent.removeAttribute('aria-invalid');
+    var digits = input.value.replace(/\D/g, '');
+    if (!/^01\d{8,9}$/.test(digits)) return say('휴대폰 번호 10 ~ 11자리를 다시 확인해 주세요', input);
+    if (!consent.checked) return say('알림을 받으시려면 개인정보 수집 · 이용 동의에 체크해 주세요', consent);
+    if (!live) return done();
+
+    btn.disabled = true; btn.textContent = '보내는 중';
+    fetch(cfg.url.replace(/\/$/, '') + '/rest/v1/waitlist', {
+      method: 'POST',
+      headers: { 'apikey': cfg.key, 'Authorization': 'Bearer ' + cfg.key,
+                 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      body: JSON.stringify({ phone: digits, source: 'landing' })
+    }).then(function (r) {
+      if (r.ok) return done();
+      if (r.status === 409) { input.value = ''; consent.checked = false; return say('이미 신청하신 번호예요. 출시되면 알려 드릴게요'); }
+      say('지금은 신청을 받지 못했어요. 잠시 뒤 다시 눌러 주세요');
+    }).catch(function () {
+      say('인터넷 연결이 약해 신청을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요');
+    }).then(function () { btn.disabled = false; btn.textContent = '출시 소식 받기'; });
+  });
+})();
+</script>
+</body>
+</html>
