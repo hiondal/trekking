@@ -1,0 +1,61 @@
+@startuml
+!theme mono
+
+title course - 함께 걷기 출발 가능 여부 확인 (S-2 응답, UFR-WALK-010 · UFR-CRSE-080 · 100)
+
+participant "InternalCourseRouter\n(presentation)" as router
+participant "DepartureCheckService\n(application)" as svc
+participant "안전 규칙\n(domain 규칙 함수)" as dom
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "WeatherCachePort\n(MariaDbWeatherGridRepository)" as wcp
+database "course_db(E)" as db
+
+note over router, db
+  나들이 서비스가 함께 걷기 시작 때 1번만 부름(동기 S-2, 나들이 쪽 제한 1초).
+  API Gateway에 노출하지 않는 내부 창구, 내부 서비스 인증으로만 부름.
+  응답은 저장값만 읽음(바깥 호출 0회) → 1초 안 응답.
+  나들이 쪽 실패 대체: 휴대폰 묶음의 통제 상태 · 마지막 확인 시각으로 판정(L-3)
+end note
+
+[-> router : GET /internal/courses/{코스ID}/departure-check?bundleVersion={휴대폰 묶음 판 번호}\n(나들이 서비스, 내부 서비스 인증)
+activate router
+router -> router : 요청 검증(코스ID · 판 번호 형식, 호출 서비스 확인)
+router -> svc : 출발 가능 여부 요청(코스ID, 휴대폰 묶음 판 번호)
+activate svc
+svc -> crsp : 코스 통제 상태 · 출처별 마지막 성공 시각 · 현재 묶음 판 번호 조회
+activate crsp
+crsp -> db : 코스 통제 상태 · 출처 갱신 기록 · 현재 판 번호 읽기
+db --> crsp : 통제 자료
+crsp --> svc : 통제 자료
+deactivate crsp
+
+svc -> dom : 출발 판정(통제 상태, 마지막 성공 시각, 오늘, 산불조심기간 설정값)
+activate dom
+note right of dom
+  '통제 중' → 시작 막음
+  '확인 불가' 또는 통제 정보 확인 시각이 기준(3일) 밖 → 시작 막음
+  (NFR-E05, 추천 사본 계산 뒤 바뀐 통제를 여기서 한 번 더 거름)
+  '통제 없음' → 통과
+end note
+dom --> svc : 출발 가능 · 막음 사유
+deactivate dom
+
+svc -> svc : 묶음 판 비교(휴대폰 판 < 현재 판 → 다시 받기 권유)
+svc -> wcp : 코스 격자 특보 저장값 조회
+activate wcp
+wcp -> db : 격자 저장값 읽기
+db --> wcp : 특보 여부 · 기준 시각
+wcp --> svc : 특보 저장값
+deactivate wcp
+note right of svc
+  특보 있음 → 시작을 막지 않고 "오늘은 쉬어 가요" + [그래도 시작] 표시용 값.
+  저장값 유효 시간 넘음 → '날씨 확인 불가'(UFR-CRSE-040 고정 문구).
+  특보 값을 S-2 응답에 싣는 것은 이 설계의 가정(나들이는 기상청을 직접 부르지 않음)
+end note
+
+svc --> router : 출발 확인 DTO\n(출발 가능 여부 · 막음 사유 · 통제 상태 · 출처별 확인 시각 ·\n현재 묶음 판 번호 · 다시 받기 권유 · 특보 여부 · 날씨 기준 시각 ·\n코스 이름 · 구별 이름 · 확인 기한 넘긴 쉼터 여부)
+deactivate svc
+[<-- router : 200 출발 확인 결과
+deactivate router
+
+@enduml

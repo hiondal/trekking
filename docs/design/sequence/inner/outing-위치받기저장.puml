@@ -1,0 +1,131 @@
+@startuml
+!theme mono
+
+title outing - 위치 받기 · 저장 · 잠깐 멈추기 (UFR-WALK-030a · 030b · 310a)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(location_router)" as router
+participant "LocationIngestService" as ingest
+participant "Worker 진입점\n(LocationQueueConsumer)" as consumer
+participant "LocationSaveService" as savesvc
+participant "LocationPauseService" as pausesvc
+participant "domain\n(위치 규칙)" as dom
+participant "LocationQueuePort\n(SqsLocationQueue)" as queuep
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "LocationStorePort\n(EncryptedLocationStore)" as store
+participant "LocationAuditPort\n(MariaDbLocationAuditLog)" as audit
+end box
+queue "위치 대기열(E)" as sqs
+database "outing_db(E)" as db
+database "outing_db 위치 저장 칸(E)" as locdb
+
+note over gw, locdb
+  휴대폰은 30 ~ 60초 주기로 위치를 모아 보내고, 끊기면 최소 6시간 분량을 보관했다가
+  돌아오면 묶어서 무작위 지연을 두고 보냄(휴대폰 몫, UFR-WALK-030a).
+  서버는 입구에서 대기열에 넣고 바로 접수 응답 → 작업자가 (사람, 시각 번호) 고유 키로 한 번만 저장
+  (Queue-Based Load Leveling, 초당 700건 구조, NFR-X02 · NFR-COMM-070b)
+end note
+
+== 1. 위치 묶음 받기(입구) ==
+
+-> gw : POST 위치 묶음\n(나들이 번호, 위치 점 목록[시각 번호 · 좌표 · 정확도])
+gw -> router : 전달(클레임: 사람 번호, 위치 경로 요청 제한은 따로 크게)
+activate router
+router -> router : 형식 · 묶음 크기 검사
+router -> ingest : 위치 묶음 DTO
+activate ingest
+ingest -> queuep : 대기열에 적재(사람 번호 · 나들이 번호 · 점 목록)
+activate queuep
+queuep -> sqs : 메시지 보내기
+sqs --> queuep : 접수 번호
+queuep --> ingest : 적재 성공
+deactivate queuep
+ingest --> router : 접수됨
+deactivate ingest
+router --> gw : 202 접수(휴대폰은 이 응답 뒤 보낸 몫을 지움)
+deactivate router
+
+note right of router
+  입구는 DB를 건드리지 않음 → 저장이 잠깐 멈춰도
+  대기열에 남아 잃지 않음(NFR-V01).
+  적재 실패면 5xx → 휴대폰 대기열에 그대로 남아 다시 보냄
+end note
+
+== 2. 대기열에서 꺼내 저장(작업자) ==
+
+loop 대기열에 메시지가 있는 동안
+  consumer -> queuep : 메시지 묶음 받기
+  queuep -> sqs : 받기(가시성 제한 시간)
+  sqs --> queuep : 메시지 목록
+  queuep --> consumer : 위치 묶음 DTO 목록
+  consumer -> savesvc : 위치 묶음 저장 요청
+  activate savesvc
+  savesvc -> repo : 나들이 상태 · 참여자 수집 상태 조회
+  repo -> db : 나들이 · 참여자(종료 시각 · 멈춤 구간) 조회
+  db --> repo : 결과
+  repo --> savesvc : 수집 가능 구간
+
+  savesvc -> dom : 저장할 점 고르기
+  note right of dom
+    - 나들이 종료 시각 뒤 · 잠깐 멈춤 구간 안 · 위치 동의 철회 뒤 점은 버림
+      (수집 0건 이중 확인, NFR-C03)
+    - 정확도 50m 초과(가정) 점은 저장하되 '판정 제외' 표시
+    - 만료일 = 나들이 종료 뒤 90일(추억 지도 동의 때 1년),
+      진행 중이면 '종료 시 확정' 표시 후 종료 때 채움
+  end note
+  dom --> savesvc : 저장할 점 목록 · 만료일 기준
+
+  savesvc -> store : 위치 점 멱등 저장
+  activate store
+  store -> locdb : (사람 번호, 시각 번호) 고유 키로 암호화한 점 추가\n이미 있으면 건너뜀
+  locdb --> store : 추가 건수 · 건너뛴 건수
+  store --> savesvc : 저장 결과
+  deactivate store
+  note right of store
+    위치는 따로 된 저장 칸에 암호로 저장(NFR-S05),
+    만료일 칸이 빈 행 0건(UFR-WALK-310a).
+    열람은 업무에 필요한 운영자 역할만(NFR-S06)
+  end note
+  savesvc --> consumer : 처리 완료
+  deactivate savesvc
+  consumer -> queuep : 메시지 삭제(처리 확인)
+  queuep -> sqs : 삭제
+  alt 저장 실패(DB 일시 오류)
+    consumer -> consumer : 삭제하지 않음 → 가시성 제한 뒤 다시 받음
+    note right of consumer
+      정해진 횟수 넘게 실패하면 실패 대기열로 옮기고 경보(NFR-V06).
+      같은 메시지가 다시 와도 고유 키로 1건만 남음
+    end note
+  end
+end
+
+== 3. 내 위치 잠깐 멈추기 · 다시 켜기(UFR-WALK-030a 시나리오 3) ==
+
+-> gw : POST 위치 잠깐 멈추기 또는 다시 켜기\n(나들이 번호, 누른 시각)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> pausesvc : 멈춤 · 다시 켜기 DTO
+activate pausesvc
+pausesvc -> repo : 참여자 조회
+repo -> db : 나들이 참여자 행 조회
+db --> repo : 참여자
+repo --> pausesvc : 참여자 엔티티
+pausesvc -> dom : 멈춤 구간 열기 또는 닫기
+dom --> pausesvc : 갱신된 참여자(멈춤 구간 목록)
+group 한 트랜잭션
+  pausesvc -> repo : 참여자 멈춤 구간 저장
+  repo -> db : 참여자 멈춤 구간 수정
+  pausesvc -> audit : 확인자료 추가(잠깐 멈추기 또는 다시 켜기, 위치정보법 제24조 제2항)
+  audit -> db : 확인자료 칸에 덧붙이기
+end
+pausesvc --> router : 멈춤 상태
+deactivate pausesvc
+router --> gw : 200 "위치를 멈췄어요" 또는 "다시 켰어요"
+deactivate router
+note over router
+  휴대폰은 누르는 즉시 수집을 멈춤(서버 응답을 기다리지 않음).
+  전파가 없으면 멈춤 사실을 휴대폰 대기열에 두었다가 보냄
+end note
+
+@enduml

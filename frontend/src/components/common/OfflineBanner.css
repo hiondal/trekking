@@ -1,0 +1,8 @@
+.offline-banner {
+  padding: var(--space-3) var(--space-5);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-bottom: 2px solid var(--warning);
+  font-size: var(--fs-body-sm);
+  font-weight: 600;
+}

@@ -1,0 +1,434 @@
+@startuml
+!theme mono
+
+title 쉬엄쉬엄 공통 규약(common-base) - 4개 서비스가 같은 모양으로 직접 정의할 클래스 (Python Layered Architecture + DIP)
+
+' 적용 대상: member · course · outing · ai-recommend (BACKEND_STACK = Python/FastAPI)
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 값 묶음: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+' - 패키지 이름의 service는 각 서비스 패키지 이름으로 바꿔 읽음(member, course, outing, ai_recommend)
+' 근거: docs/design/api/*.yaml components(ErrorResponse · ErrorDetail · FieldError · EventEnvelope · X-Request-Id),
+'       docs/design/sequence/inner/*.puml(OutboxPort · ProcessedEventPort · EventPublisherPort · ConfigPort · SettingsPort),
+'       docs/design/logical-architecture.md(서비스 간 통신 전략, 사건 E-1 ~ E-9, 설정 저장소)
+
+package "service.app.application" {
+    package "models" {
+        class Exception <<builtin>> {
+        }
+
+        class ServiceError {
+            + code: str
+            + message: str
+            + status_code: int
+            + details: list[ErrorDetail]
+            + extra: dict[str, object]
+            + <<create>> ServiceError(code: str, message: str, status_code: int, details: list[ErrorDetail] | None, extra: dict[str, object] | None)
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail] | None
+            + trace_id: str | None
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class EventEnvelope <<pydantic>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+        }
+
+        enum OutboxChannel {
+            SERVICE_EVENT
+            INNER_EVENT
+            DELIVERY_JOB
+        }
+
+        enum OutboxStatus {
+            PENDING
+            SENT
+            FAILED
+        }
+
+        class OutboxRecord <<dataclass>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+            + channel: OutboxChannel
+            + payload: dict[str, object]
+            + status: OutboxStatus
+            + attempt_count: int
+            + to_envelope(): EventEnvelope
+        }
+
+        class ConfigSnapshot <<dataclass>> {
+            + version: int
+            + values: dict[str, object]
+            + loaded_at: datetime
+            + value(key: str): object
+        }
+
+        class RetentionPolicy <<dataclass>> {
+            + outbox_sent_days: int
+            + outbox_failed_days: int
+            + processed_event_days: int
+        }
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + transaction(): AbstractContextManager[None]
+        }
+
+        interface OutboxPort <<Protocol>> {
+            {abstract} + append(record: OutboxRecord): None
+            {abstract} + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+            {abstract} + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+            {abstract} + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+        }
+
+        interface ProcessedEventPort <<Protocol>> {
+            {abstract} + is_processed(event_id: UUID): bool
+            {abstract} + mark_processed(event_id: UUID, event_type: str): None
+        }
+
+        interface EventPublisherPort <<Protocol>> {
+            {abstract} + publish(record: OutboxRecord): None
+        }
+
+        interface ConfigPort <<Protocol>> {
+            {abstract} + get_snapshot(keys: list[str]): ConfigSnapshot
+        }
+
+        interface RetentionPort <<Protocol>> {
+            {abstract} + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+        }
+    }
+
+    package "services" {
+        class EventRelayService {
+            - outbox: OutboxPort
+            - publisher: EventPublisherPort
+            - config: ConfigPort
+            + <<create>> EventRelayService(outbox: OutboxPort, publisher: EventPublisherPort, config: ConfigPort)
+            + relay_pending(limit: int): int
+            - _max_attempts(): int
+        }
+
+        class RetentionCleanupService {
+            - retention: RetentionPort
+            - config: ConfigPort
+            + <<create>> RetentionCleanupService(retention: RetentionPort, config: ConfigPort)
+            + purge(now: datetime): dict[str, int]
+            - _load_policy(): RetentionPolicy
+        }
+    }
+}
+
+package "service.app.infrastructure" {
+    class MariaDbUnitOfWork {
+        - session_factory: Callable
+        - current: ContextVar
+        + <<create>> MariaDbUnitOfWork(session_factory: Callable)
+        + transaction(): AbstractContextManager[None]
+        + current_session(): object
+    }
+
+    class MariaDbOutboxRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbOutboxRepository(session_factory: Callable)
+        + append(record: OutboxRecord): None
+        + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+        + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+        + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+    }
+
+    class MariaDbProcessedEventRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbProcessedEventRepository(session_factory: Callable)
+        + is_processed(event_id: UUID): bool
+        + mark_processed(event_id: UUID, event_type: str): None
+    }
+
+    class BrokerEventPublisher {
+        - topic: str
+        - client_factory: Callable
+        + <<create>> BrokerEventPublisher(topic: str, client_factory: Callable)
+        + publish(record: OutboxRecord): None
+    }
+
+    class ConfigStoreReader {
+        - client_factory: Callable
+        - cache_ttl_seconds: int
+        - last_snapshot: ConfigSnapshot | None
+        + <<create>> ConfigStoreReader(client_factory: Callable, cache_ttl_seconds: int)
+        + get_snapshot(keys: list[str]): ConfigSnapshot
+    }
+
+    class MariaDbRetentionRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRetentionRepository(session_factory: Callable)
+        + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+    }
+}
+
+package "service.app.presentation" {
+    class error_handlers <<module>> {
+        + resolve_trace_id(request: Request): str
+        + handle_service_error(request: Request, exc: ServiceError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+        + register_error_handlers(app: FastAPI): None
+    }
+
+    class OutboxRelayWorker <<module>> {
+        + run_once(service: EventRelayService | None): int
+    }
+}
+
+package "service.app" {
+    class bootstrap <<module>> {
+        + create_event_relay_service(): EventRelayService
+        + create_retention_cleanup_service(): RetentionCleanupService
+    }
+}
+
+' ───────── 공통 규약 Note ─────────
+
+note top of ServiceError
+  계층 공통 오류(표준 모양). 실제 클래스 이름은 서비스마다 직접 정의
+  - member: MemberError / course: CourseError / outing: OutingError / ai-recommend: AiRecommendError
+  - code: 대문자 snake_case 오류 코드(각 서비스 API yaml의 responses 예시 값 그대로)
+  - status_code: HTTP 상태(400 · 401 · 403 · 404 · 409 · 410 · 422 · 423 · 429 · 500 · 503 중 yaml에 정의된 것만)
+  - details: 칸별 오류(없으면 빈 목록)
+  - extra: 서비스별 확장 칸 값(member remaining_attempts · unlock_at, outing detail,
+    429 응답의 Retry-After 초). presentation이 각 서비스 yaml 필드 이름으로 옮김
+  - 공통 코드: UNAUTHORIZED · FORBIDDEN · INTERNAL_ERROR(outing yaml에는 500 응답 미정의 → 처리 못 한 오류는 INTERNAL_ERROR로 통일)
+end note
+
+note bottom of ErrorResponse
+  공통 오류 응답(4개 yaml 같은 모양: code · message · details · trace_id, required: code · message)
+  - message: 화면에 그대로 보여도 되는 쉬운 존댓말(ai-recommend는 운영자용 문장)
+  - details: 칸별 오류 없으면 빈 목록 또는 생략, trace_id: 응답 헤더 X-Request-Id와 같은 값
+  - 서비스별 확장 필드: member만 remaining_attempts, unlock_at(간편 핀 잠김 안내)
+  - 클래스 설계 3단계 통합(2026-12-11): 4개 서비스 ErrorResponse 타입 통일, course yaml required를 code · message로 맞춤
+end note
+
+note right of ErrorDetail
+  칸별 오류 한 건(field · reason 모두 필수). 4개 서비스 같은 이름 · 모양
+end note
+
+note right of EventEnvelope
+  서비스 간 사건 공통 봉투(4개 yaml 같은 필드 · 같은 이름)
+  - 모든 사건 DTO는 EventEnvelope를 상속(yaml의 allOf)하고 실림 필드를 같은 높이에 펼침
+    · member: CoupleProfileChangedEvent(E-1), CoupleConsentWithdrawnEvent(E-2)
+    · course: CourseCandidatesPublishedEvent(E-3), WeatherBandChangedEvent(E-4)
+    · outing: OutingFinishedEvent(E-5), CourseLikedEvent(E-6)
+    · ai-recommend: RecommendationComputedEvent(E-7), RecommendationDeletedEvent(E-8),
+      ReasonSentencePublishedEvent(E-9)
+  - event_id: UUID, 받는 쪽 '처리한 사건 번호' 표의 중복 제거 키
+  - schema_version: 1 이상, 모르는 판은 받는 쪽이 실패 처리(재시도 후 실패 대기열)
+  - occurred_at: 아웃박스에 적은 시각(시간대 포함 ISO 8601)
+  - JSON 필드는 snake_case
+end note
+
+note bottom of OutboxRecord
+  아웃박스 표 한 줄(서비스마다 자기 DB에 같은 모양)
+  - channel SERVICE_EVENT: 서비스 간 사건(E-1 ~ E-9) · 측정 사건 → EventPublisherPort로 발행
+  - channel INNER_EVENT: 서비스 안 사건(course CourseChanged · ConfigChanged, outing WalkEnded · RestStarted 등)
+  - channel DELIVERY_JOB: 바깥 발송 작업(member 문자 작업, outing 푸시 사건)
+  - 서비스는 쓰는 channel만 사용(ai-recommend는 SERVICE_EVENT만)
+  - to_envelope: 봉투 4필드를 EventEnvelope로 묶어 돌려줌
+end note
+
+note bottom of ConfigSnapshot
+  설정 저장소(External Configuration Store)에서 읽은 값 묶음
+  - version: 설정 판 번호(outing은 함께 시작 때 나들이에 고정, ai-recommend는 가중치 판으로 기록)
+  - value(key): 요청하지 않은 키 · 없는 키면 KeyError
+end note
+
+' 포트 계약 (python-comment-guide.md §6)
+note right of OutboxPort
+  보낼 사건 · 작업을 업무 저장과 함께 적고, 작업자가 꺼내 보내는 계약
+  append
+  - 입력 전제: 업무 데이터 저장과 같은 DB 트랜잭션 안에서 호출
+  - 부수효과: 아웃박스 표에 PENDING 1건 추가. event_id 중복이면 추가하지 않음(멱등)
+  fetch_pending
+  - 반환값: channel이 같은 PENDING 건을 occurred_at 순으로 최대 limit건. 없으면 빈 목록
+  - 부수효과: 꺼낸 행을 잠금(다른 작업자가 잡은 행은 건너뜀)
+  mark_sent
+  - 부수효과: SENT로 바꾸고 보낸 시각 기록. clear_payload=True면 실림 원문 지움(member 시작번호 문자)
+  mark_failed
+  - give_up=False: attempt_count 1 올리고 PENDING 유지(다음 주기에 다시)
+  - give_up=True: FAILED로 바꾸고 사유 기록(경보 대상, NFR-V06)
+  - 예외: DB 연결 실패는 {Service}Error(503 계열)로 감쌈
+end note
+
+note right of ProcessedEventPort
+  받은 사건을 한 번만 반영하는 멱등 소비 계약(최소 한 번 전달 · 순서 보장 없음 전제)
+  is_processed
+  - 반환값: 이미 처리한 event_id면 True
+  - 부수효과: 없음(읽기 전용)
+  mark_processed
+  - 입력 전제: 사건 반영(업무 저장)과 같은 DB 트랜잭션 안에서 호출
+  - 부수효과: 처리한 사건 번호 표에 1건 추가. 이미 있으면 무시(중복 키 오류를 밖으로 내지 않음)
+  - 순서 판단(판 번호 · 계산 시각 비교)은 이 포트가 아니라 각 서비스 업무 규칙이 맡음
+end note
+
+note right of EventPublisherPort
+  아웃박스에서 꺼낸 서비스 간 사건을 사건 주제로 보내는 계약
+  publish
+  - 입력 전제: channel = SERVICE_EVENT인 기록만 전달
+  - 부수효과: 봉투 4필드 + payload를 펼친 snake_case JSON 1건 발행(최소 한 번)
+  - 예외: 발행 실패 · 시간 초과면 {Service}Error(503 계열). 호출 쪽은 mark_sent를 하지 않음
+  - 브로커 종류 · 주제 개수는 물리 설계에서 확정(L-6). 포트 모양은 바뀌지 않음
+end note
+
+note right of ConfigPort
+  정책 숫자 · 가중치 · 금칙어 · 한도 등 운영 설정값을 읽는 계약(읽기 전용)
+  get_snapshot
+  - 입력 전제: keys는 서비스가 쓰는 설정 키만 전달
+  - 반환값: 요청 키의 값과 현재 설정 판 번호
+  - 부수효과: 프로세스 안 짧은 캐시에 보관
+  - 예외: 저장소를 못 읽으면 마지막으로 읽은 값을 돌려줌.
+    한 번도 읽은 적이 없으면 {Service}Error(503 계열)
+  - 환경변수 · 비밀값 로딩(infrastructure/settings.py의 Settings)과는 다른 것임
+end note
+
+note right of RetentionPort
+  보관 기간 정리 계약(표준 포트, 클로니 결정 E 2026-12-11, 4개 서비스 같은 모양)
+  purge_expired
+  - 입력 전제: policy는 ConfigPort에서 읽은 보관 일수. now는 UTC 기준 시각
+  - 반환값: 표별 삭제 건수(dict, 키 = 표 이름)
+  - 부수효과: 기간 지난 행을 표별 짧은 트랜잭션 · 묶음 크기로 삭제(긴 잠금 방지). 같은 now면 결과 같음(멱등)
+  - 추가 전용 기록 표는 기간 지난 행 DELETE만, UPDATE 없음(계정 권한은 물리 설계)
+  - 예외: DB 연결 실패는 {Service}Error(503 계열, member는 500)
+  - RetentionPolicy 필드: 공통 3개(아웃박스 SENT · FAILED, 처리한 사건) + 서비스별 표 기간 필드를 더해 정의
+    (데이터 설계서 '보유 기간' 표가 기준)
+end note
+
+note bottom of EventRelayService
+  아웃박스 중계 흐름(4개 서비스 같은 순서)
+  1. outbox.fetch_pending(SERVICE_EVENT, limit)
+  2. 건마다 publisher.publish → 성공이면 mark_sent
+  3. 실패면 attempt_count + 1 < 최대 횟수(ConfigPort 설정값)일 때 mark_failed(give_up=False),
+     넘으면 mark_failed(give_up=True)
+  - 반환값: 발행 건수
+  - INNER_EVENT · DELIVERY_JOB 처리는 서비스별 서비스가 같은 포트로 직접 수행
+end note
+
+note bottom of RetentionCleanupService
+  보관 기간 정리 흐름(4개 서비스 같은 순서)
+  1. _load_policy: ConfigPort.get_snapshot(보관 일수 키) → RetentionPolicy
+  2. retention.purge_expired(now, policy) → 표별 삭제 건수 반환
+  - 정기 작업 진입점 메서드 이름은 run_retention_cleanup(매일 밤)으로 통일, 진입점 모듈은 서비스 관례 따름
+    · member PendingCleanupJob · course ScheduledJobs · outing ScheduleWorker · ai-recommend NightlyJob
+  - 시각 공급: member · course · outing은 진입점이 now를 넘김(없으면 현재 UTC).
+    ai-recommend는 표준 ClockPort가 있어 생성자에 clock을 받고 purge()가 clock.now()를 씀(허용 차이)
+  - outing은 위치 점 만료 삭제(LocationRetentionService.purge_expired)를 같은 진입점에서 먼저 부름
+end note
+
+note right of error_handlers
+  서비스 오류 → 오류 응답 변환(presentation만 담당)
+  - resolve_trace_id: X-Request-Id 헤더 값, 없으면 새로 만듦(응답 · 로그에 남김)
+  - handle_service_error: status_code · code · message + 서비스 yaml의 확장 필드로 변환
+  - handle_validation_error: pydantic 입력 검증 실패 → 각 yaml의 형식 오류 코드
+    (member INVALID_INPUT 400, course · outing INVALID_REQUEST 400, ai-recommend 400)
+  - register_error_handlers: create_app 안에서 app.exception_handler로 두 처리기를 등록
+end note
+
+note bottom of OutboxRelayWorker
+  작업자 진입점(API 프로세스와 따로 띄움). 업무 판단 없이 서비스만 부름
+  - service 미주입 시에만 bootstrap으로 조립
+end note
+
+note as N_INDEPENDENCE
+  <b>서비스 독립성 규칙</b>
+  - 이 파일은 공유 라이브러리가 아님. 각 서비스는 import 없이 자기 파일에 같은 모양을 직접 정의
+    · 오류 · DTO · 봉투 · 아웃박스 기록: app/application/models.py
+    · 표준 포트: app/application/ports.py(RetentionPort 포함)
+    · EventRelayService · RetentionCleanupService: app/application/services/{snake_case}.py
+    · 어댑터: app/infrastructure/, 오류 처리기 · 작업자: app/presentation/
+  - 다른 서비스 패키지를 import하지 않음. !include 사용 안 함
+  - 트랜잭션 공유 방식(append · mark_processed를 업무 저장과 한 트랜잭션으로 묶는 방법)은
+    시퀀스에 이름이 없어 2단계 서비스별 설계에서 정함
+end note
+
+note as N_NAMING
+  <b>표준 이름(시퀀스 이름 차이 → 표준)</b>
+  - SettingsPort(ai-recommend) → ConfigPort
+  - ProcessedEventRepositoryPort(member 마침문자발송) → ProcessedEventPort
+  - 아웃박스 어댑터: MariaDbOutbox(member · outing), OutboxRepository(course),
+    SqlOutboxRepository(ai) → MariaDbOutboxRepository
+  - 처리한 사건 어댑터: MariaDbProcessedEvent(outing), ProcessedEventRepository(course),
+    SqlProcessedEventRepository(ai) → MariaDbProcessedEventRepository
+  - 발행 어댑터: TopicPublisher(course), TopicEventPublisher(member), SnsEventPublisher(outing)
+    → BrokerEventPublisher(브로커 미확정, L-6)
+  - 설정 어댑터: ConfigStoreClient(course), ConfigStoreLoader(member), ConfigStoreReader(outing),
+    ConfigStoreSettings(ai) → ConfigStoreReader
+  - 중계 진입점: OutboxRelay(course), RecomputeWorker 겸용(ai) → OutboxRelayWorker + EventRelayService
+end note
+
+' ───────── 관계 ─────────
+
+' application 안
+ServiceError --|> Exception
+ServiceError o-- ErrorDetail
+ErrorResponse ..> ErrorDetail : 서비스별 확장 필드로 사용
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope : to_envelope
+OutboxPort ..> OutboxRecord
+OutboxPort ..> OutboxChannel
+OutboxPort ..> ServiceError
+EventPublisherPort ..> OutboxRecord
+EventPublisherPort ..> ServiceError
+ProcessedEventPort ..> ServiceError
+ConfigPort ..> ConfigSnapshot
+ConfigPort ..> ServiceError
+RetentionPort ..> RetentionPolicy
+RetentionPort ..> ServiceError
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+EventRelayService ..> OutboxRecord
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService ..> RetentionPolicy
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+ConfigStoreReader ..> ConfigSnapshot
+MariaDbRetentionRepository ..|> RetentionPort
+
+' presentation → application
+error_handlers ..> ServiceError
+error_handlers ..> ErrorResponse
+error_handlers ..> ErrorDetail
+OutboxRelayWorker --> EventRelayService
+
+' 조립 지점: 구현체 생성 · 주입은 bootstrap에서만 수행
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> ConfigStoreReader : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성(소비 서비스에 주입)
+bootstrap ..> EventRelayService : 포트 주입 · 생성
+bootstrap ..> MariaDbRetentionRepository : 생성
+bootstrap ..> RetentionCleanupService : 포트 주입 · 생성
+OutboxRelayWorker ..> bootstrap : service 미주입 시에만 조립 요청
+
+@enduml

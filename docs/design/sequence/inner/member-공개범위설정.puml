@@ -1,0 +1,81 @@
+@startuml
+!theme mono
+
+title member - 공개 범위 설정 (UFR-MEMB-120)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(child_router)" as router
+participant "SharingService" as svc
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+participant "ConsentRepositoryPort\n(MariaDbConsentRepository)" as consent
+database "member_db(E)" as db
+
+note over gw, router
+  부모님 앱 요청(부모님 토큰). 부모님 각자 본인 설정만 다룸
+end note
+
+== 1. '자녀에게 보이는 것' 보기 ==
+[-> gw : 공개 설정 조회
+activate gw
+gw -> router : 요청 전달(사람 번호 클레임)
+activate router
+router -> svc : 내 공개 설정 조회(사람 번호)
+activate svc
+svc -> child : 수락한 자녀별 공개 설정 조회
+activate child
+child -> db : 자녀 연결 표 · 공개 설정 표 조회
+db --> child : 자녀별 켠 항목
+child --> svc : 자녀별 켠 항목
+deactivate child
+svc --> router : 자녀별 3개 항목 켜짐 · 꺼짐 + 늘 안 보이는 항목 안내
+deactivate svc
+router --> gw : 200 공개 설정
+deactivate router
+[<-- gw : 설정 화면
+deactivate gw
+
+== 2. 항목 켜고 끄기 ==
+[-> gw : 공개 설정 변경(자녀, 항목, 켬 · 끔)
+activate gw
+gw -> router : 요청 전달
+activate router
+router -> router : 입력 검증
+note right of router
+  켤 수 있는 항목만 받음: 응원 받기, 나들이 마침 여부, 끝난 뒤 '쉼' 횟수.
+  실시간 위치 · 경로, 지금 쉬는 중, 화장실, 체력 수준은
+  요청 모델에 항목 자체가 없음(NFR-C06)
+end note
+router -> svc : 공개 설정 변경(사람 번호, 자녀, 항목, 값)
+activate svc
+svc -> child : 그 자녀가 이 부모님께 연결 수락받았는지 조회
+activate child
+child -> db : 자녀 연결 표 조회
+db --> child : 연결 상태
+child --> svc : 연결 상태
+deactivate child
+alt 수락된 연결 아님
+  svc --> router : 설정 불가
+  router --> gw : 409 설정 불가
+  [<-- gw : 안내
+else 수락된 연결
+  svc -> child : 부모님별 · 자녀별 공개 설정 저장
+  activate child
+  child -> db : 공개 설정 표 수정
+  deactivate child
+  svc -> consent : 정보 공개 동의 기록(항목, 켬 · 끔, 시각, 연결 수락과 따로)
+  activate consent
+  consent -> db : 동의 기록 표에 추가
+  deactivate consent
+  svc --> router : 변경 완료
+  router --> gw : 200 변경 완료
+  [<-- gw : 바뀐 설정 표시
+end
+note right of svc
+  엄마 켬 · 아빠 끔이면 엄마 것만 보임.
+  나들이 서비스는 함께 시작 때 S-3(member-알림주소조회)로 이 설정을 받아 나들이에 고정함
+end note
+deactivate svc
+deactivate router
+deactivate gw
+
+@enduml

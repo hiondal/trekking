@@ -1,0 +1,51 @@
+@startuml
+!theme mono
+
+title member - 추천 지역 변경 (UFR-CRSE-010 시나리오 2의 회원 몫, UFR-MEMB-020)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(couple_router)" as router
+participant "CoupleService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+database "member_db(E)" as db
+
+note over gw, router
+  부모님 앱 메인의 [지역 바꾸기] 요청(부모님 토큰).
+  추천 지역은 부부 정보라 회원 서비스가 저장하고,
+  코스 서비스는 S-1(member-걷기조건조회)로 읽기만 함(가정)
+end note
+
+[-> gw : 추천 지역 저장 요청(지역 코드)
+activate gw
+gw -> router : 요청 전달(사람 번호 · 부부 번호 클레임)
+activate router
+router -> router : 입력 검증(지역 코드 형식, 코드 목록은 코스 서비스가 발행한 설정 묶음 기준)
+router -> svc : 추천 지역 변경(부부 번호, 지역 코드)
+activate svc
+svc -> couple : 부부 추천 지역 저장, 프로필 판 번호 1 올림
+activate couple
+couple -> db : 부부 표 수정
+couple -> db : 부부 동의 상태 · 동의 완료한 사람 정보 조회
+db --> couple : 부부 정보
+couple --> svc : 부부 정보
+deactivate couple
+opt 동의 완료한 사람이 있음
+  svc -> svc : 걷기 조건 계산(domain 규칙)\n- 배우자 미동의면 약한 쪽 = 가장 보수적인 단계(S-1 기본 추천과 같은 값)\n- 두 분 모두 동의면 두 분 중 낮은 단계
+  svc -> outbox : CoupleProfileChanged(E-1) 적재\n(가명 번호, 약한 쪽 체력 단계, 연령대, 추천 지역, 동의 판, 프로필 판 번호)
+  activate outbox
+  outbox -> db : 아웃박스 표에 추가(같은 트랜잭션)
+  deactivate outbox
+end
+note right of svc
+  한 분만 들어와도 저장 가능.
+  AI 추천 서비스가 다시 계산하기 전에는 코스 서비스가 규칙 순서로 바로 보여 줌
+end note
+svc --> router : 저장 완료
+deactivate svc
+router --> gw : 200 저장 완료
+deactivate router
+[<-- gw : 고른 지역으로 메인 다시 불러오기
+deactivate gw
+
+@enduml

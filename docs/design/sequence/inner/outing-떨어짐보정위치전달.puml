@@ -1,0 +1,79 @@
+@startuml
+!theme mono
+
+title outing - 떨어졌을 때 보정 위치 전달 (UFR-WALK-050b)
+
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Worker 진입점\n(LocationQueueConsumer)" as consumer
+participant "LocationSaveService" as savesvc
+participant "SeparationCorrectionService" as svc
+participant "domain\n(거리 · 보정 규칙)" as dom
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "LocationStorePort\n(EncryptedLocationStore)" as store
+participant "LocationAuditPort\n(MariaDbLocationAuditLog)" as audit
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+database "outing_db 위치 저장 칸(E)" as locdb
+
+note over consumer, locdb
+  두 분이 300m 넘게 떨어지면 판정 기준 참여자(걸음이 느린 분, 함께 시작 때 고정)의 최근 위치를
+  다른 분 휴대폰에 앱 푸시(조용한 알림 · 데이터 푸시)로 전해, 그 휴대폰의 '10분 전' 판정을 보정함.
+  전달 목적은 위치 동의 화면에 적은 "알림 시각을 맞추려고 서로의 위치를 씀" 범위 안(UFR-WALK-010).
+  전해 받은 위치는 판정에만 쓰고 화면 · 기록에 남기지 않음(휴대폰 몫).
+  화면이 꺼진 동안의 가상 울타리(다음 쉼터 몇 곳 등록 · 교체)는 휴대폰 몫이라 서버 흐름 없음
+end note
+
+== 위치 저장 직후 보정 필요 판정 ==
+
+consumer -> savesvc : 위치 묶음 저장(outing-위치받기저장 2단계)
+activate savesvc
+savesvc -> svc : 저장된 참여자 · 최근 점 알림\n(같은 프로세스 안 호출)
+deactivate savesvc
+activate svc
+svc -> repo : 나들이 고정값 조회\n(판정 기준 참여자 · 마지막 보정 전달 시각 · 설정 판)
+repo -> db : 나들이 · 참여자 조회
+db --> repo : 결과
+repo --> svc : 나들이 엔티티
+
+svc -> store : 두 참여자의 판정용 최근 점 조회
+activate store
+store -> locdb : 사람 번호별 가장 최근 점 1건씩 조회(정확도 기준 통과 점만)
+locdb --> store : 암호 풀린 최근 점 2건
+store --> svc : 최근 점 2건
+deactivate store
+
+svc -> dom : 떨어진 거리 · 보정 필요 판정
+note right of dom
+  - 거리 301m부터 보정(299 · 300m는 보정 없음, 설정값)
+  - 판정 기준 참여자의 점이 아닌 쪽 휴대폰에만 보냄
+  - 마지막 전달 뒤 위치 주기(설정값)보다 짧으면 보내지 않음(과다 전달 방지)
+  - 위치 동의 철회 · 잠깐 멈춤 중인 분의 위치는 전달하지 않음
+  - 어느 한 분의 최근 점이 너무 오래되면(설정값) 판정하지 않음
+end note
+dom --> svc : 보정 전달 여부 · 받을 참여자
+
+alt 보정 전달 필요
+  group 한 트랜잭션
+    svc -> outbox : 보정용 조용한 알림(데이터 푸시) 사건 기록\n(받을 기기, 기준 위치 · 측정 시각, 화면 표시 없음 표시)
+    outbox -> db : 아웃박스 행 추가(전달 번호)
+    svc -> audit : 확인자료 '배우자에게 제공' 1건 추가\n(제공한 사람 · 받은 사람 · 시각 · 목적)
+    audit -> db : 확인자료 칸에 덧붙이기(NFR-COMM-060)
+    svc -> repo : 마지막 보정 전달 시각 저장
+    repo -> db : 나들이 행 수정
+  end
+  note right of audit
+    보정 1회마다 확인자료 '제공' 1건, 누락 0건.
+    배우자 보정 전달이 법의 '제3자 제공'인지는 법률 자문 필요(NFR-C15, R-06)
+  end note
+else 보정 불필요
+  svc -> svc : 아무것도 하지 않음
+end
+deactivate svc
+
+note over outbox
+  데이터 푸시 발송 · 실패 대체는 outing-미확인재알림의 '푸시 발송 작업자' 흐름과 같음.
+  다른 휴대폰 푸시 10초 안(p95, NFR-P03)
+end note
+
+@enduml

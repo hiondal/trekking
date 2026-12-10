@@ -1,0 +1,155 @@
+@startuml
+!theme mono
+
+title outing - 나들이 마치기 · 기록 자동 저장 · 마침 사건 발행 (UFR-WALK-120a · 120b · 130 · 340)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(walk_router)" as router
+participant "WalkFinishService" as finsvc
+participant "domain\n(마침 규칙)" as dom
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "LocationStorePort\n(EncryptedLocationStore)" as store
+participant "LocationAuditPort\n(MariaDbLocationAuditLog)" as audit
+participant "SchedulePort\n(MariaDbScheduleTable)" as sched
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+box "나들이 서비스 - 기록 묶음" #DDDDDD
+participant "Worker 진입점\n(InnerEventConsumer)" as innerw
+participant "RecordSaveService" as recsvc
+participant "ProcessedEventPort\n(MariaDbProcessedEvent)" as processed
+participant "RecordRepositoryPort\n(MariaDbRecordRepository)" as recp
+participant "CheerQueryPort\n(CheerPointFacade)" as cheerq
+participant "SchedulePort\n(MariaDbScheduleTable)" as rsched
+end box
+box "나들이 서비스 - 공통 작업자" #EEEEEE
+participant "Worker 진입점\n(OutboxRelayWorker)" as relayw
+participant "EventRelayService" as relaysvc
+participant "EventPublisherPort\n(SnsEventPublisher)" as pubp
+end box
+database "outing_db(E)" as db
+database "outing_db 위치 저장 칸(E)" as locdb
+queue "사건 주제(E)" as topic
+
+note over gw, topic
+  도착점 반경 · 중간 마침 판정과 "여기까지도 좋은 나들이예요" 확인은 휴대폰이 함(설정값, AI 판단 0건).
+  [여기서 마치기]를 고른 뒤에만 서버로 옴([더 걷기]는 서버 호출 없음).
+  한 분이 마쳐도 나들이는 하나로 두고 배우자 화면은 바꾸지 않음(11.2의 7) →
+  참여자별 '마침'을 기록하고, 두 분 모두 마치거나 무응답 중단되면 나들이를 닫음
+end note
+
+== 1. 마치기 요청(한 분) ==
+
+-> gw : POST 마치기\n(나들이 번호, 마침 요청 번호, 마침 종류(도착점 · 중간), 마침 시각,\n휴대폰이 잰 걸은 시간 · 거리 · 쉼 횟수)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> router : 형식 검사
+router -> finsvc : 마침 DTO
+activate finsvc
+finsvc -> repo : 나들이 · 참여자 조회(잠금)
+repo -> db : 나들이 행 잠금 조회
+db --> repo : 나들이
+repo --> finsvc : 나들이 엔티티
+finsvc -> dom : 참여자 마침 처리
+note right of dom
+  - 같은 마침 요청 번호 다시 옴 → 상태 유지(멱등)
+  - 그 참여자 수집 멈춤 시각 = 마침 시각 → 뒤 위치 저장 0건(NFR-C03)
+  - 남은 참여자가 없으면 나들이 '종료', 있으면 '진행 중' 유지
+  - 끝까지 마쳤는지: 도착점 마침이 한 분이라도 있으면 '끝까지'
+end note
+dom --> finsvc : 갱신된 나들이 · 나들이 닫힘 여부
+
+group 한 트랜잭션
+  finsvc -> repo : 참여자 마침 · 휴대폰 측정값 저장
+  repo -> db : 참여자 행 수정
+  finsvc -> audit : 확인자료 '수집 멈춤' 추가(그 사람)
+  audit -> db : 확인자료 칸에 덧붙이기
+  opt 나들이 닫힘(마지막 참여자)
+    finsvc -> repo : 나들이 상태 '종료' · 종료 시각 저장
+    repo -> db : 나들이 행 수정
+    finsvc -> sched : 이 나들이의 대기 예약 취소(5분 미확인 · 무응답 확인)
+    sched -> db : 예약 행 상태 '취소'
+    finsvc -> outbox : 서비스 안 사건 WalkEnded 기록\n(나들이 · 시작 · 종료 시각 · 참여자별 측정값 · 끝까지 여부 · 쉼 횟수)
+    outbox -> db : 아웃박스 행 추가
+  end
+end
+
+opt 나들이 닫힘
+  finsvc -> store : 이 나들이 위치 점 만료일 확정(종료 뒤 90일)
+  store -> locdb : 나들이 번호의 점 만료일 수정(추억 지도 동의분은 1년)
+  note right of store
+    트랜잭션 밖 후속 처리. 실패하면 야간 삭제 작업이
+    '만료일 미확정' 점을 종료 시각 기준으로 다시 채움(UFR-WALK-310a)
+  end note
+end
+
+finsvc --> router : 마침 결과(나들이 상태)
+deactivate finsvc
+router --> gw : 200 '트래킹이 종료됨'(결과 화면으로)
+deactivate router
+
+== 2. WalkEnded 처리 → 기록 자동 저장(기록 묶음, 비동기) ==
+
+outbox -->> innerw : 아웃박스 중계로 WalkEnded 전달
+activate innerw
+innerw -> recsvc : 걷기 종료 사건 처리
+activate recsvc
+recsvc -> processed : 사건 번호 처리 여부 확인
+processed -> db : 처리한 사건 번호 조회
+db --> processed : 결과
+processed --> recsvc : 처음 처리 여부
+alt 이미 처리
+  recsvc --> innerw : 건너뜀
+else 처음 처리
+  recsvc -> recsvc : 두 휴대폰 값 고르기
+  note right of recsvc
+    두 휴대폰 값이 다를 때 규칙(11.2의 13, 가정):
+    - 걸은 시간 = 함께 시작 시각 ~ 나들이 종료 시각(서버 기록)
+    - 거리 = 두 휴대폰 값 가운데 작은 값(부풀림 방지)
+    - 한쪽 값만 있으면 그 값, 둘 다 없으면 빈칸(만든 수치 0건, NFR-D05)
+  end note
+  recsvc -> cheerq : 이 나들이에서 열린 응원 수 조회(같은 서비스 안 창구)
+  cheerq --> recsvc : 열린 응원 수
+  group 한 트랜잭션
+    recsvc -> recp : 나들이 기록 저장(코스 · 날짜 · 걸은 시간 · 거리 · 쉼 횟수, 두 분 공동)
+    recp -> db : 기록 행 추가(나들이 번호 고유 키, 나들이 둘 0건)
+    recsvc -> rsched : 참여자별 '저녁 질문 다시 알림' 예약 저장(UFR-WALK-230)
+    rsched -> db : 예약 표 행 추가
+    recsvc -> outbox : E-5 OutingFinished 기록\n(부부 번호 · 가명 번호 · 코스 ID · 끝까지 여부 · 쉼 횟수 · 열린 응원 수 · 날짜)
+    outbox -> db : 아웃박스 행 추가(사건 번호 = 나들이 번호 기반)
+    recsvc -> processed : 사건 번호 처리 완료 기록
+    processed -> db : 처리한 사건 번호 행 추가
+  end
+  recsvc --> innerw : 처리 완료
+end
+deactivate recsvc
+deactivate innerw
+note right of recp
+  늦게 도착한 다른 휴대폰 측정값(전파 복구 뒤)은
+  같은 규칙으로 기록을 고침. 후기 · 사진이 없어도 기록 유지
+end note
+
+== 3. E-5 발행(아웃박스 → 사건 주제) ==
+
+relayw -> relaysvc : 서비스 간 사건 중계 시작
+activate relaysvc
+relaysvc -> outbox : 미발행 서비스 간 사건 가져오기
+outbox -> db : 미발행 행을 잠그며 조회(다른 작업자가 잡은 행은 건너뜀)
+db --> outbox : E-5 사건
+outbox --> relaysvc : 사건 목록
+relaysvc -> pubp : 사건 발행(E-5 OutingFinished)
+activate pubp
+pubp -> topic : 주제에 발행
+topic --> pubp : 접수
+pubp --> relaysvc : 성공
+deactivate pubp
+relaysvc -> outbox : 사건 '발행됨' 표시
+outbox -> db : 아웃박스 행 수정
+deactivate relaysvc
+note over topic
+  구독: AI 추천(그 부부 재계산), 회원(공개 설정을 지킨 자녀 마침 · 쉼 횟수 · 응원 열림 문자, UFR-WALK-340).
+  최소 한 번 전달 → 받는 쪽이 나들이 번호로 중복 제거. 사건에 이름 · 전화번호 · 위치 · 화장실 · 누른 사람 없음
+  ('열린 응원 수'는 UFR-WALK-340을 위해 E-5 실림 정보에 더함, API 설계에서 확정)
+end note
+
+@enduml

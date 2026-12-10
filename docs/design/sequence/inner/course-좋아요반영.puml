@@ -1,0 +1,44 @@
+@startuml
+!theme mono
+
+title course - '이 길 좋았어요' 수 반영 (E-6 구독, UFR-CRSE-130)
+
+participant "코스 구독 대기열(E)" as q
+participant "CourseEventConsumer\n(presentation 작업자)" as cons
+participant "CourseLikeService\n(application)" as svc
+participant "ProcessedEventPort\n(ProcessedEventRepository)" as pep
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+database "course_db(E)" as db
+
+note over q, db
+  추억 상세의 ['이 길 좋았어요']는 나들이 서비스가 받아 '한 사람 한 코스 한 번'을 판정하고
+  E-6 CourseLiked(가명 번호 · 코스ID · 나들이 번호)를 발행함. 코스는 좋아요 수만 반영(Could, 시범 중).
+  좋아요 수는 규칙 순서 ④ 보조 기준과 메인 · 예정 카드 숫자에 쓰임
+end note
+
+q -->> cons : E-6 사건 꺼내기
+activate cons
+cons -> svc : 좋아요 반영 요청(코스ID, 사건 번호)
+activate svc
+svc -> pep : 처리한 사건 번호인지 확인
+activate pep
+pep -> db : 처리한 사건 번호 표 읽기
+db --> pep : 있음 · 없음
+pep --> svc : 확인 결과
+deactivate pep
+alt 처음 받은 사건
+  svc -> crsp : 좋아요 수 1 더하기 + 처리한 사건 번호 기록(한 트랜잭션)
+  activate crsp
+  crsp -> db : 코스 좋아요 수 1 증가
+  crsp -> db : 처리한 사건 번호 추가
+  deactivate crsp
+  note right of svc : 부부 두 분이 각자 누르면 사건 2건 → 2.\n같은 사건 재전달 → 증가 0
+else 이미 처리함
+  svc -> svc : 건너뜀
+end
+svc --> cons : 처리 완료
+deactivate svc
+cons -->> q : 확인 응답(삭제)
+deactivate cons
+
+@enduml

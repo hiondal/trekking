@@ -1,0 +1,67 @@
+@startuml
+!theme mono
+
+title outing - 후기 · 사진 포인트 적립 (UFR-WALK-220)
+
+box "나들이 서비스 - 응원포인트 묶음" #DDDDDD
+participant "Worker 진입점\n(InnerEventConsumer)" as innerw
+participant "PointAccrualService" as svc
+participant "domain\n(포인트 규칙)" as dom
+participant "ProcessedEventPort\n(MariaDbProcessedEvent)" as processed
+participant "PointLedgerPort\n(MariaDbPointLedger)" as pointp
+participant "ConfigPort\n(ConfigStoreReader)" as configp
+end box
+database "outing_db(E)" as db
+
+note over innerw, db
+  기록 묶음이 낸 서비스 안 사건 ReviewPosted · PhotoPosted를 아웃박스 중계로 받아 적립함.
+  응원포인트 묶음은 기록 묶음 표를 읽지 않음(사건에 실린 나들이 번호 · 사유만 씀, NFR-X04).
+  포인트는 돈이 아님(현금 교환 · 양도 · 환불 · 바깥 사용 없음, NFR-C11)
+end note
+
+== ReviewPosted · PhotoPosted 처리 ==
+
+[-->> innerw : ReviewPosted 또는 PhotoPosted\n(사건 번호, 나들이 번호, 부부 번호, 사유)
+activate innerw
+innerw -> svc : 적립 요청
+activate svc
+svc -> processed : 사건 번호 처리 여부 확인
+processed -> db : 처리한 사건 번호 조회
+db --> processed : 결과
+processed --> svc : 처음 처리 여부
+alt 이미 처리한 사건
+  svc --> innerw : 건너뜀
+else 처음 처리
+  svc -> pointp : (나들이, 사유) 적립 여부 · 나들이 포인트 합계 조회
+  pointp -> db : 포인트 통장에서 (나들이, 사유) 행 · 나들이별 합계 조회
+  db --> pointp : 결과
+  pointp --> svc : 이미 적립 여부 · 합계
+  svc -> configp : 사유별 점수 · 나들이 포인트 한도(설정값)
+  configp --> svc : 설정값
+  svc -> dom : 적립 점수 정하기
+  note right of dom
+    - (나들이, 사유)별 1회: 같은 요청 두 번 · 두 분이 각자 후기 → 한 번만
+    - 한도 −1 · 한도 → 적립, +1 → 넘는 몫 0점
+      + "오늘은 포인트를 다 받으셨어요" 안내 표시
+    - 사유는 '트래킹 후기' · '사진 등록'만.
+      걸은 거리 · 걸음 수 · 시간 · 화장실 0건(NFR-C05)
+  end note
+  dom --> svc : 적립 점수(0점 가능) · 안내 여부
+  group 한 트랜잭션
+    svc -> pointp : 통장 행 추가 + 포인트 요약 표 갱신
+    pointp -> db : (나들이, 사유) 고유 키로 행 추가, 부부 누적 합계 수정
+    svc -> processed : 사건 번호 처리 완료 기록
+    processed -> db : 처리한 사건 번호 행 추가
+  end
+  svc --> innerw : 처리 완료
+end
+deactivate svc
+deactivate innerw
+
+note over pointp
+  동시 3건 적립 시험: (나들이, 사유) 고유 키 + 요약 표 행 잠금으로 합계가 어긋나지 않음.
+  요약 표(Materialized View)는 통장 원장과 정기 대조.
+  누적 포인트 · 최근 사유와 점수 보기는 outing-추억이력조회 1단계
+end note
+
+@enduml

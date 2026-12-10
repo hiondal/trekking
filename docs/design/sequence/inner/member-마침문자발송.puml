@@ -1,0 +1,66 @@
+@startuml
+!theme mono
+
+title member - 나들이 마침 문자 발송 (UFR-WALK-340)
+
+participant "회원 구독 대기열(E)" as queue
+participant "작업자 진입점\n(EventConsumer)" as consumer
+participant "FinishNoticeService" as svc
+participant "ProcessedEventRepositoryPort\n(MariaDbProcessedEventRepository)" as processed
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+database "member_db(E)" as db
+
+note over queue, consumer
+  나들이 서비스가 발행한 OutingFinished(E-5)를 회원 구독 대기열에서 받음(비동기).
+  최소 한 번 전달 · 순서 보장 없음 전제
+end note
+
+queue -->> consumer : OutingFinished(E-5)\n(부부 번호, 끝까지 마쳤는지, 쉼 횟수, 날짜, 사건 번호)
+activate consumer
+consumer -> svc : 마침 안내 처리(사건 DTO)
+activate svc
+svc -> processed : 사건 번호 처리 여부 조회
+activate processed
+processed -> db : 처리한 사건 번호 표 조회
+db --> processed : 처리 여부
+processed --> svc : 처리 여부
+deactivate processed
+alt 이미 처리한 사건
+  svc --> consumer : 건너뜀
+else 처음 받은 사건
+  svc -> child : 부부 두 분의 수락된 자녀 · 공개 설정 조회
+  activate child
+  child -> db : 자녀 연결 표 · 공개 설정 표 조회('수락'만)
+  db --> child : 부모님별 · 자녀별 켠 항목
+  child --> svc : 부모님별 · 자녀별 켠 항목
+  deactivate child
+  loop 켠 항목이 하나 이상인 자녀마다
+    svc -> svc : 안내 문구 만들기(domain 규칙)
+    note right of svc
+      - 켠 항목만: 나들이 마침 여부, 끝난 뒤 '쉼' 횟수(응원 열림 정보는 E-5 실림 추가 필요, 가정)
+      - 쉼 횟수는 합계만, 화장실 · '우리 쉼' 누른 사람 구분 0건(NFR-C05)
+      - 위치 · 경로 · 체력 문구 0건(NFR-C06)
+      - 엄마만 공개 허용 → 엄마 정보만
+    end note
+    svc -> outbox : 그 자녀에게 마침 안내 문자 작업 적재
+    activate outbox
+    outbox -> db : 아웃박스 표에 추가
+    deactivate outbox
+  end
+  svc -> processed : 사건 번호 기록
+  activate processed
+  processed -> db : 처리한 사건 번호 표에 추가
+  deactivate processed
+  note over svc, db : 문자 작업 적재와 사건 번호 기록은 한 트랜잭션
+  svc --> consumer : 처리 완료
+end
+deactivate svc
+consumer -->> queue : 받음 확인(삭제)
+deactivate consumer
+note right of queue
+  정해진 횟수 넘게 실패하면 실패 대기열로 옮기고 경보함(NFR-V06).
+  걷는 중 실시간 안내 0건: 마침 사건을 받은 뒤에만 보냄
+end note
+
+@enduml

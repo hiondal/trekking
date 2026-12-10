@@ -1,0 +1,3085 @@
+openapi: 3.0.3
+info:
+  title: 코스 서비스(course) API
+  version: 1.0.0
+  description: |
+    쉬엄쉬엄(가칭 같이걷길) 코스 서비스 API 명세.
+    공공 코스 정보와 운영자가 현장에서 확인한 정보를 하나의 코스 모델로 합치고,
+    안전 규칙 필터로 걸러 메인 추천 · 코스 상세 · 예정 코스를 내어 줌.
+
+    - 설계 기준: 유저스토리 3.2(UFR-CRSE-010 ~ 130, AFR-CRSE-010 ~ 030), 내부 시퀀스 `course-*.puml` 14개,
+      외부 시퀀스 03 · 04 · 05, 논리 아키텍처(동기 S-2, 사건 E-3 · E-4), 시퀀스 설계 가정(SY-2, FL-1, EV-3)
+    - 백엔드: Python/FastAPI, Layered(DIP). 스키마명은 `application/models.py`의 pydantic DTO명과 같게 둠
+    - 태그 구분
+      - 공개(`Recommendation` · `Course` · `SavedCourse` · `PassInterest` · `ShelterReport`): API Gateway 경유,
+        Gateway가 부모님 토큰을 검증하고 클레임(부부 번호 · 사람 번호)만 넘김
+      - 운영자(`AdminCourse` · `AdminShelter` · `AdminControl`): API Gateway 경유, 운영자 토큰 + 역할 '코스 관리'
+      - 내부(`Internal`): API Gateway에 노출하지 않음. 나들이 서비스가 내부 서비스 인증으로만 부름(S-2)
+    - API가 없는 시나리오(사건 구독 · 정기 작업): 날씨 정기 갱신, 통제 정보 정기 갱신(정기 부분),
+      쉼터 확인 기한 매일 점검, 코스 묶음 발행(휴대폰은 CDN에서 판 번호 파일을 받음), 추천 결과 사본 저장(E-7 · E-8 · E-9),
+      좋아요 반영(E-6), 부부 정보 삭제(E-2)
+    - 코스가 발행하는 서비스 간 사건(E-3 · E-4)의 실림 정보는 `components/schemas`의 `...Event` 스키마로 정의함(경로 없음)
+    - 오류 응답은 4개 서비스 공통 모양(code · message · details · trace_id 모두 필수), 모든 응답에 X-Request-Id 헤더
+    - 추천 지역 인자는 이 API에 없음. 회원 서비스가 저장하고 코스는 동기 S-1로 읽기만 함(FL-1)
+servers:
+  - url: https://mock.swaggerhub.com/trekking/course-service/1.0.0
+    description: SwaggerHub Mock 서버
+  - url: http://localhost:{port}
+    description: 로컬 개발 서버(develop 포트표 8082, 컨테이너 안은 8000, docs/develop/dev-plan.md 1장)
+    variables:
+      port:
+        default: '8082'
+
+tags:
+  - name: Recommendation
+    description: '[공개] 메인 추천 카드 조회'
+  - name: Course
+    description: '[공개] 코스 상세(판단 요약 · 쉼터 · 통제 안내 · 출처)'
+  - name: SavedCourse
+    description: '[공개] 다음에 갈 길로 담기 · 메인 예정 코스'
+  - name: PassInterest
+    description: '[공개] 이용권 기능 관심 기록'
+  - name: ShelterReport
+    description: '[공개] 쉼터 · 화장실 현장 제보'
+  - name: AdminCourse
+    description: '[운영자] 사진 올리기 열쇠 · 시범 코스 등록'
+  - name: AdminShelter
+    description: '[운영자] 쉼터 재확인 목록 · 현장 재확인 등록'
+  - name: AdminControl
+    description: '[운영자] 통제 정보 수기 확인 등록'
+  - name: Health
+    description: '[운영 창구] 살아 있음 · 준비 확인(H-10, 인증 없음, Gateway 미노출)'
+  - name: Bundle
+    description: '[정적 파일 · G-1] 코스 묶음 · 설정 묶음 · 목록 파일 규격. 운영은 CDN, 로컬은 코스 서비스가 같은 경로로 내어 줌'
+  - name: Internal
+    description: '[내부] 서비스 간 동기 호출(S-2). Gateway 미노출'
+
+paths:
+  # ───── 운영 창구(H-10, develop 계약 보완) ─────
+  /health:
+    x-gateway-exposed: false
+    get:
+      tags: [Health]
+      summary: 살아 있음 확인(프로세스 응답 가능 여부만, 바깥 확인 없음)
+      description: |
+        [개발 중 계약 보완 H-10] 프로세스가 응답할 수 있는지만 확인함. DB · 대기열 · 바깥 서비스를 확인하지 않음.
+        API 프로세스 · 작업자 묶음 실행기 모두 같은 창구 규약(AI 추천 서비스 yaml과 같은 모양).
+      operationId: getHealth
+      x-user-story: NFR-COMM-040
+      x-controller: HealthRouter
+      x-design-change: H-10
+      security: []
+      responses:
+        '200':
+          description: 살아 있음
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: UP
+                service: course
+                version: 1.0.0
+                checked_at: '2026-12-12T05:00:00+09:00'
+  /ready:
+    x-gateway-exposed: false
+    get:
+      tags: [Health]
+      summary: 준비 확인(자기 DB · 자기 대기열만)
+      description: |
+        [개발 중 계약 보완 H-10] course_db 연결과 코스 구독 대기열(E-2 · E-6 · E-7 · E-8 · E-9 수신) 연결을 확인함.
+        모두 정상이면 200, 하나라도 실패하면 503. 바깥 서비스(문자 · 푸시 · 공공데이터 · LLM)는 넣지 않음(폴백이 있어 빼면 오판).
+      operationId: getReadiness
+      x-user-story: NFR-COMM-040
+      x-controller: HealthRouter
+      x-design-change: H-10
+      security: []
+      responses:
+        '200':
+          description: 준비됨
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: READY
+                checks:
+                  database: UP
+                  subscription_queue: UP
+                checked_at: '2026-12-12T05:00:00+09:00'
+        '503':
+          description: 준비 안 됨(DB 또는 대기열 연결 실패)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+
+  # ───────────────────────── 공개 API ─────────────────────────
+  /courses/recommendations:
+    get:
+      tags:
+        - Recommendation
+      summary: 메인 추천 카드 조회
+      description: |
+        메인을 열 때 추천 카드(최대 5장)를 돌려줌. AI 추천 서비스 · LLM 호출 0회.
+        1. 회원 S-1로 부부 걷기 조건(가명 번호 · 약한 쪽 체력 단계 · 추천 지역)을 읽음(제한 1초, 실패 시 기본 조건)
+        2. 지역 코스에 안전 필터 적용(통제 중 · 확인 불가 · 통제 정보 3일 초과 · 체력 한도 초과 제외)
+        3. 날씨 격자 저장값(Cache-Aside), 없거나 유효 시간 지나면 기상청 1회(남은 마감 안, 재시도 없음)
+        4. 추천 사본(Materialized View)이 있고 최신이면 사본 순서, 없거나 오래되면 규칙 순서(FR-014) 폴백
+        5. 카드별 문장 사본, 없거나 틀 종류면 그 카드만 문장 틀(FR-017)
+        응답의 `order_source` · `fallback_reason` · 카드별 `sentence_type`가 순서 출처와 문장 종류를 알려 줌.
+        지역이 없으면 `status=REGION_REQUIRED`(200). 화면 문구에 누가 약한지 드러내는 말 0건.
+      operationId: getMainRecommendations
+      x-user-story: UFR-CRSE-010, UFR-CRSE-020, UFR-CRSE-030a, UFR-CRSE-030b, UFR-CRSE-040
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      responses:
+        '200':
+          description: 추천 카드(지역 고르기 안내 · 맞는 길 없음 안내 포함)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationResponse'
+              examples:
+                aiView:
+                  summary: 추천 사본 순서 + 저장 문장
+                  value:
+                    status: RECOMMENDED
+                    region_code: SEOUL-NORTHEAST
+                    region_name: 서울 동북권
+                    order_source: AI_VIEW
+                    fallback_reason: null
+                    is_default_recommendation: false
+                    message: null
+                    weather:
+                      weather_status: FRESH
+                      weather_band: MILD
+                      season: AUTUMN
+                      base_time: '2026-12-11T08:00:00+09:00'
+                      has_severe_warning: false
+                      warning_types: []
+                      message: null
+                    cards:
+                      - rank: 1
+                        course_id: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+                        course_name: 북한산 둘레길 3구간
+                        distinguishing_name: 흰구름길
+                        photo_url: https://cdn.example.com/courses/7f3c2a10/cover.jpg
+                        reason_sentence: 쉼터 6곳이 평균 15분마다 있어 쉬며 걷기 좋아요
+                        sentence_type: AI
+                        like_count: 12
+                ruleFallback:
+                  summary: 사본 없음 → 규칙 순서 + 문장 틀, 날씨 못 불러옴
+                  value:
+                    status: RECOMMENDED
+                    region_code: SEOUL-NORTHEAST
+                    region_name: 서울 동북권
+                    order_source: RULE_FALLBACK
+                    fallback_reason: VIEW_MISSING
+                    is_default_recommendation: true
+                    message: null
+                    weather:
+                      weather_status: UNAVAILABLE
+                      weather_band: null
+                      season: AUTUMN
+                      base_time: null
+                      has_severe_warning: false
+                      warning_types: []
+                      message: 날씨를 못 불러와 기본 추천을 보여 드려요
+                    cards:
+                      - rank: 1
+                        course_id: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+                        course_name: 북한산 둘레길 3구간
+                        distinguishing_name: 흰구름길
+                        photo_url: https://cdn.example.com/courses/7f3c2a10/cover.jpg
+                        reason_sentence: 쉼터 6곳, 쉼터 사이 평균 15분
+                        sentence_type: TEMPLATE
+                        like_count: 0
+                regionRequired:
+                  summary: 추천 지역 없음
+                  value:
+                    status: REGION_REQUIRED
+                    region_code: null
+                    region_name: null
+                    order_source: null
+                    fallback_reason: null
+                    is_default_recommendation: false
+                    message: 걷고 싶은 지역을 골라 주세요
+                    weather: null
+                    cards: []
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /courses/saved:
+    get:
+      tags:
+        - SavedCourse
+      summary: 메인 예정 코스 조회
+      description: |
+        부부가 담은 예정 코스를 가까운 날 순(같은 날은 담은 순서, 날짜 없는 코스는 아래)으로 돌려줌.
+        이유 문장은 예정 날짜 날씨 구간의 저장 문장을 그대로 읽고(LLM 호출 0회), 없으면 그 카드만 문장 틀.
+        담은 뒤 통제 상태가 바뀐 코스는 목록에서 지우지 않고 `control_alert`로 알림.
+        첫 나들이 "오늘 걷기 좋은 길" 큰 카드는 휴대폰이 나들이 이력과 메인 추천 1위를 합쳐 만듦(FL-9).
+      operationId: getSavedCourses
+      x-user-story: UFR-CRSE-050
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      responses:
+        '200':
+          description: 예정 코스 목록(0개면 빈 목록)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedCourseListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /courses/interests:
+    post:
+      tags:
+        - PassInterest
+      summary: 이용권 기능 관심 기록
+      description: |
+        코스 상세 아래 '이용권이 되면 쓸 수 있는 기능' 안내에서 [관심 있어요]를 누르면 부부 · 기능 이름을 기록함.
+        (부부 번호, 기능 코드) 고유 키로 한 번만 기록하고, 이미 있어도 같은 200 응답. 결제 화면 · 결제 정보 입력 0건.
+      operationId: recordPassInterest
+      x-user-story: UFR-CRSE-110
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PassInterestRequest'
+      responses:
+        '200':
+          description: 관심 기록됨(이미 있어도 같은 응답)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PassInterestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /courses/{course_id}:
+    get:
+      tags:
+        - Course
+      summary: 코스 상세 조회
+      description: |
+        판단 요약(거리 · 약한 쪽 기준 예상 걷는 시간 · 오르막과 계단 · 이유 문장 + 확인된 수치 표),
+        쉼터 목록(종류 · 이름 · 순서 · 마지막 확인 날짜 · 확인 기한 상태 · 이용 상태),
+        통제 안내(출처별 마지막 확인 시각 · 공식 사이트), 출처 · 공공누리 표시, 이용권 안내 블록을 돌려줌.
+        회원 S-1 실패 시 가장 보수적 체력 단계로 예상 시간을 계산함. LLM 호출 0회.
+        확인 안 된 수치는 `verification_status=UNCONFIRMED`로 내려 화면이 '미확인'으로 보임(NFR-D05).
+        지도 그림은 휴대폰의 지도 SDK가 그림(서버 거치지 않음).
+      operationId: getCourseDetail
+      x-user-story: UFR-CRSE-060, UFR-CRSE-070, UFR-CRSE-080, UFR-CRSE-030b
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      responses:
+        '200':
+          description: 코스 상세
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/CourseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /courses/{course_id}/saved:
+    put:
+      tags:
+        - SavedCourse
+      summary: 다음에 갈 길로 담기
+      description: |
+        코스를 부부 단위로 담음(배우자 메인에도 보임). (부부 번호, 코스ID) 고유 키라 같은 코스를 다시 담으면
+        한 건으로 두고 날짜 · 담은 시각만 바꿈(PUT 멱등). 날짜는 선택이며 오늘 이전 날짜는 400.
+      operationId: saveCourse
+      x-user-story: UFR-CRSE-090
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveCourseRequest'
+      responses:
+        '200':
+          description: 담음(새로 담기 · 날짜 변경 모두)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveCourseResponse'
+        '400':
+          description: 지난 날짜 · 형식 오류
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: PAST_DATE_NOT_ALLOWED
+                message: 지난 날짜는 고를 수 없어요. 날짜를 다시 골라 주세요
+                details: []
+                trace_id: 3b1f2c9e8a7d4f10
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/CourseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /courses/{course_id}/shelters/{shelter_id}/reports:
+    post:
+      tags:
+        - ShelterReport
+      summary: 쉼터 · 화장실 현장 제보
+      description: |
+        쉼터 상세의 [잠겼어요] · [없어졌어요]. 전파가 없으면 휴대폰 대기열에 두었다가 같은 `report_id`로 다시 보냄.
+        - 같은 `report_id` 재전송: 다시 세지 않고 같은 201 응답(멱등)
+        - 같은 쉼터 · 같은 종류의 처리 전 제보가 있으면 횟수만 1 더함
+        - 제보만으로 쉼터 상태를 바꾸지 않음(운영자 재확인 뒤 바뀜). 제보에 부부 번호를 남기지 않음
+      operationId: reportShelter
+      x-user-story: UFR-CRSE-120
+      x-controller: CourseRouter
+      security:
+        - parentAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - $ref: '#/components/parameters/ShelterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShelterReportRequest'
+      responses:
+        '201':
+          description: 접수됨(재전송도 같은 응답)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShelterReportResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ShelterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ───── 코스 · 설정 묶음 정적 파일(G-1, develop 계약 보완) ─────
+  /bundles/manifest.json:
+    get:
+      tags: [Bundle]
+      summary: 묶음 목록 파일 받기
+      description: |
+        [개발 중 계약 보완 G-1 · 정적 파일] 휴대폰은 이 목록만 짧은 주기로 받아 판 번호를 비교하고 새 판만 내려받음(12.4.2).
+        - 운영: CDN(S3 + CloudFront) `{CDN_BASE_URL}/bundles/manifest.json`, 목록만 짧은 캐시
+        - 로컬: 코스 서비스가 BUNDLE_LOCAL_DIR 폴더를 같은 경로로 내어 줌(BUNDLE_STATIC_ENABLED=true일 때만, 운영 꺼짐)
+        - 개인정보 없음(공개 코스 정보 · 설정값만), 인증 없음
+      operationId: getBundleManifest
+      x-user-story: UFR-CRSE-100
+      x-controller: BundleStaticFiles
+      x-design-change: G-1
+      x-static-file: true
+      security: []
+      responses:
+        '200':
+          description: 목록 파일
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleManifest'
+        '404':
+          description: 아직 발행한 묶음 없음
+  /bundles/courses/{course_id}/{bundle_version}.json:
+    get:
+      tags: [Bundle]
+      summary: 코스 묶음 vN 받기
+      description: |
+        [개발 중 계약 보완 G-1 · 정적 파일] 경로 · 쉼터 · 접근로 · 표준시간 · 일몰 · 통제 상태를 담은 판 번호 파일(5MB 이하, NFR-P08).
+        판 번호 파일은 바뀌지 않음(긴 캐시). 휴대폰은 임시 파일로 받아 목록의 sha256으로 검증한 뒤 원자적 교체, 걷는 중 교체 금지.
+        화면 12 · 13 · 15 · 20 · 23 · 24가 이 파일로 휴대폰 안 계산(서버 호출 없음)
+      operationId: getCourseBundle
+      x-user-story: UFR-CRSE-100, UFR-WALK-040, UFR-WALK-140
+      x-controller: BundleStaticFiles
+      x-design-change: G-1
+      x-static-file: true
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - name: bundle_version
+          in: path
+          required: true
+          description: 코스 묶음 판 번호
+          schema:
+            type: integer
+            minimum: 1
+            example: 14
+      responses:
+        '200':
+          description: 코스 묶음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseBundle'
+        '404':
+          description: 없는 코스 · 판
+  /bundles/config/{config_version}.json:
+    get:
+      tags: [Bundle]
+      summary: 설정 묶음 vN 받기
+      description: |
+        [개발 중 계약 보완 G-1 · 정적 파일] 판정 설정값 · 지역 목록 · 세 가지 질문 · 응원 문구를 담은 판 번호 파일.
+        함께 걷기 시작 때 나들이에 설정 판을 고정(OutingReadyResponse.config_version). 값은 설정 표 시드에서 만듦(하드코딩 금지)
+      operationId: getConfigBundle
+      x-user-story: UFR-CRSE-100, NFR-COMM-070a
+      x-controller: BundleStaticFiles
+      x-design-change: G-1
+      x-static-file: true
+      security: []
+      parameters:
+        - name: config_version
+          in: path
+          required: true
+          description: 설정 묶음 판 번호
+          schema:
+            type: integer
+            minimum: 1
+            example: 7
+      responses:
+        '200':
+          description: 설정 묶음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigBundle'
+        '404':
+          description: 없는 판
+
+  # ───────────────────────── 운영자 API ─────────────────────────
+  /admin/photos/upload-keys:
+    post:
+      tags:
+        - AdminCourse
+      summary: 사진 올리기 열쇠 발급(Valet Key)
+      description: |
+        코스 등록 · 쉼터 재확인에 쓸 사진을 운영자 웹이 사진 저장소에 직접 올리도록,
+        파일 하나 범위 · 짧은 기한의 서명된 올리기 주소와 사진 키를 발급함.
+      operationId: issuePhotoUploadKeys
+      x-user-story: AFR-CRSE-010, AFR-CRSE-020
+      x-controller: AdminCourseRouter
+      security:
+        - operatorAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhotoUploadKeyRequest'
+      responses:
+        '200':
+          description: 올리기 열쇠 목록
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoUploadKeyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /admin/courses:
+    post:
+      tags:
+        - AdminCourse
+      summary: 시범 코스 등록
+      description: |
+        걸은 경로 파일(GPX)과 코스 정보(쉼터 · 화장실 · 쉴곳 사이 표준 이동시간 · 접근로 · 사진 키 · 확인한 사람 · 날짜 ·
+        잰 계절 · 통제 정보 출처 목록)를 받아 등록 검사 뒤 코스 모델로 저장함.
+        - 검사: 쉴곳 사이 41분부터 막음(39 · 40분 통과), 표준시간 · 접근로 누락 막음, 코스 밖 화장실은 접근로 있는 곳만 후보,
+          값마다 확인한 사람 · 날짜 필수, 같은 이름 코스는 구별 이름 요구, 통제 정보 출처 목록이 비면 막음
+        - 통과: 상태 '코스가 등록됨', 안쪽 사건 CourseChanged → 코스 묶음 발행 + E-3 추천 후보 발행
+        - 탈락: 422와 모자란 구간 목록. 등록 시도 · 탈락 사유도 조작 기록에 남김(AFR-COMM-010)
+      operationId: registerCourse
+      x-user-story: AFR-CRSE-010
+      x-controller: AdminCourseRouter
+      security:
+        - operatorAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CourseRegistrationForm'
+            encoding:
+              payload:
+                contentType: application/json
+              gpx_file:
+                contentType: application/gpx+xml, application/xml
+      responses:
+        '201':
+          description: 코스가 등록됨
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: 경로 파일 크기 초과
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FILE_TOO_LARGE
+                message: 경로 파일이 너무 커요. 5MB 이하로 올려 주세요
+                details: []
+                trace_id: 3b1f2c9e8a7d4f10
+        '422':
+          description: 등록 검사 탈락(어느 구간이 무엇이 모자란지)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseValidationErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /admin/courses/{course_id}/control-checks:
+    post:
+      tags:
+        - AdminControl
+      summary: 통제 정보 수기 확인 등록
+      description: |
+        기계로 받을 수 없는 출처(지자체 둘레길 폐쇄 등)를 운영자가 공식 공지로 확인해 등록함.
+        출처는 그 코스의 통제 정보 출처 목록 안이어야 함. 등록 뒤 코스 통제 상태를
+        '통제 중 · 통제 없음(확인 시각) · 확인 불가' 가운데 하나로 다시 판정하고, 바뀌었으면 CourseChanged를 적재함.
+        확인한 사람 · 시각 · 출처 주소를 남기고 조작 기록에 씀.
+      operationId: registerControlCheck
+      x-user-story: AFR-CRSE-030
+      x-controller: AdminCourseRouter
+      security:
+        - operatorAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlCheckRequest'
+      responses:
+        '200':
+          description: 통제 상태 확정
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlCheckResponse'
+        '400':
+          description: 코스 출처 목록 밖 출처 · 주소 형식 오류
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: SOURCE_NOT_IN_COURSE
+                message: 이 코스에 이어진 통제 정보 출처가 아니에요
+                details:
+                  - field: source_type
+                    reason: NOT_IN_COURSE_SOURCES
+                trace_id: 3b1f2c9e8a7d4f10
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CourseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /admin/control-status:
+    get:
+      tags:
+        - AdminControl
+      summary: 통제 출처 상태 · 코스별 통제 상태 보기
+      description: |
+        [개발 중 계약 보완 G-5] 운영자 화면 63의 위 두 표를 채움.
+        - 출처별 마지막 성공 시각(source_fetch_result · control_source)과 '오래됨'(설정값 3일 넘음 → 통제 의심 길 추천 제외 중) 표시
+        - 코스별 통제 상태 · 확인 방법 · 상태 바뀐 시각. 상태가 바뀐 길이 맨 위(정렬은 서버)
+        - 표 추가 없음(기존 표 읽기만)
+      operationId: getControlStatusOverview
+      x-user-story: AFR-CRSE-030
+      x-controller: AdminCourseRouter
+      x-design-change: G-5
+      security:
+        - operatorAuth: []
+      responses:
+        '200':
+          description: 출처 · 코스 통제 상태
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlStatusOverviewResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /admin/shelters/recheck-list:
+    get:
+      tags:
+        - AdminShelter
+      summary: 쉼터 재확인 목록 조회
+      description: |
+        처리 전 제보가 들어온 쉼터(기한과 상관없이 맨 위)와 확인 기한(6개월)이 지나 '다시 확인 중'인 쉼터를
+        기한 지난 날 순으로 돌려줌. 마지막 확인 3개월 안 비율(목표 90%, NFR-D02)을 함께 보임.
+        기한 지남 표시는 매일 점검 작업(API 없음)이 미리 해 둠.
+      operationId: getShelterRecheckList
+      x-user-story: AFR-CRSE-020
+      x-controller: AdminCourseRouter
+      security:
+        - operatorAuth: []
+      responses:
+        '200':
+          description: 재확인 목록
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShelterRecheckListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /admin/shelters/{shelter_id}/rechecks:
+    post:
+      tags:
+        - AdminShelter
+      summary: 쉼터 현장 재확인 등록
+      description: |
+        현장 확인 날짜 · 이용 가능 여부 · 사진 키(먼저 사진 저장소에 올린 것) · 처리할 제보 ID를 받아
+        쉼터를 '재확인됨'으로 바꾸고 관련 제보를 처리 완료로 표시함. 사진 키가 저장소에 없으면 422(사진 없이 등록 막음).
+        CourseChanged(까닭: 쉼터 재확인)를 적재해 묶음을 다시 발행함. '이용 불가'면 다음 묶음에서 화장실 찾기 후보에서 빠짐.
+      operationId: registerShelterRecheck
+      x-user-story: AFR-CRSE-020
+      x-controller: AdminCourseRouter
+      security:
+        - operatorAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ShelterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShelterRecheckRequest'
+      responses:
+        '200':
+          description: 재확인됨
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShelterRecheckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ShelterNotFound'
+        '422':
+          description: 사진 없음(사진 키가 저장소에 없음)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: PHOTO_REQUIRED
+                message: 사진을 올려 주세요
+                details:
+                  - field: photo_keys
+                    reason: NOT_UPLOADED
+                trace_id: 3b1f2c9e8a7d4f10
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # ───────────────────────── 내부 API ─────────────────────────
+  /internal/courses/{course_id}/departure-check:
+    get:
+      tags:
+        - Internal
+      summary: 함께 걷기 출발 가능 여부 확인(S-2)
+      description: |
+        나들이 서비스가 함께 걷기 시작 때 1번만 부르는 내부 창구(나들이 쪽 제한 1초). API Gateway에 노출하지 않음.
+        저장값만 읽어(바깥 호출 0회) 1초 안에 응답함.
+        - '통제 중' · '확인 불가' · 통제 정보 확인 시각이 기준(3일) 밖 → `departure_allowed=false`
+        - 휴대폰 묶음 판 번호가 현재 판보다 낮으면 `redownload_recommended=true`
+        - 저장된 기상 특보 여부를 실음(SY-2). 특보는 시작을 막지 않고 나들이가 한 번 더 물음
+        - 쉼터 확인 기한 넘김 여부(`has_overdue_shelter`)를 실음(논리 아키텍처 S-2 응답)
+        - 코스명 · 구별 이름을 실음(나들이가 시작 때 고정해 결과 · 추억 화면에 씀)
+        실패 · 시간 초과 시 나들이는 휴대폰 묶음의 통제 상태 · 마지막 확인 시각으로 판정함.
+      operationId: checkDeparture
+      x-user-story: UFR-WALK-010, UFR-CRSE-080, UFR-CRSE-100
+      x-controller: InternalCourseRouter
+      security:
+        - serviceAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+        - $ref: '#/components/parameters/BundleVersion'
+      responses:
+        '200':
+          description: 출발 확인 결과
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepartureCheckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CourseNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    parentAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        부모님 접근 토큰(회원 서비스 발급, 간편 핀 로그인). API Gateway가 검증 · 기기 폐기 목록을 반영하고
+        클레임(부부 번호 couple_id · 사람 번호 person_id)만 코스 서비스에 넘김. 코스 서비스는 토큰을 다시 검증하지 않음
+    operatorAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 운영자 토큰(외부 인증 + 역할). API Gateway가 역할 '코스 관리'만 통과시키고 운영자 ID를 클레임으로 넘김
+    serviceAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 내부 서비스 인증 토큰(호출 서비스 식별). S-2는 나들이 서비스만 허용, 다른 호출 서비스는 403
+
+  headers:
+    XRequestId:
+      description: |
+        요청 추적 번호. 모든 응답(성공 · 오류)에 실림. 요청에 X-Request-Id가 있으면 그 값을, 없으면 새로 만든 값을 돌려줌.
+        오류 응답 본문의 trace_id와 같은 값
+      schema:
+        type: string
+        example: 3b1f2c9e8a7d4f10
+
+  parameters:
+    CourseId:
+      name: course_id
+      in: path
+      required: true
+      description: 코스 ID
+      schema:
+        type: string
+        format: uuid
+        example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+    ShelterId:
+      name: shelter_id
+      in: path
+      required: true
+      description: 쉼터 ID(화장실 · 벤치 · 그늘 · 찻집 공통)
+      schema:
+        type: string
+        format: uuid
+        example: 2d9e4b77-1c3a-4f6e-8b0d-5a6c7e8f9a01
+    BundleVersion:
+      name: bundle_version
+      in: query
+      required: true
+      description: 휴대폰이 가진 코스 묶음 판 번호(내려받지 않았으면 0)
+      schema:
+        type: integer
+        minimum: 0
+        example: 14
+
+  responses:
+    BadRequest:
+      description: 요청 형식 오류
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INVALID_REQUEST
+            message: 요청 내용을 다시 확인해 주세요
+            details:
+              - field: report_type
+                reason: NOT_ALLOWED_VALUE
+            trace_id: 3b1f2c9e8a7d4f10
+    Unauthorized:
+      description: 인증 정보 없음 · 만료(Gateway 클레임 누락 포함)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: 다시 들어와 주세요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+    Forbidden:
+      description: 권한 없음(운영자 역할 · 호출 서비스 불일치)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: FORBIDDEN
+            message: 이 기능을 쓸 권한이 없어요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+    CourseNotFound:
+      description: 코스 없음 또는 등록 상태 아님
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: COURSE_NOT_FOUND
+            message: 찾는 길이 없어요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+    ShelterNotFound:
+      description: 쉼터 없음(그 코스에 없는 쉼터 포함)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: SHELTER_NOT_FOUND
+            message: 찾는 쉼터가 없어요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+    InternalServerError:
+      description: 서버 내부 처리 실패. 화면에는 "오류가 났어요" 대신 다시 해 보기 안내를 보임(14.4 문구표)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INTERNAL_ERROR
+            message: 잠시 뒤 다시 해 주세요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+    ServiceUnavailable:
+      description: 바깥 서비스(사진 저장소 등) 멈춤 · 차단기 열림
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: DEPENDENCY_UNAVAILABLE
+            message: 잠시 뒤 다시 해 주세요
+            details: []
+            trace_id: 3b1f2c9e8a7d4f10
+
+  schemas:
+    # ───────────── 공통 ─────────────
+    ErrorResponse:
+      type: object
+      description: |
+        공통 오류 응답(4개 서비스 통일 모양). message는 화면에 그대로 보여도 되는 쉬운 존댓말.
+        details는 칸별 오류가 없으면 빈 목록, trace_id는 응답 헤더 X-Request-Id와 같은 값
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: 오류 코드(대문자 스네이크)
+          example: COURSE_NOT_FOUND
+        message:
+          type: string
+          description: 사용자 · 운영자용 안내 문구
+          example: 찾는 길이 없어요
+        details:
+          type: array
+          description: 칸별 오류 상세
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+        trace_id:
+          type: string
+          description: 추적 번호(로그 대조용)
+          example: 3b1f2c9e8a7d4f10
+    ErrorDetail:
+      type: object
+      required:
+        - field
+        - reason
+      properties:
+        field:
+          type: string
+          description: 문제 칸 이름
+          example: planned_date
+        reason:
+          type: string
+          description: 사유 코드
+          example: PAST_DATE
+    RegionCode:
+      type: string
+      description: 추천 지역 코드(지역 목록은 회원 서비스 · 설정 묶음과 같은 값, 회원 yaml RegionCode와 같은 형식)
+      pattern: '^[A-Z0-9-]{2,32}$'
+      example: SEOUL-NORTHEAST
+    Season:
+      type: string
+      description: 계절
+      enum:
+        - SPRING
+        - SUMMER
+        - AUTUMN
+        - WINTER
+      example: AUTUMN
+    WeatherBand:
+      type: string
+      description: |
+        날씨 구간(기상청 원본이 아닌 코스 서비스 판정 값). 값 목록은 AI 서비스 설계와 함께 확정(가정)
+      enum:
+        - MILD
+        - HOT
+        - COLD
+        - RAINY
+        - WINDY
+      example: MILD
+    WarningType:
+      type: string
+      description: 기상 특보 종류(폭우 · 강풍 · 폭염)
+      enum:
+        - HEAVY_RAIN
+        - STRONG_WIND
+        - HEAT_WAVE
+      example: HEAT_WAVE
+    ControlStatus:
+      type: string
+      description: 코스 통제 상태 세 가지(통제 중 · 통제 없음 · 확인 불가, AFR-CRSE-030)
+      enum:
+        - CONTROLLED
+        - NOT_CONTROLLED
+        - UNVERIFIABLE
+      example: NOT_CONTROLLED
+    ControlSourceType:
+      type: string
+      description: 통제 정보 출처(산불 입산통제구역 · 국립공원 탐방로 통제 · 지자체 둘레길 폐쇄)
+      enum:
+        - FOREST_FIRE_RESTRICTION
+        - NATIONAL_PARK_TRAIL
+        - LOCAL_TRAIL_CLOSURE
+      example: FOREST_FIRE_RESTRICTION
+    ShelterType:
+      type: string
+      description: 쉼터 종류(화장실 · 벤치 · 그늘 · 찻집). 휴대폰이 모양 + 글자 이름 아이콘으로 그림(NFR-U05)
+      enum:
+        - TOILET
+        - BENCH
+        - SHADE
+        - TEAHOUSE
+      example: TOILET
+    ShelterAvailability:
+      type: string
+      description: 쉼터 이용 상태(이용 가능 · 이용 불가 · 미확인)
+      enum:
+        - AVAILABLE
+        - UNAVAILABLE
+        - UNCONFIRMED
+      example: AVAILABLE
+    ShelterCheckStatus:
+      type: string
+      description: 확인 기한 상태. 마지막 확인 뒤 6개월 +1일부터 RECHECKING('다시 확인 중'). RECHECKED는 현장 재확인 직후
+      enum:
+        - CONFIRMED
+        - RECHECKING
+        - RECHECKED
+      example: CONFIRMED
+    SentenceType:
+      type: string
+      description: |
+        보인 이유 문장 종류(AI 추천 API E-9 `sentence_type`과 같은 값). AI = LLM으로 미리 만들어 검사를 통과한 저장 문장,
+        TEMPLATE = 문장 틀("쉼터 n곳, 쉼터 사이 평균 m분"). COMPARISON_TEMPLATE = 비교 묶음에 배정된 부부에게 보인 문장 틀
+        (AI 추천 E-7 RankedCourse.sentence_type과 같은 값). 문장 없음 · 사본 폴백은 TEMPLATE으로 보이고
+        까닭은 측정 사건(NFR-COMM-080a)에만 남김
+      enum:
+        - AI
+        - TEMPLATE
+        - COMPARISON_TEMPLATE
+      example: AI
+    TemplateReason:
+      type: string
+      nullable: true
+      description: |
+        이유 문장 틀 사유(AI 추천 E-9 `template_reason`과 같은 9값, 클로니 결정 B 2026-12-11). AI 문장이면 null.
+        코스는 E-9 수신 사본(reason_sentence)에만 저장하고 화면 응답에는 싣지 않음(까닭은 측정 사건에만).
+        VALIDATION_* 4종: 출력 검사 탈락, GENERATION_FAILED · CIRCUIT_OPEN · COST_LIMIT: 생성 실패 · 차단 · 비용 상한,
+        RAG(사용자 결정으로 변경(2026-12-11)): NO_EVIDENCE 근거 0건 · '근거 없음' 응답, CITATION_FAILED 인용 검증 실패
+      enum:
+        - VALIDATION_LENGTH
+        - VALIDATION_NUMBER
+        - VALIDATION_FORBIDDEN_WORD
+        - VALIDATION_FACILITY_NAME
+        - GENERATION_FAILED
+        - CIRCUIT_OPEN
+        - COST_LIMIT
+        - NO_EVIDENCE
+        - CITATION_FAILED
+        - null
+      example: NO_EVIDENCE
+    VerificationStatus:
+      type: string
+      description: 값 확인 여부(확인됨 · 미확인). 미확인이면 화면에 '미확인'으로 보이고 값은 null(NFR-D05)
+      enum:
+        - CONFIRMED
+        - UNCONFIRMED
+      example: CONFIRMED
+    SlopeLevel:
+      type: string
+      description: 오르막 · 계단 정도(낮음 · 보통 · 높음 · 미확인)
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+        - UNCONFIRMED
+      example: LOW
+    MeasuredNumber:
+      type: object
+      description: 확인 여부가 붙은 수치. 확인 안 된 값은 지어내지 않고 value=null
+      required:
+        - verification_status
+      properties:
+        value:
+          type: number
+          nullable: true
+          description: 값(단위는 칸 이름에 따름)
+          example: 6.2
+        verification_status:
+          $ref: '#/components/schemas/VerificationStatus'
+    GeoPoint:
+      type: object
+      required:
+        - lat
+        - lng
+      properties:
+        lat:
+          type: number
+          format: double
+          description: 위도
+          example: 37.6584
+        lng:
+          type: number
+          format: double
+          description: 경도
+          example: 126.9779
+
+    # ───────────── 메인 추천 ─────────────
+    RecommendationResponse:
+      type: object
+      description: 메인 추천 카드 응답. 누가 약한지 드러내는 칸 · 문구 0건
+      required:
+        - status
+        - is_default_recommendation
+        - cards
+      properties:
+        status:
+          type: string
+          description: |
+            RECOMMENDED = 추천 카드 있음, REGION_REQUIRED = 추천 지역 없음('지역 고르기' 큰 카드 1개),
+            NO_MATCHING_COURSE = 안전 필터 통과 0개("이 지역에 지금 맞는 길이 없어요" + 다른 지역 고르기)
+          enum:
+            - RECOMMENDED
+            - REGION_REQUIRED
+            - NO_MATCHING_COURSE
+          example: RECOMMENDED
+        region_code:
+          allOf:
+            - $ref: '#/components/schemas/RegionCode'
+          nullable: true
+        region_name:
+          type: string
+          nullable: true
+          description: 추천 지역 이름. S-1은 코드만 주고, 코스 서비스가 자기 지역 코드표(코드 → 이름)로 채움
+          example: 서울 동북권
+        order_source:
+          type: string
+          nullable: true
+          description: |
+            순서 출처(AI Pipeline 원칙의 source 메타데이터 취지). AI_VIEW = 추천 사본(E-7 저장분) 순서,
+            RULE_FALLBACK = 규칙 순서(FR-014). 카드가 없으면 null
+          enum:
+            - AI_VIEW
+            - RULE_FALLBACK
+          example: AI_VIEW
+        fallback_reason:
+          type: string
+          nullable: true
+          description: |
+            규칙 순서로 넘어간 까닭. VIEW_MISSING = 사본 없음, VIEW_STALE = 계산 시각이 오래됨 기준(설정값, A-12) 밖,
+            CANDIDATE_VERSION_OLD = 사본의 E-7 `input_version.candidate_version`이 현재 지역 후보 판보다 낮음,
+            MEMBER_UNAVAILABLE = 회원 S-1 실패(기본 조건 적용, 사본 조회 생략)
+          enum:
+            - VIEW_MISSING
+            - VIEW_STALE
+            - CANDIDATE_VERSION_OLD
+            - MEMBER_UNAVAILABLE
+          example: null
+        is_default_recommendation:
+          type: boolean
+          description: 기본 추천(FR-017) 여부. S-1 실패 또는 날씨를 못 불러와 날씨 빼고 추천한 경우 true
+          example: false
+        message:
+          type: string
+          nullable: true
+          description: 카드 대신 보일 안내 문구(REGION_REQUIRED · NO_MATCHING_COURSE)
+          example: null
+        weather:
+          allOf:
+            - $ref: '#/components/schemas/WeatherNotice'
+          nullable: true
+        cards:
+          type: array
+          maxItems: 5
+          description: 추천 카드(순위 순, 최대 5장)
+          items:
+            $ref: '#/components/schemas/RecommendationCard'
+    RecommendationCard:
+      type: object
+      required:
+        - rank
+        - course_id
+        - course_name
+        - reason_sentence
+        - sentence_type
+        - like_count
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: 순위
+          example: 1
+        course_id:
+          type: string
+          format: uuid
+          description: 코스 ID
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          description: 코스명
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          description: 같은 이름 코스를 가르는 구별 이름
+          example: 흰구름길
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+          description: 대표 사진 주소
+          example: https://cdn.example.com/courses/7f3c2a10/cover.jpg
+        reason_sentence:
+          type: string
+          maxLength: 40
+          description: 이유 문장(1문장 40자 이내 존댓말). 카드별 폴백(다른 카드 문장 유지)
+          example: 쉼터 6곳이 평균 15분마다 있어 쉬며 걷기 좋아요
+        sentence_type:
+          $ref: '#/components/schemas/SentenceType'
+        like_count:
+          type: integer
+          minimum: 0
+          description: '"이 길 좋았어요" 수'
+          example: 12
+    WeatherNotice:
+      type: object
+      description: 날씨 안내 블록. 특보가 있으면 화면 맨 위에 "오늘은 쉬어 가요", 추천은 그 아래
+      required:
+        - weather_status
+        - has_severe_warning
+      properties:
+        weather_status:
+          type: string
+          description: |
+            FRESH = 유효 시간 안 저장값 또는 방금 받은 값, CACHED = 기상청 실패로 유효 시간 안 마지막 저장값('○시 기준' 표시),
+            UNAVAILABLE = 저장값 없음(날씨 빼고 추천 + "날씨를 못 불러와 기본 추천을 보여 드려요"),
+            EXPIRED = 저장값이 유효 시간(기본 3시간) 넘음(고정 문구, 특보 없음으로 오해 0건)
+          enum:
+            - FRESH
+            - CACHED
+            - UNAVAILABLE
+            - EXPIRED
+          example: FRESH
+        weather_band:
+          allOf:
+            - $ref: '#/components/schemas/WeatherBand'
+          nullable: true
+        season:
+          $ref: '#/components/schemas/Season'
+        base_time:
+          type: string
+          format: date-time
+          nullable: true
+          description: 날씨 기준 시각('○시 기준' 표시용)
+          example: '2026-12-11T08:00:00+09:00'
+        has_severe_warning:
+          type: boolean
+          description: 폭우 · 강풍 · 폭염 특보 여부
+          example: false
+        warning_types:
+          type: array
+          description: 내린 특보 종류
+          items:
+            $ref: '#/components/schemas/WarningType'
+        message:
+          type: string
+          nullable: true
+          description: 날씨 안내 문구(특보 · 대체 동작 때)
+          example: 오늘 날씨를 확인하지 못했어요. 출발 전에 기상청에서 확인해 주세요
+
+    # ───────────── 코스 상세 ─────────────
+    CourseDetailResponse:
+      type: object
+      description: 코스 상세 응답(판단 요약 · 쉼터 목록 · 통제 안내 · 출처 · 이용권 안내)
+      required:
+        - course_id
+        - course_name
+        - summary
+        - shelters
+        - control_notice
+        - attributions
+        - pass_feature_guide
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          example: 흰구름길
+        region_code:
+          $ref: '#/components/schemas/RegionCode'
+        photo_urls:
+          type: array
+          description: 코스 사진 주소
+          items:
+            type: string
+            format: uri
+          example:
+            - https://cdn.example.com/courses/7f3c2a10/cover.jpg
+        route_polyline:
+          type: string
+          description: 지도에 그릴 경로 요약 선(단순화한 좌표의 인코딩 문자열). 전체 경로는 코스 묶음에 있음
+          example: _p~iF~ps|U_ulLnnqC_mqNvxq`@
+        summary:
+          $ref: '#/components/schemas/CourseSummary'
+        shelters:
+          type: array
+          description: 쉼터 목록(코스 순서대로)
+          items:
+            $ref: '#/components/schemas/ShelterItem'
+        control_notice:
+          $ref: '#/components/schemas/ControlNotice'
+        attributions:
+          type: array
+          description: 출처 · 이용 조건 고정 자리(공공 데이터로 만든 정보가 있는 코스 100%, NFR-D01)
+          items:
+            $ref: '#/components/schemas/DataAttribution'
+        pass_feature_guide:
+          $ref: '#/components/schemas/PassFeatureGuide'
+    CourseSummary:
+      type: object
+      description: |
+        판단 요약. 예상 걷는 시간 = 구간 표준 이동시간 x (1 + 약한 쪽 가중치)(UFR-WALK-040과 같은 식).
+        부부 단위 조건이라 두 휴대폰에 같은 값이며 누구 기준인지 적지 않음
+      required:
+        - distance_km
+        - expected_walk_minutes
+        - ascent_level
+        - stair_level
+        - reason_sentence
+        - sentence_type
+        - confirmed_facts
+      properties:
+        distance_km:
+          $ref: '#/components/schemas/MeasuredNumber'
+        expected_walk_minutes:
+          $ref: '#/components/schemas/MeasuredNumber'
+        ascent_level:
+          $ref: '#/components/schemas/SlopeLevel'
+        stair_level:
+          $ref: '#/components/schemas/SlopeLevel'
+        reason_sentence:
+          type: string
+          maxLength: 40
+          description: 이유 문장(메인 · 예정 카드와 같은 저장 문장, 없으면 문장 틀)
+          example: 쉼터 6곳이 평균 15분마다 있어 쉬며 걷기 좋아요
+        sentence_type:
+          $ref: '#/components/schemas/SentenceType'
+        confirmed_facts:
+          $ref: '#/components/schemas/ConfirmedFacts'
+    ConfirmedFacts:
+      type: object
+      description: 이유 문장 아래 확인된 수치 표(거리 · 쉼터 수 · 간격 · 확인 날짜)
+      required:
+        - shelter_count
+        - average_shelter_interval_minutes
+        - max_shelter_interval_minutes
+      properties:
+        shelter_count:
+          type: integer
+          minimum: 0
+          description: 확인된 쉼터 수
+          example: 6
+        average_shelter_interval_minutes:
+          $ref: '#/components/schemas/MeasuredNumber'
+        max_shelter_interval_minutes:
+          $ref: '#/components/schemas/MeasuredNumber'
+        toilet_count:
+          type: integer
+          minimum: 0
+          description: 화장실 수
+          example: 2
+        last_checked_date:
+          type: string
+          format: date
+          nullable: true
+          description: 코스 쉼터 정보 가장 최근 확인 날짜
+          example: '2026-11-28'
+    ShelterItem:
+      type: object
+      required:
+        - shelter_id
+        - shelter_type
+        - name
+        - order
+        - check_status
+        - availability
+      properties:
+        shelter_id:
+          type: string
+          format: uuid
+          example: 2d9e4b77-1c3a-4f6e-8b0d-5a6c7e8f9a01
+        shelter_type:
+          $ref: '#/components/schemas/ShelterType'
+        name:
+          type: string
+          description: 쉼터 고유 이름
+          example: 흰구름 쉼터 화장실
+        order:
+          type: integer
+          minimum: 1
+          description: 코스 안 순서
+          example: 2
+        location:
+          $ref: '#/components/schemas/GeoPoint'
+        is_off_course:
+          type: boolean
+          description: 코스 밖 시설 여부(코스 밖 화장실은 접근로를 넣은 곳만 후보)
+          example: false
+        access_walk_minutes:
+          type: integer
+          nullable: true
+          description: 코스에서 시설까지 접근로 걷는 시간(분, 코스 밖 시설만)
+          example: null
+        last_checked_date:
+          type: string
+          format: date
+          nullable: true
+          description: 마지막 확인 날짜(표시 100%, NFR-D02)
+          example: '2026-11-28'
+        check_status:
+          $ref: '#/components/schemas/ShelterCheckStatus'
+        availability:
+          $ref: '#/components/schemas/ShelterAvailability'
+        photo_urls:
+          type: array
+          description: |
+            [개발 중 계약 보완 G-6] 쉼터 사진 주소(shelter.photo_keys로 만든 읽기 주소). 없으면 빈 목록 → 화면은 '현장 확인 때 찍어 올려요'
+          items:
+            type: string
+            format: uri
+          example: []
+        access_description:
+          type: string
+          nullable: true
+          description: '[개발 중 계약 보완 G-6] 접근로 설명(코스 밖 시설만, shelter.access_description)'
+          example: null
+    ControlNotice:
+      type: object
+      description: |
+        통제 안내 블록. 통제 기간에는 출처마다 마지막 확인 시각 · 공식 사이트 연결 · "최종 확인은 이용자 몫",
+        확인 불가면 "공식 사이트에서 확인해 주세요". 출처 한 곳만 갱신 성공하면 출처별로 다른 시각 그대로
+      required:
+        - control_status
+        - is_fire_caution_period
+        - sources
+        - message
+      properties:
+        control_status:
+          $ref: '#/components/schemas/ControlStatus'
+        status_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 통제 상태 확인 시각('통제 없음(확인 시각)'의 시각)
+          example: '2026-11-30T09:00:00+09:00'
+        is_fire_caution_period:
+          type: boolean
+          description: 오늘이 산불조심기간(설정값 날짜)인지
+          example: true
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlSourceStatus'
+        message:
+          type: string
+          description: 안내 문구
+          example: 통제 없음 · 최종 확인은 직접 해 주세요
+    ControlSourceStatus:
+      type: object
+      required:
+        - source_type
+        - agency_name
+        - check_method
+      properties:
+        source_type:
+          $ref: '#/components/schemas/ControlSourceType'
+        agency_name:
+          type: string
+          description: 출처 기관명
+          example: 산림청
+        last_success_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 우리 쪽 마지막 성공 시각(수기 출처는 마지막 수기 확인 시각)
+          example: '2026-11-30T09:00:00+09:00'
+        official_site_url:
+          type: string
+          format: uri
+          nullable: true
+          description: 공식 사이트 주소(바깥 브라우저로 열림)
+          example: https://www.forest.go.kr
+        check_method:
+          type: string
+          description: 자동(정기 갱신) · 수기(운영자 확인)
+          enum:
+            - AUTO
+            - MANUAL
+          example: AUTO
+    DataAttribution:
+      type: object
+      description: 공공누리 표시(유형 번호 + 출처 기관명 + 가공했으면 '가공함')
+      required:
+        - kogl_type
+        - agency_name
+        - is_modified
+      properties:
+        kogl_type:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: 공공누리 유형 번호. 상업적 이용 금지 · 변경 금지 유형은 쓰지 않음(NFR-D06)
+          example: 1
+        agency_name:
+          type: string
+          example: 산림청
+        dataset_name:
+          type: string
+          nullable: true
+          description: 자료 이름
+          example: 숲길 정보
+        is_modified:
+          type: boolean
+          description: 가공 여부
+          example: true
+    PassFeatureGuide:
+      type: object
+      description: 코스 상세 아래 '이용권이 되면 쓸 수 있는 기능' 안내 블록(관심 기록 허용 목록 포함)
+      required:
+        - message
+        - features
+      properties:
+        message:
+          type: string
+          example: 두 분이 함께 쓰는 이용권을 준비하고 있어요. 지금은 모두 무료예요
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/PassFeature'
+    PassFeature:
+      type: object
+      required:
+        - feature_code
+        - display_name
+      properties:
+        feature_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{1,49}$'
+          description: 기능 코드(설정값 허용 목록, 가정)
+          example: COUPLE_PASS
+        display_name:
+          type: string
+          description: 화면에 보일 기능 이름
+          example: 두 분이 함께 쓰는 이용권
+
+    # ───────────── 예정 코스 ─────────────
+    SaveCourseRequest:
+      type: object
+      properties:
+        planned_date:
+          type: string
+          format: date
+          nullable: true
+          description: 예정 날짜(선택). 오늘 이전 날짜는 400
+          example: '2026-12-20'
+    SaveCourseResponse:
+      type: object
+      required:
+        - course_id
+        - saved_at
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        planned_date:
+          type: string
+          format: date
+          nullable: true
+          example: '2026-12-20'
+        saved_at:
+          type: string
+          format: date-time
+          description: 담은 시각(같은 날 정렬 기준)
+          example: '2026-12-11T10:15:00+09:00'
+    SavedCourseListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: 가까운 날 → 같은 날은 담은 순서 → 날짜 없는 코스는 아래
+          items:
+            $ref: '#/components/schemas/SavedCourseItem'
+      example:
+        items:
+          - course_id: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+            course_name: 북한산 둘레길 3구간
+            distinguishing_name: 흰구름길
+            photo_url: https://cdn.example.com/courses/7f3c2a10/cover.jpg
+            planned_date: '2026-12-20'
+            saved_at: '2026-12-11T10:15:00+09:00'
+            reason_sentence: 쉼터 6곳, 쉼터 사이 평균 15분
+            sentence_type: TEMPLATE
+            like_count: 12
+            control_alert:
+              has_alert: false
+              control_status: NOT_CONTROLLED
+              status_changed_at: null
+    SavedCourseItem:
+      type: object
+      required:
+        - course_id
+        - course_name
+        - saved_at
+        - reason_sentence
+        - sentence_type
+        - like_count
+        - control_alert
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          example: 흰구름길
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+          example: https://cdn.example.com/courses/7f3c2a10/cover.jpg
+        planned_date:
+          type: string
+          format: date
+          nullable: true
+          example: '2026-12-20'
+        saved_at:
+          type: string
+          format: date-time
+          example: '2026-12-11T10:15:00+09:00'
+        reason_sentence:
+          type: string
+          maxLength: 40
+          description: 예정 날짜 날씨 구간의 저장 문장(없으면 문장 틀)
+          example: 쉼터 6곳, 쉼터 사이 평균 15분
+        sentence_type:
+          $ref: '#/components/schemas/SentenceType'
+        like_count:
+          type: integer
+          minimum: 0
+          example: 12
+        control_alert:
+          $ref: '#/components/schemas/ControlAlert'
+    ControlAlert:
+      type: object
+      description: 담은 뒤 통제 상태가 바뀐 코스 알림(AFR-CRSE-030). 목록에서 지우지 않음
+      required:
+        - has_alert
+        - control_status
+      properties:
+        has_alert:
+          type: boolean
+          example: false
+        control_status:
+          $ref: '#/components/schemas/ControlStatus'
+        status_changed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 통제 상태가 바뀐 시각
+          example: null
+
+    # ───────────── 이용권 관심 ─────────────
+    PassInterestRequest:
+      type: object
+      required:
+        - feature_code
+      properties:
+        feature_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{1,49}$'
+          description: 기능 코드. 코스 상세 `pass_feature_guide.features`의 허용 목록 안이어야 함(밖이면 400)
+          example: COUPLE_PASS
+    PassInterestResponse:
+      type: object
+      required:
+        - feature_code
+        - message
+      properties:
+        feature_code:
+          type: string
+          example: COUPLE_PASS
+        message:
+          type: string
+          example: 지금은 모두 무료예요. 준비되면 알려 드릴게요
+
+    # ───────────── 쉼터 제보 ─────────────
+    ShelterReportRequest:
+      type: object
+      required:
+        - report_type
+        - report_id
+      properties:
+        report_type:
+          type: string
+          description: 제보 종류(잠겼어요 · 없어졌어요)
+          enum:
+            - LOCKED
+            - GONE
+          example: LOCKED
+        report_id:
+          type: string
+          format: uuid
+          description: 휴대폰이 만든 제보 번호. 전파가 없어 다시 보낼 때 같은 값(멱등 키)
+          example: 9c0e1f2a-3b4c-4d5e-8f60-718293a4b5c6
+    ShelterReportResponse:
+      type: object
+      required:
+        - report_id
+        - message
+      properties:
+        report_id:
+          type: string
+          format: uuid
+          example: 9c0e1f2a-3b4c-4d5e-8f60-718293a4b5c6
+        message:
+          type: string
+          example: 알려 주셔서 고마워요
+
+    # ───────────── 운영자: 사진 · 코스 등록 ─────────────
+    PhotoUploadKeyRequest:
+      type: object
+      required:
+        - file_count
+        - content_type
+      properties:
+        file_count:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: 올릴 파일 수(열쇠는 파일 하나마다 하나)
+          example: 3
+        content_type:
+          type: string
+          description: 사진 형식
+          enum:
+            - image/jpeg
+            - image/png
+          example: image/jpeg
+    PhotoUploadKeyResponse:
+      type: object
+      required:
+        - keys
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhotoUploadKey'
+    PhotoUploadKey:
+      type: object
+      required:
+        - photo_key
+        - upload_url
+        - expires_at
+      properties:
+        photo_key:
+          type: string
+          description: 사진 키(등록 · 재확인 요청에 넣는 값)
+          example: course-photos/2026/12/a1b2c3d4.jpg
+        upload_url:
+          type: string
+          format: uri
+          description: 서명된 올리기 주소(파일 하나 범위)
+          example: https://storage.example.com/course-photos/2026/12/a1b2c3d4.jpg?sig=abc
+        expires_at:
+          type: string
+          format: date-time
+          description: 열쇠 만료 시각(짧은 기한)
+          example: '2026-12-11T10:25:00+09:00'
+    CourseRegistrationForm:
+      type: object
+      description: 코스 등록 multipart 본문(경로 파일 + 코스 정보 JSON)
+      required:
+        - gpx_file
+        - payload
+      properties:
+        gpx_file:
+          type: string
+          format: binary
+          description: 걸은 경로 파일(GPX, 5MB 이하 가정)
+        payload:
+          $ref: '#/components/schemas/CourseRegistrationRequest'
+    CourseRegistrationRequest:
+      type: object
+      description: |
+        코스 등록 정보. 값마다 확인한 사람 · 날짜가 붙고, 지도 서비스 자동차 경로로 만든 값은 넣지 않음(NFR-D07).
+        표준시간은 체력 '상' 걸음 기준 · 쉰 시간 뺌 · 2명 이상 평균 · 잰 계절 기록(운영 절차, 가정)
+      required:
+        - course_name
+        - region_code
+        - segments
+        - shelters
+        - photo_keys
+        - checked_by
+        - checked_date
+        - measured_season
+        - control_sources
+      properties:
+        course_name:
+          type: string
+          maxLength: 50
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          maxLength: 30
+          description: 구별 이름(같은 이름 코스가 있으면 필수, 없으면 422)
+          example: 흰구름길
+        region_code:
+          $ref: '#/components/schemas/RegionCode'
+        segments:
+          type: array
+          minItems: 1
+          description: 쉴곳 사이 구간(출발점 → 첫 쉼터 → ... → 도착점)
+          items:
+            $ref: '#/components/schemas/CourseSegmentInput'
+        shelters:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ShelterInput'
+        photo_keys:
+          type: array
+          minItems: 1
+          description: 코스 사진 키(올리기 열쇠로 먼저 올린 것)
+          items:
+            type: string
+          example:
+            - course-photos/2026/12/a1b2c3d4.jpg
+        checked_by:
+          type: string
+          description: 현장 확인한 사람
+          example: 운영자 박현장
+        checked_date:
+          type: string
+          format: date
+          example: '2026-11-28'
+        measured_season:
+          $ref: '#/components/schemas/Season'
+        control_sources:
+          type: array
+          minItems: 1
+          description: 통제 정보 출처 목록(비면 막음)
+          items:
+            $ref: '#/components/schemas/ControlSourceInput'
+    CourseSegmentInput:
+      type: object
+      required:
+        - order
+        - from_point_ref
+        - to_point_ref
+        - standard_minutes
+        - measured_by
+        - measured_date
+      properties:
+        order:
+          type: integer
+          minimum: 1
+          example: 1
+        from_point_ref:
+          type: string
+          description: 구간 시작 지점(START 또는 쉼터 `client_ref`)
+          example: START
+        to_point_ref:
+          type: string
+          description: 구간 끝 지점(쉼터 `client_ref` 또는 END)
+          example: shelter-1
+        standard_minutes:
+          type: integer
+          minimum: 1
+          description: 쉴곳 사이 표준 이동시간(분). 41분부터 등록 막음(NFR-D03)
+          example: 18
+        checkpoints:
+          type: array
+          description: 구간 안 중간 지점(고개 · 꺾이는 곳 1 ~ 2곳)의 누적 표준시간(선택)
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/CheckpointInput'
+        measured_by:
+          type: string
+          example: 운영자 박현장
+        measured_date:
+          type: string
+          format: date
+          example: '2026-11-28'
+    CheckpointInput:
+      type: object
+      required:
+        - name
+        - cumulative_standard_minutes
+        - location
+      properties:
+        name:
+          type: string
+          example: 흰구름 고개
+        cumulative_standard_minutes:
+          type: integer
+          minimum: 1
+          description: 구간 시작부터 누적 표준시간(분)
+          example: 9
+        location:
+          $ref: '#/components/schemas/GeoPoint'
+    ShelterInput:
+      type: object
+      required:
+        - client_ref
+        - shelter_type
+        - name
+        - location
+        - is_off_course
+        - availability
+        - checked_by
+        - checked_date
+      properties:
+        client_ref:
+          type: string
+          description: 요청 안에서 구간이 가리키는 쉼터 참조 이름
+          example: shelter-1
+        shelter_type:
+          $ref: '#/components/schemas/ShelterType'
+        name:
+          type: string
+          description: 쉼터 고유 이름(AI 문장 시설명 허용 목록에 쓰임)
+          example: 흰구름 쉼터 화장실
+        location:
+          $ref: '#/components/schemas/GeoPoint'
+        is_off_course:
+          type: boolean
+          description: 코스 밖 시설 여부
+          example: false
+        access_path:
+          allOf:
+            - $ref: '#/components/schemas/AccessPathInput'
+          nullable: true
+        availability:
+          $ref: '#/components/schemas/ShelterAvailability'
+        photo_keys:
+          type: array
+          items:
+            type: string
+          example:
+            - course-photos/2026/12/e5f6a7b8.jpg
+        checked_by:
+          type: string
+          example: 운영자 박현장
+        checked_date:
+          type: string
+          format: date
+          example: '2026-11-28'
+    AccessPathInput:
+      type: object
+      description: 코스에서 시설까지 걷는 접근로(코스 밖 화장실은 필수, 없으면 후보에서 빠짐)
+      required:
+        - walk_minutes
+        - measured_by
+        - measured_date
+      properties:
+        walk_minutes:
+          type: integer
+          minimum: 1
+          description: 접근로 걷는 시간(분, 현장 측정)
+          example: 4
+        distance_m:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: 접근로 거리(m)
+          example: 250
+        description:
+          type: string
+          nullable: true
+          example: 갈림길에서 오른쪽 계단 아래
+        measured_by:
+          type: string
+          example: 운영자 박현장
+        measured_date:
+          type: string
+          format: date
+          example: '2026-11-28'
+    ControlSourceInput:
+      type: object
+      required:
+        - source_type
+      properties:
+        source_type:
+          $ref: '#/components/schemas/ControlSourceType'
+        source_ref:
+          type: string
+          nullable: true
+          description: 출처 쪽 식별자(공공 API의 구역 · 탐방로 코드). 수기 출처는 null
+          example: NP-BUKHAN-07
+        official_site_url:
+          type: string
+          format: uri
+          nullable: true
+          example: https://www.knps.or.kr
+    CourseRegistrationResponse:
+      type: object
+      required:
+        - course_id
+        - status
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        status:
+          type: string
+          description: 코스 상태
+          enum:
+            - REGISTERED
+          example: REGISTERED
+    CourseValidationErrorResponse:
+      description: 등록 검사 탈락 응답(공통 오류 응답 4필드 + 어느 구간이 무엇이 모자란지)
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required:
+            - deficiencies
+          properties:
+            deficiencies:
+              type: array
+              items:
+                $ref: '#/components/schemas/CourseDeficiency'
+      example:
+        code: COURSE_VALIDATION_FAILED
+        message: 모자란 구간이 있어 등록하지 않았어요
+        details: []
+        deficiencies:
+          - segment_order: 3
+            field: segments[2].standard_minutes
+            reason: REST_INTERVAL_OVER_40
+            detail: 쉴곳 사이가 41분이에요(40분까지 등록 가능)
+          - segment_order: null
+            field: shelters[4].access_path
+            reason: ACCESS_PATH_MISSING
+            detail: 코스 밖 화장실에 접근로가 없어요
+        trace_id: 3b1f2c9e8a7d4f10
+    CourseDeficiency:
+      type: object
+      required:
+        - field
+        - reason
+      properties:
+        segment_order:
+          type: integer
+          nullable: true
+          description: 문제 구간 순서(구간과 무관하면 null)
+          example: 3
+        field:
+          type: string
+          description: 문제 칸
+          example: segments[2].standard_minutes
+        reason:
+          type: string
+          description: 탈락 사유 코드
+          enum:
+            - REST_INTERVAL_OVER_40
+            - STANDARD_TIME_MISSING
+            - ACCESS_PATH_MISSING
+            - CHECKER_OR_DATE_MISSING
+            - DUPLICATE_NAME_NEEDS_DISTINCTION
+            - CONTROL_SOURCES_EMPTY
+            - GPX_INVALID
+            - PHOTO_NOT_UPLOADED
+          example: REST_INTERVAL_OVER_40
+        detail:
+          type: string
+          description: 운영자용 설명
+          example: 쉴곳 사이가 41분이에요(40분까지 등록 가능)
+
+    # ───────────── 운영자: 통제 수기 확인 ─────────────
+    ControlCheckRequest:
+      type: object
+      required:
+        - source_type
+        - is_controlled
+        - checked_at
+        - official_notice_url
+      properties:
+        source_type:
+          $ref: '#/components/schemas/ControlSourceType'
+        is_controlled:
+          type: boolean
+          description: 공식 공지상 통제 여부
+          example: false
+        checked_at:
+          type: string
+          format: date-time
+          description: 확인 시각
+          example: '2026-12-10T17:30:00+09:00'
+        official_notice_url:
+          type: string
+          format: uri
+          description: 공식 공지 주소
+          example: https://www.gangbuk.go.kr/notice/12345
+    ControlCheckResponse:
+      type: object
+      required:
+        - course_id
+        - control_status
+        - status_changed
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        control_status:
+          $ref: '#/components/schemas/ControlStatus'
+        status_changed:
+          type: boolean
+          description: 통제 상태가 바뀌었는지(바뀌면 묶음 재발행 · E-3 새 후보 판)
+          example: false
+        status_changed_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+
+    # ───────────── 운영자: 쉼터 재확인 ─────────────
+    ShelterRecheckListResponse:
+      type: object
+      required:
+        - recent_check_ratio
+        - target_ratio
+        - items
+      properties:
+        recent_check_ratio:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: 마지막 확인 3개월 안 쉼터 비율(최근 일일 점검 결과)
+          example: 0.92
+        target_ratio:
+          type: number
+          format: float
+          description: 목표 비율(NFR-D02)
+          example: 0.9
+        checked_on:
+          type: string
+          format: date
+          nullable: true
+          description: 일일 점검 날짜
+          example: '2026-12-11'
+        items:
+          type: array
+          description: 제보 있는 쉼터 맨 위 → 기한 지난 날 순
+          items:
+            $ref: '#/components/schemas/ShelterRecheckItem'
+    ShelterRecheckItem:
+      type: object
+      required:
+        - shelter_id
+        - course_id
+        - course_name
+        - shelter_name
+        - shelter_type
+        - check_status
+        - pending_reports
+      properties:
+        shelter_id:
+          type: string
+          format: uuid
+          example: 2d9e4b77-1c3a-4f6e-8b0d-5a6c7e8f9a01
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          example: 북한산 둘레길 3구간
+        shelter_name:
+          type: string
+          example: 흰구름 쉼터 화장실
+        shelter_type:
+          $ref: '#/components/schemas/ShelterType'
+        last_checked_date:
+          type: string
+          format: date
+          nullable: true
+          example: '2026-05-20'
+        check_status:
+          $ref: '#/components/schemas/ShelterCheckStatus'
+        overdue_days:
+          type: integer
+          minimum: 0
+          description: 확인 기한(6개월)을 넘긴 날 수(안 넘었으면 0)
+          example: 15
+        pending_reports:
+          type: array
+          description: 처리 전 제보(종류별 한 건 + 횟수)
+          items:
+            $ref: '#/components/schemas/PendingShelterReport'
+    PendingShelterReport:
+      type: object
+      required:
+        - report_group_id
+        - report_type
+        - report_count
+      properties:
+        report_group_id:
+          type: string
+          format: uuid
+          description: 처리 전 제보 묶음 ID(같은 쉼터 · 같은 종류는 한 건, 재확인 등록 때 처리 대상으로 넣음)
+          example: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9
+        report_type:
+          type: string
+          enum:
+            - LOCKED
+            - GONE
+          example: LOCKED
+        report_count:
+          type: integer
+          minimum: 1
+          example: 3
+        first_reported_at:
+          type: string
+          format: date-time
+          example: '2026-12-09T11:20:00+09:00'
+        last_reported_at:
+          type: string
+          format: date-time
+          example: '2026-12-10T14:05:00+09:00'
+    ShelterRecheckRequest:
+      type: object
+      required:
+        - checked_date
+        - availability
+        - photo_keys
+      properties:
+        checked_date:
+          type: string
+          format: date
+          description: 현장 확인 날짜
+          example: '2026-12-11'
+        availability:
+          type: string
+          description: 이용 가능 여부(이용 불가면 다음 묶음에서 화장실 찾기 후보에서 빠짐)
+          enum:
+            - AVAILABLE
+            - UNAVAILABLE
+          example: AVAILABLE
+        photo_keys:
+          type: array
+          minItems: 1
+          description: 현장 사진 키(올리기 열쇠로 먼저 올린 것, 사진 없이 등록 막음)
+          items:
+            type: string
+          example:
+            - course-photos/2026/12/f9e8d7c6.jpg
+        resolved_report_group_ids:
+          type: array
+          description: 처리 완료로 표시할 제보 묶음 ID
+          items:
+            type: string
+            format: uuid
+          example:
+            - 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9
+    ShelterRecheckResponse:
+      type: object
+      required:
+        - shelter_id
+        - check_status
+        - last_checked_date
+        - availability
+        - resolved_report_count
+      properties:
+        shelter_id:
+          type: string
+          format: uuid
+          example: 2d9e4b77-1c3a-4f6e-8b0d-5a6c7e8f9a01
+        check_status:
+          $ref: '#/components/schemas/ShelterCheckStatus'
+        last_checked_date:
+          type: string
+          format: date
+          example: '2026-12-11'
+        availability:
+          $ref: '#/components/schemas/ShelterAvailability'
+        resolved_report_count:
+          type: integer
+          minimum: 0
+          description: 처리 완료로 바뀐 제보 묶음 수
+          example: 1
+
+    # ───────────── 내부: S-2 ─────────────
+    DepartureCheckResponse:
+      type: object
+      description: 출발 확인 결과(S-2 응답). 저장값만 읽은 결과
+      required:
+        - course_id
+        - course_name
+        - departure_allowed
+        - control_status
+        - source_check_times
+        - current_bundle_version
+        - redownload_recommended
+        - has_severe_warning
+        - weather_status
+        - has_overdue_shelter
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          description: 코스명(나들이가 시작 때 고정해 결과 · 추억 화면에 씀)
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          description: 구별 이름(같은 이름 코스 구분)
+          example: 흰구름길
+        departure_allowed:
+          type: boolean
+          description: 출발 가능 여부(통제 · 확인 불가 · 통제 정보 3일 초과면 false). 특보는 막지 않음
+          example: true
+        block_reason:
+          type: string
+          nullable: true
+          description: 막음 사유
+          enum:
+            - CONTROLLED
+            - CONTROL_UNVERIFIABLE
+            - CONTROL_INFO_STALE
+          example: null
+        control_status:
+          $ref: '#/components/schemas/ControlStatus'
+        source_check_times:
+          type: array
+          description: 출처별 마지막 확인 시각
+          items:
+            $ref: '#/components/schemas/SourceCheckTime'
+        current_bundle_version:
+          type: integer
+          minimum: 1
+          description: 코스 묶음 현재 판 번호
+          example: 15
+        redownload_recommended:
+          type: boolean
+          description: 휴대폰 묶음 판 번호 < 현재 판이면 true(다시 받기 권유)
+          example: true
+        has_severe_warning:
+          type: boolean
+          description: 코스 격자에 저장된 기상 특보 여부(SY-2). true면 나들이가 "오늘은 쉬어 가요" + [그래도 시작]
+          example: false
+        warning_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/WarningType'
+        weather_status:
+          type: string
+          description: VALID = 유효 시간 안 저장값, UNAVAILABLE = 저장값 없음 · 유효 시간 넘음('날씨 확인 불가' 고정 문구)
+          enum:
+            - VALID
+            - UNAVAILABLE
+          example: VALID
+        weather_base_time:
+          type: string
+          format: date-time
+          nullable: true
+          description: 날씨 저장값 기준 시각
+          example: '2026-12-11T08:00:00+09:00'
+        has_overdue_shelter:
+          type: boolean
+          description: 확인 기한(6개월)을 넘긴 쉼터가 있는지(논리 아키텍처 S-2 응답 항목)
+          example: false
+    SourceCheckTime:
+      type: object
+      required:
+        - source_type
+      properties:
+        source_type:
+          $ref: '#/components/schemas/ControlSourceType'
+        last_success_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-11T06:00:00+09:00'
+
+    # ───────────── 발행 사건(경로 없음) ─────────────
+    EventEnvelope:
+      type: object
+      description: 서비스 간 사건 공통 머리(사건 번호 · 판 번호 · 발생 시각). 받는 쪽은 eventId로 멱등 소비
+      required:
+        - event_id
+        - event_type
+        - schema_version
+        - occurred_at
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          description: 사건 번호(멱등 키)
+          example: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+        event_type:
+          type: string
+          description: 사건 이름
+          example: CourseCandidatesPublished
+        schema_version:
+          type: integer
+          minimum: 1
+          description: 사건 실림 형식 판 번호(모르는 판은 받는 쪽이 실패 처리)
+          example: 1
+        occurred_at:
+          type: string
+          format: date-time
+          description: 발생 시각
+          example: '2026-12-11T05:10:00+09:00'
+    CourseCandidatesPublishedEvent:
+      description: |
+        사건 실림 정보, 브로커 발행. E-3 CourseCandidatesPublished(코스 → AI 추천).
+        코스 등록 · 쉼터 재확인 · 통제 상태 바뀜 뒤 지역 단위 안전 필터(통제 중 · 확인 불가 · 3일 넘은 통제 정보 제외)를
+        통과한 후보를 보냄. 부부별 체력 한도는 메인을 읽을 때 코스가 다시 거름.
+        받는 쪽은 후보 판 번호가 더 새 것만 반영함. 개인 식별 정보 0건
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required:
+            - region_code
+            - candidate_version
+            - candidates
+          properties:
+            region_code:
+              $ref: '#/components/schemas/RegionCode'
+            candidate_version:
+              type: integer
+              minimum: 1
+              description: 지역 후보 판 번호(발행마다 1 올림). E-7 `input_version.candidate_version`과 같은 값
+              example: 27
+            candidates:
+              type: array
+              items:
+                $ref: '#/components/schemas/CourseCandidate'
+      example:
+        event_id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+        event_type: CourseCandidatesPublished
+        schema_version: 1
+        occurred_at: '2026-12-11T05:10:00+09:00'
+        region_code: SEOUL-NORTHEAST
+        candidate_version: 27
+        candidates:
+          - course_id: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+            distance_km: 6.2
+            standard_walk_minutes: 140
+            ascent_level: LOW
+            stair_level: MEDIUM
+            shelter_count: 6
+            average_shelter_interval_minutes: 15
+            max_shelter_interval_minutes: 22
+            last_checked_date: '2026-11-28'
+            facility_names:
+              - 흰구름 쉼터 화장실
+              - 솔샘 쉼터
+    CourseCandidate:
+      type: object
+      description: 후보 코스 하나(확인된 수치만. 미확인 수치는 null)
+      required:
+        - course_id
+        - shelter_count
+        - facility_names
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        distance_km:
+          type: number
+          nullable: true
+          description: 거리(km)
+          example: 6.2
+        standard_walk_minutes:
+          type: integer
+          nullable: true
+          description: 코스 전체 표준 이동시간(분, 체력 '상' 기준)
+          example: 140
+        ascent_level:
+          $ref: '#/components/schemas/SlopeLevel'
+        stair_level:
+          $ref: '#/components/schemas/SlopeLevel'
+        shelter_count:
+          type: integer
+          minimum: 0
+          description: 확인된 쉼터 수
+          example: 6
+        average_shelter_interval_minutes:
+          type: number
+          nullable: true
+          description: 쉼터 사이 평균 간격(분)
+          example: 15
+        max_shelter_interval_minutes:
+          type: integer
+          nullable: true
+          description: 쉼터 사이 가장 긴 간격(분)
+          example: 22
+        last_checked_date:
+          type: string
+          format: date
+          nullable: true
+          description: 확인 날짜
+          example: '2026-11-28'
+        facility_names:
+          type: array
+          description: 그 코스에 등록된 쉼터 · 화장실 고유 이름(AI 출력 검사의 시설명 허용 목록용, EV-3)
+          items:
+            type: string
+          example:
+            - 흰구름 쉼터 화장실
+            - 솔샘 쉼터
+    WeatherBandChangedEvent:
+      description: |
+        사건 실림 정보, 브로커 발행. E-4 WeatherBandChanged(코스 → AI 추천).
+        날씨 정기 갱신 작업이 지역 날씨 구간이 이전과 다를 때만 발행. 기상청 원본은 싣지 않고 구간 값만 보냄
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required:
+            - region_code
+            - weather_band
+            - season
+            - base_time
+          properties:
+            region_code:
+              $ref: '#/components/schemas/RegionCode'
+            weather_band:
+              $ref: '#/components/schemas/WeatherBand'
+            season:
+              $ref: '#/components/schemas/Season'
+            base_time:
+              type: string
+              format: date-time
+              description: 날씨 기준 시각(받는 쪽 순서 판단에도 씀)
+              example: '2026-12-11T05:00:00+09:00'
+      example:
+        event_id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e
+        event_type: WeatherBandChanged
+        schema_version: 1
+        occurred_at: '2026-12-11T05:03:00+09:00'
+        region_code: SEOUL-NORTHEAST
+        weather_band: COLD
+        season: WINTER
+        base_time: '2026-12-11T05:00:00+09:00'
+
+    # ───────────── 개발 중 계약 보완(2026-12-11 develop: H-10 · G-1 · G-5) ─────────────
+    HealthResponse:
+      type: object
+      description: 살아 있음 응답(4개 서비스 같은 모양, H-10)
+      required: [status, checked_at]
+      properties:
+        status:
+          type: string
+          enum: [UP]
+          example: UP
+        service:
+          type: string
+          description: 서비스 이름
+          example: course
+        version:
+          type: string
+          description: 실행 중인 판
+          example: 1.0.0
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:00:00+09:00'
+    ReadinessResponse:
+      type: object
+      description: 준비 확인 응답. checks는 확인 대상 이름 → UP · DOWN(서비스마다 대상이 다름)
+      required: [status, checks, checked_at]
+      properties:
+        status:
+          type: string
+          enum: [READY, NOT_READY]
+          example: READY
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [UP, DOWN]
+          example:
+            database: UP
+            subscription_queue: UP
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:00:00+09:00'
+    ControlStatusOverviewResponse:
+      type: object
+      description: '[G-5] 운영자 화면 63 통제 정보 관리 위 두 표'
+      required: [sources, courses, stale_after_hours, checked_at]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceFetchStatus'
+        courses:
+          type: array
+          description: 코스별 통제 상태(상태 바뀐 길이 맨 위)
+          items:
+            $ref: '#/components/schemas/CourseControlStatusItem'
+        stale_after_hours:
+          type: integer
+          description: 이 시간을 넘으면 '오래됨'(설정값, NFR-D04 기본 72)
+          example: 72
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T09:00:00+09:00'
+    SourceFetchStatus:
+      type: object
+      required: [source_type, agency_name, check_method, is_stale]
+      properties:
+        source_type:
+          $ref: '#/components/schemas/ControlSourceType'
+        agency_name:
+          type: string
+          example: 산림청
+        check_method:
+          type: string
+          enum: [AUTO, MANUAL]
+          example: AUTO
+        last_success_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 우리 쪽 마지막 성공 시각(수기 출처는 가장 최근 수기 확인 시각)
+          example: '2026-12-12T06:00:00+09:00'
+        is_stale:
+          type: boolean
+          description: stale_after_hours를 넘었는지(넘으면 통제 의심 길 추천 제외 중)
+          example: false
+    CourseControlStatusItem:
+      type: object
+      required: [course_id, course_name, control_status, sources]
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        course_name:
+          type: string
+          example: 북한산 둘레길 3구간
+        control_status:
+          $ref: '#/components/schemas/ControlStatus'
+        status_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-12T06:00:00+09:00'
+        status_changed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 통제 상태가 마지막으로 바뀐 시각(최근 바뀐 길을 맨 위로)
+          example: null
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlSourceStatus'
+    BundleManifest:
+      type: object
+      description: '[G-1] 묶음 목록 파일. 휴대폰은 판 번호 비교 뒤 새 판만 받고 sha256으로 검증(12.4.2)'
+      required: [schema_version, generated_at, config, courses]
+      properties:
+        schema_version:
+          type: integer
+          description: 목록 · 묶음 파일 모양 판(모양이 바뀌면 올림)
+          example: 1
+        generated_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:10:00+09:00'
+        config:
+          $ref: '#/components/schemas/BundleFileRef'
+        courses:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseBundleRef'
+    BundleFileRef:
+      type: object
+      required: [version, path, sha256, size_bytes, published_at]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          example: 7
+        path:
+          type: string
+          description: 묶음 기준 주소(CDN_BASE_URL · VITE_CDN_BASE)에서의 상대 경로
+          example: bundles/config/7.json
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: 파일 체크섬(받은 뒤 검증, 다르면 이전 판 유지)
+          example: 9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f
+        size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+          description: 파일 크기(5MB 이하, NFR-P08)
+          example: 182344
+        published_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:10:00+09:00'
+    CourseBundleRef:
+      allOf:
+        - $ref: '#/components/schemas/BundleFileRef'
+        - type: object
+          required: [course_id]
+          properties:
+            course_id:
+              type: string
+              format: uuid
+              example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+    CourseBundle:
+      type: object
+      description: |
+        [G-1] 코스 묶음 vN. 휴대폰 안 계산(다음 쉴곳 이동시간 · 10분 전 · 가까운 화장실 실제 걷는 길 · 일몰)의 유일한 입력.
+        직선 거리 계산용 값은 넣지 않음(NFR-A06). 약한 쪽 가중치는 설정 묶음, 규칙 판은 골든 시험 자료와 같은 rule_version
+      required: [schema_version, course_id, bundle_version, rule_version, course_name, region_code, route_points, segments,
+        shelters, sunset_table, control, attributions, published_at]
+      properties:
+        schema_version:
+          type: integer
+          example: 1
+        course_id:
+          type: string
+          format: uuid
+          example: 7f3c2a10-5b1e-4c8a-9d2f-0a1b2c3d4e5f
+        bundle_version:
+          type: integer
+          minimum: 1
+          example: 14
+        rule_version:
+          type: string
+          description: 판정 규칙 판(서버 · 화면 골든 시험 자료와 같은 값)
+          example: rules-v1
+        course_name:
+          type: string
+          example: 북한산 둘레길 3구간
+        distinguishing_name:
+          type: string
+          nullable: true
+          example: 흰구름길
+        region_code:
+          $ref: '#/components/schemas/RegionCode'
+        route_points:
+          type: array
+          description: 운영자가 올린 GPX를 단순화한 실제 걷는 길 좌표(순서대로)
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/GeoPoint'
+        segments:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CourseBundleSegment'
+        shelters:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseBundleShelter'
+        sunset_table:
+          type: array
+          description: 묶음 유효 기간의 날짜별 일몰 시각(계산식으로 만든 값, KST)
+          items:
+            $ref: '#/components/schemas/SunsetEntry'
+        control:
+          $ref: '#/components/schemas/ControlNotice'
+        attributions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DataAttribution'
+        published_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:10:00+09:00'
+    CourseBundleSegment:
+      type: object
+      required: [order, from_point_ref, to_point_ref, standard_minutes, route_start_index, route_end_index]
+      properties:
+        order:
+          type: integer
+          minimum: 1
+          example: 1
+        from_point_ref:
+          type: string
+          description: 출발 지점 참조(START · 쉼터 client_ref)
+          example: START
+        to_point_ref:
+          type: string
+          example: shelter-1
+        standard_minutes:
+          type: integer
+          minimum: 1
+          description: 체력 '상' 기준 표준 이동시간(분, 운영자 확인값)
+          example: 25
+        route_start_index:
+          type: integer
+          minimum: 0
+          description: route_points 안 구간 시작 위치
+          example: 0
+        route_end_index:
+          type: integer
+          minimum: 0
+          example: 41
+        checkpoints:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/CheckpointInput'
+    CourseBundleShelter:
+      allOf:
+        - $ref: '#/components/schemas/ShelterItem'
+        - type: object
+          required: [client_ref]
+          properties:
+            client_ref:
+              type: string
+              description: 구간이 가리키는 참조 이름
+              example: shelter-1
+            access_path:
+              type: object
+              nullable: true
+              description: 코스 밖 시설 접근로(실제 걷는 길). 없으면 null
+              required: [walk_minutes, points]
+              properties:
+                walk_minutes:
+                  type: integer
+                  minimum: 1
+                  example: 4
+                distance_m:
+                  type: integer
+                  nullable: true
+                  example: 220
+                points:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/GeoPoint'
+    SunsetEntry:
+      type: object
+      required: [date, sunset_time]
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-13'
+        sunset_time:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: 일몰 시각(KST, 시:분)
+          example: '17:16'
+    ConfigBundle:
+      type: object
+      description: |
+        [G-1] 설정 묶음 vN. 값은 설정 표 시드에서 만들며 코드에 박지 않음. 함께 걷기 시작 때 나들이에 판 고정.
+        판정 값의 출발값은 설계 가정이며 시범 전 현장 검증(NFR-A05)
+      required: [schema_version, config_version, published_at, regions, walk_policy, survey_questions, cheer_phrases]
+      properties:
+        schema_version:
+          type: integer
+          example: 1
+        config_version:
+          type: integer
+          minimum: 1
+          example: 7
+        published_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:10:00+09:00'
+        regions:
+          type: array
+          description: 지역 고르기(08 · 43) 목록
+          items:
+            $ref: '#/components/schemas/RegionOption'
+        walk_policy:
+          $ref: '#/components/schemas/WalkPolicy'
+        survey_questions:
+          type: array
+          description: 나들이 뒤 세 가지 질문(30) 문구
+          items:
+            $ref: '#/components/schemas/SurveyQuestion'
+        cheer_phrases:
+          type: array
+          description: 자녀 응원 고르는 문구(46)
+          items:
+            type: string
+          example: [오늘도 천천히 다녀오세요]
+    RegionOption:
+      type: object
+      required: [region_code, label]
+      properties:
+        region_code:
+          $ref: '#/components/schemas/RegionCode'
+        label:
+          type: string
+          example: 서울 동북권
+    WalkPolicy:
+      type: object
+      description: 휴대폰 안 판정 설정값(설정 표 시드 → 묶음). 설계에 값이 없는 칸은 시드에 가정값을 두고 문서에 '가정' 표시
+      required: [location_interval_seconds, rest_alert_lead_minutes, unconfirmed_realert_minutes, partner_far_correction_m,
+        fitness_weights]
+      properties:
+        location_interval_seconds:
+          type: integer
+          description: 위치 보낼 주기(30 ~ 60초 안, NFR-A01)
+          example: 45
+        location_interval_near_shelter_seconds:
+          type: integer
+          nullable: true
+          description: 쉴곳 가까울 때 주기
+          example: 20
+        rest_alert_lead_minutes:
+          type: integer
+          description: 쉬어가자 알림 앞당김(분)
+          example: 10
+        unconfirmed_realert_minutes:
+          type: integer
+          description: 미확인 재알림(분)
+          example: 5
+        partner_far_correction_m:
+          type: integer
+          description: 떨어짐 보정 거리(m)
+          example: 300
+        stay_detect_minutes:
+          type: integer
+          nullable: true
+          description: 쉼터 머무름 감지 시간(분, 가정)
+          example: 3
+        arrival_radius_m:
+          type: integer
+          nullable: true
+          description: 도착 반경(m, 가정)
+          example: 50
+        no_response_stop_minutes:
+          type: integer
+          nullable: true
+          description: 무응답 중단 시간(분, 가정)
+          example: 30
+        fitness_weights:
+          type: object
+          description: 체력 단계별 가중치(예상 시간 = 표준시간 x (1 + 가중치))
+          additionalProperties:
+            type: number
+          example:
+            HIGH: 0
+            MID: 0.2
+            LOW: 0.4
+    SurveyQuestion:
+      type: object
+      required: [question_id, text]
+      properties:
+        question_id:
+          type: string
+          example: q1
+        text:
+          type: string
+          example: 오늘 길은 두 분께 편하셨어요?
+        choices:
+          type: array
+          items:
+            type: string
+          example: [편했어요, 보통이에요, 힘들었어요]

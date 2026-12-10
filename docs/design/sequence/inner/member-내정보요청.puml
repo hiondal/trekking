@@ -1,0 +1,87 @@
+@startuml
+!theme mono
+
+title member - 내 정보 조회 · 요청 (UFR-MEMB-130)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(my_info_router)" as router
+participant "MyInfoService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "DeviceRepositoryPort\n(MariaDbDeviceRepository)" as device
+participant "ConsentRepositoryPort\n(MariaDbConsentRepository)" as consent
+participant "RightsRequestRepositoryPort\n(MariaDbRightsRequestRepository)" as rights
+participant "AuditLogRepositoryPort\n(MariaDbAuditLogRepository)" as audit
+database "member_db(E)" as db
+
+note over gw, router
+  부모님 앱 요청(부모님 토큰). 본인 것만 다루고 배우자 정보 · 체력은 다루지 않음
+end note
+
+== 1. 내 정보 보기 ==
+[-> gw : 내 정보 조회
+activate gw
+gw -> router : 요청 전달(사람 번호 클레임)
+activate router
+router -> svc : 내 정보 조회(사람 번호)
+activate svc
+svc -> couple : 본인 호칭 · 연령대 · 걸음 빠르기 조회
+activate couple
+couple -> db : 사람 표에서 본인 행 조회
+db --> couple : 본인 정보
+couple --> svc : 본인 정보
+deactivate couple
+svc -> device : 본인 연결된 휴대폰 조회
+activate device
+device -> db : 기기 표 조회
+db --> device : 기기 목록
+device --> svc : 기기 목록
+deactivate device
+svc -> consent : 본인 동의 내역 조회
+activate consent
+consent -> db : 동의 기록 표 조회
+db --> consent : 동의 내역(판 · 시각)
+consent --> svc : 동의 내역
+deactivate consent
+svc -> audit : 본인 정보 열람 기록
+activate audit
+audit -> db : 감사 기록 표에 추가(NFR-S07)
+deactivate audit
+svc -> svc : 걸음 빠르기를 생활 표현으로 바꿈(domain 규칙)
+svc --> router : 호칭 · 연령대 · 걸음 빠르기 · 연결된 휴대폰 · 동의 내역
+deactivate svc
+router --> gw : 200 내 정보
+deactivate router
+[<-- gw : '내 정보' 화면([탈퇴하기] · [전화로 요청하기])
+deactivate gw
+
+== 2. 전화로 요청하기 · 탈퇴하기 ==
+[-> gw : 권리 요청 접수\n(종류: 정정 · 삭제 · 처리정지 · 위치 기록 삭제 · 선택 동의 끄기 · 위치 동의 철회 ·\n내 위치 이용 · 제공 기록 보기 · 추억 지도로 남기기 끄기 · 탈퇴)
+activate gw
+gw -> router : 요청 전달(사람 번호 클레임)
+activate router
+router -> router : 입력 검증(정해진 요청 종류만)
+router -> svc : 권리 요청 접수(사람 번호, 종류, 메모)
+activate svc
+svc -> svc : 처리 기한 계산(domain 규칙: 받은 날 + 10일, + 7일 '기한 임박')
+svc -> rights : 요청 저장(상태 '접수', 받은 날, 기한)
+activate rights
+rights -> db : 권리 요청 표에 추가
+deactivate rights
+svc -> audit : 접수 기록
+activate audit
+audit -> db : 감사 기록 표에 추가
+deactivate audit
+svc --> router : 접수 번호 · 기한
+deactivate svc
+router --> gw : 201 접수
+deactivate router
+[<-- gw : "10일 안에 처리해 드려요"
+deactivate gw
+note over gw, svc
+  탈퇴 확인 문구 · 되돌아가기 · 한 번 더 묻기와 '남는 것 / 지우는 것' 안내는 화면에서 처리.
+  탈퇴 접수 뒤 앱이 휴대폰 안 위치 대기열 · 내려받은 길 정보를 지움.
+  처리 · 결과 알림은 운영자 절차(member-권리요청처리).
+  앱 안 즉시 철회 처리 안은 사용자 확인 U-5 대기(지금은 접수만)
+end note
+
+@enduml

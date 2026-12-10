@@ -1,0 +1,97 @@
+@startuml
+!theme mono
+
+title outing - 나들이 뒤 세 가지 질문 답하기 · 저녁 다시 알림 (UFR-WALK-230)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 기록 묶음" #DDDDDD
+participant "Router\n(survey_router)" as router
+participant "Worker 진입점\n(ScheduleWorker)" as schedw
+participant "SurveyService" as svc
+participant "domain\n(질문 규칙)" as dom
+participant "RecordRepositoryPort\n(MariaDbRecordRepository)" as recp
+participant "SchedulePort\n(MariaDbScheduleTable)" as sched
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  두 분 각자 따로 답함: ① 정한 끝까지 함께 걸었는지 ② 말 못 하고 참은 일(있으면 까닭) ③ 오늘 만족(5점).
+  [건너뛰기] 가능, 포인트 없음, 건너뛴 분에게 불이익 0건.
+  답은 배우자 · 자녀 화면에 보이지 않음(NFR-C16): 답 조회 창구를 부모님 · 자녀용으로 만들지 않음.
+  지표 계산용 측정 사건에는 이름 · 전화번호 없이 가명 번호만(NFR-COMM-080b)
+end note
+
+== 0. 저녁 다시 알림 예약(기록 저장 때) ==
+
+note over sched
+  outing-나들이마치기 2단계(WalkEnded 처리) 트랜잭션 안에서
+  참여자마다 '그날 저녁 질문 다시 알림' 예약을 함께 저장함(예약 시각은 설정값)
+end note
+
+== 1. 답하기 · 건너뛰기 ==
+
+-> gw : POST 세 가지 질문 답(나들이 번호, ① · ② · 까닭 · ③ 또는 건너뜀)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> router : 형식 검사(③ 1 ~ 5, ②가 '있었음'일 때만 까닭 받음)
+router -> svc : 답 DTO
+activate svc
+svc -> recp : 나들이 기록 · 이 사람 기존 답 조회
+recp -> db : 나들이 번호 · 사람 번호로 답 조회
+db --> recp : 결과
+recp --> svc : 기존 답(있으면)
+svc -> dom : 답 검증 · 저장 판정
+note right of dom
+  - (나들이, 사람)별 답 1개, 다시 오면 덮어쓰지 않고 첫 답 유지
+  - 건너뜀도 '답함'으로 보아 저녁 다시 알림을 하지 않음
+end note
+dom --> svc : 저장할 답
+group 한 트랜잭션
+  svc -> recp : 답 저장(본인 것만, 따로 된 표)
+  recp -> db : 질문 답 행 추가((나들이, 사람) 고유 키)
+  svc -> sched : 이 사람 저녁 다시 알림 예약 취소
+  sched -> db : 예약 행 상태 '취소'
+  svc -> outbox : 측정 사건 기록(가명 번호 · 나들이 날짜 · 답, 이름 · 전화번호 없음)
+  outbox -> db : 아웃박스 행 추가
+end
+svc --> router : 저장됨
+deactivate svc
+router --> gw : 201 "고맙습니다"
+deactivate router
+note right of outbox
+  측정 사건은 아웃박스 중계 작업자가 측정 저장소로 보냄.
+  부부 단위 비율은 가명 번호로 계산, 보고에서 5쌍 미만 칸 숨김
+end note
+
+== 2. 저녁 다시 알림(한 번만) ==
+
+schedw -> svc : 만기 '질문 다시 알림' 예약 처리
+activate svc
+svc -> sched : 만기 예약 가져오기(잠그며, 건너뛰기)
+sched -> db : 만기 · 대기 예약 조회
+db --> sched : 예약 목록
+sched --> svc : 예약 목록
+loop 예약마다
+  svc -> recp : 이 사람 답 여부 조회
+  recp -> db : 질문 답 조회
+  db --> recp : 결과
+  recp --> svc : 답함 여부
+  svc -> dom : 다시 알림 판정(답 없음 · 아직 한 번도 다시 알리지 않음)
+  dom --> svc : 알림 여부
+  group 한 트랜잭션
+    svc -> sched : 예약 상태 '처리됨'(다음 예약 만들지 않음)
+    sched -> db : 예약 행 수정
+    opt 답 없음
+      svc -> outbox : 그 사람 휴대폰 질문 다시 알림 푸시 사건 기록
+      outbox -> db : 아웃박스 행 추가
+    end
+  end
+end
+deactivate svc
+note right of svc
+  다시 알림 0회(답함) · 1회(저녁) · 2회째 없음.
+  푸시 발송은 outing-미확인재알림의 '푸시 발송 작업자' 흐름과 같음
+end note
+
+@enduml

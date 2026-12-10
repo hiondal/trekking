@@ -1,0 +1,2805 @@
+@startuml
+!theme mono
+
+title 나들이 서비스(outing) - 상세 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 값 객체 · 엔티티: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+' - 안쪽 묶음 3개(걷기 walk · 기록 record · 응원포인트 cheerpoint)는 도메인 하위 패키지와 서비스 패키지로 나눔.
+'   묶음끼리는 서로의 포트(표)를 직접 쓰지 않고 서비스 안 사건(INNER_EVENT) 또는 조회 창구 포트
+'   (CheerQueryPort · PointQueryPort · RouteQueryPort)로만 주고받음(NFR-X04)
+' 근거: docs/design/api/outing-service-api.yaml(28개 API, 스키마 이름 = DTO 이름),
+'       docs/design/sequence/inner/outing-*.puml(17개), docs/design/class/common-base.puml,
+'       docs/plan/design/userstory.md 3.3
+
+' ══════════════════════════════ domain ══════════════════════════════
+package "outing.app.domain" {
+
+    class MeasuredRecord <<dataclass>> {
+        + walked_minutes: int | None
+        + distance_meters: int | None
+        + rest_count: int | None
+    }
+
+    package "walk" {
+        enum OutingStatus {
+            WAITING_PARTNER
+            WAITING_READY
+            IN_PROGRESS
+            ENDED
+            STOPPED
+        }
+
+        enum ParticipantStatus {
+            INVITED
+            READY
+            WALKING
+            CHECKING
+            FINISHED
+            STOPPED
+        }
+
+        enum FinishType {
+            ARRIVAL
+            MIDWAY
+            NO_RESPONSE
+        }
+
+        enum DepartureCheck {
+            CONFIRMED
+            UNVERIFIED
+        }
+
+        enum PauseAction {
+            PAUSE
+            RESUME
+        }
+
+        enum AlertTarget {
+            STRONGER_FIRST
+            BOTH
+            SIMULTANEOUS
+        }
+
+        enum AlertStatus {
+            SENT
+            ACKNOWLEDGED
+            RESENT
+        }
+
+        enum SignalResult {
+            SENT
+            DUPLICATE
+            BUNDLED
+            OUTING_CLOSED
+        }
+
+        enum ScheduleKind {
+            UNCONFIRMED_ALERT
+            NO_RESPONSE_STOP
+            SURVEY_REMINDER
+            RETENTION_DELETE
+        }
+
+        enum ScheduleStatus {
+            PENDING
+            DONE
+            CANCELLED
+        }
+
+        enum AuditKind {
+            LOCATION_CONSENT
+            COLLECTION_START
+            VISIBLE_TO_PARTNER
+            PAUSE
+            RESUME
+            COLLECTION_STOP
+            PROVIDED_TO_PARTNER
+            NOTICE_SEEN
+            DESTROYED
+            CONSENT_WITHDRAWN
+        }
+
+        enum AdminRequestType {
+            DELETE_LOCATION_HISTORY
+            WITHDRAW_LOCATION_CONSENT
+            DISABLE_MEMORY_MAP
+            BULK_DELETE_EXPIRED
+        }
+
+        class Outing <<dataclass>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + course_name: str | None
+            + bundle_version: int
+            + start_request_id: UUID
+            + status: OutingStatus
+            + pacesetter_person_id: str
+            + departure_check: DepartureCheck
+            + weather_warning: bool
+            + config_version: int
+            + policy: dict[str, object]
+            + participants: list[Participant]
+            + requested_at: datetime
+            + started_at: datetime | None
+            + ended_at: datetime | None
+            + last_correction_at: datetime | None
+            + participant(person_id: str): Participant
+            + partner_of(person_id: str): Participant
+            + remaining_participants(): list[Participant]
+            + policy_value(key: str): object
+            + is_closed(): bool
+        }
+
+        class Participant <<dataclass>> {
+            + outing_id: UUID
+            + person_id: str
+            + status: ParticipantStatus
+            + device_tokens: list[str]
+            + child_visibility: dict[str, list[str]]
+            + location_consent_version: str | None
+            + permissions_granted: bool
+            + location_visible_to_partner: bool
+            + ready_at: datetime | None
+            + pause_windows: list[PauseWindow]
+            + last_activity_at: datetime | None
+            + collection_stopped_at: datetime | None
+            + consent_withdrawn_at: datetime | None
+            + finish_request_id: UUID | None
+            + finish_type: FinishType | None
+            + finished_at: datetime | None
+            + measured: MeasuredRecord
+            + location_notice_seen: bool
+            + memory_map_consented_at: datetime | None
+            + is_paused(): bool
+            + is_collecting_at(at: datetime): bool
+        }
+
+        class PauseWindow <<dataclass>> {
+            + paused_at: datetime
+            + resumed_at: datetime | None
+            + contains(at: datetime): bool
+        }
+
+        class OutingDraft <<dataclass>> {
+            + couple_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + course_name: str | None
+            + bundle_version: int
+            + start_request_id: UUID
+            + requester_id: str
+            + partner_id: str
+            + pacesetter_person_id: str
+            + device_tokens: dict[str, list[str]]
+            + child_share_settings: dict[str, dict[str, list[str]]]
+            + departure_check: DepartureCheck
+            + weather_warning: bool
+            + config_version: int
+            + policy: dict[str, object]
+        }
+
+        class Rest <<dataclass>> {
+            + rest_id: str
+            + outing_id: UUID
+            + person_id: str
+            + rest_stop_id: str
+            + started_at: datetime
+        }
+
+        class RestAlert <<dataclass>> {
+            + alert_id: str
+            + outing_id: UUID
+            + rest_stop_id: str
+            + target: AlertTarget
+            + status: AlertStatus
+            + decided_at: datetime
+            + acknowledged_at: datetime | None
+            + resent_at: datetime | None
+        }
+
+        class RestSignal <<dataclass>> {
+            + signal_id: UUID
+            + outing_id: UUID
+            + pressed_at: datetime
+            + recorded_at: datetime
+        }
+
+        class StoredLocationPoint <<dataclass>> {
+            + person_id: str
+            + outing_id: UUID
+            + seq: int
+            + recorded_at: datetime
+            + lat: float
+            + lng: float
+            + accuracy_meters: float
+            + active: bool
+            + excluded_from_judgement: bool
+            + expires_on: date
+        }
+
+        class ScheduleJob <<dataclass>> {
+            + job_id: str
+            + kind: ScheduleKind
+            + outing_id: UUID
+            + person_id: str | None
+            + ref_id: str | None
+            + due_at: datetime
+            + status: ScheduleStatus
+            + payload: dict[str, object]
+        }
+
+        class PushMessage <<dataclass>> {
+            + notification_id: str
+            + outing_id: UUID
+            + device_tokens: list[str]
+            + message_key: str
+            + message_args: dict[str, object]
+            + high_priority: bool
+            + silent: bool
+            + data: dict[str, object]
+        }
+
+        class LocationAuditEntry <<dataclass>> {
+            + outing_id: UUID | None
+            + person_id: str
+            + kind: AuditKind
+            + occurred_at: datetime
+            + detail: dict[str, object]
+            + withdrawn_mark: bool
+        }
+
+        class AdminActionEntry <<dataclass>> {
+            + operator_id: str
+            + request_type: AdminRequestType
+            + target_person_id: str | None
+            + target_outing_id: UUID | None
+            + base_date: date | None
+            + rights_request_id: str
+            + acted_at: datetime
+        }
+
+        class AlertPlan <<dataclass>> {
+            + alert: RestAlert
+            + push: PushMessage
+            + reminder_due_at: datetime
+            + delayed_minutes: int
+        }
+
+        class SignalDecision <<dataclass>> {
+            + result: SignalResult
+            + delayed_minutes: int
+            + message_key: str
+            + distance_to_rest_meters: int | None
+        }
+
+        class CorrectionDecision <<dataclass>> {
+            + needed: bool
+            + receiver_person_id: str | None
+            + reference_point: StoredLocationPoint | None
+        }
+
+        class FinishOutcome <<dataclass>> {
+            + outing: Outing
+            + closed: bool
+            + duplicate: bool
+        }
+
+        class WithdrawalScope <<dataclass>> {
+            + stop_participants: list[Participant]
+            + delete_locations_now: bool
+            + retention_due_at: datetime
+            + mark_withdrawn_audit: bool
+        }
+
+        class outing_rules <<module>> {
+            + should_join_existing(existing: Outing, course_id: UUID): bool
+            + create_outing(draft: OutingDraft, now: datetime): Outing
+            + mark_participant_ready(outing: Outing, person_id: str, consent_version: str, permissions_granted: bool, visible_to_partner: bool, now: datetime): Outing
+            + is_everyone_ready(outing: Outing): bool
+        }
+
+        class location_rules <<module>> {
+            + select_points_to_store(outing: Outing, participant: Participant, points: list[StoredLocationPoint], accuracy_limit_meters: float): list[StoredLocationPoint]
+            + toggle_pause(participant: Participant, action: PauseAction, pressed_at: datetime): Participant
+        }
+
+        class separation_rules <<module>> {
+            + distance_meters(a: StoredLocationPoint, b: StoredLocationPoint): float
+            + decide_correction(outing: Outing, latest: dict[str, StoredLocationPoint], now: datetime): CorrectionDecision
+            + build_correction_push(outing: Outing, decision: CorrectionDecision): PushMessage
+        }
+
+        class alert_rules <<module>> {
+            + plan_alert(outing: Outing, requester_id: str, alert_id: str, rest_stop_id: str, target: AlertTarget, decided_at: datetime, now: datetime): AlertPlan
+            + acknowledge(alert: RestAlert, acknowledged_at: datetime): RestAlert
+            + needs_resend(alert: RestAlert, outing: Outing): bool
+            + build_resend_push(alert: RestAlert, outing: Outing): PushMessage
+            + plan_fallback(outing: Outing, failed: PushMessage): PushMessage | None
+        }
+
+        class signal_rules <<module>> {
+            + decide_signal(outing: Outing, pressed_at: datetime, last_signal_at: datetime | None, now: datetime, distance_to_rest_meters: int | None): SignalDecision
+            + build_signal_push(outing: Outing, signal_id: UUID, decision: SignalDecision): PushMessage
+        }
+
+        class inactivity_rules <<module>> {
+            + needs_question(participant: Participant, now: datetime, threshold_minutes: int): bool
+            + mark_checking(participant: Participant, now: datetime): Participant
+            + resume_walking(participant: Participant, now: datetime): Participant
+            + stop_unanswered(outing: Outing, person_id: str, now: datetime): FinishOutcome
+        }
+
+        class finish_rules <<module>> {
+            + finish_participant(outing: Outing, person_id: str, finish_request_id: UUID, finish_type: FinishType, finished_at: datetime, measured: MeasuredRecord, now: datetime): FinishOutcome
+            + is_completed_to_end(outing: Outing): bool
+        }
+
+        class retention_rules <<module>> {
+            + expiry_date(ended_at: datetime, memory_map: bool, default_days: int, memory_map_days: int): date
+            + memory_map_expiry(participant: Participant, ended_at: datetime, memory_map_days: int): date
+            + withdrawal_scope(active_participants: list[Participant], now: datetime, retention_days: int): WithdrawalScope
+        }
+    }
+
+    package "record" {
+        enum CoverType {
+            PHOTO
+            REVIEW
+            COURSE_PHOTO
+        }
+
+        enum ReviewAction {
+            CREATE
+            UPDATE
+            REJECT_EMPTY
+            NOT_FOUND
+        }
+
+        enum HeldBackReason {
+            COULD_NOT_SAY
+            DID_NOT_KNOW_WHERE
+        }
+
+        class OutingRecord <<dataclass>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + pseudonym_id: str
+            + person_ids: list[str]
+            + course_id: UUID
+            + course_name: str | None
+            + outing_date: date
+            + started_at: datetime
+            + ended_at: datetime
+            + values: MeasuredRecord
+            + finish_type: FinishType
+            + completed_to_end: bool
+            + location_visible_person_ids: list[str]
+            + partner_of(person_id: str): str
+        }
+
+        class Review <<dataclass>> {
+            + review_id: str
+            + outing_id: UUID
+            + writer_id: str
+            + recipient_id: str
+            + message: str
+            + rating: int | None
+            + request_id: UUID
+            + created_at: datetime
+            + updated_at: datetime
+        }
+
+        class Photo <<dataclass>> {
+            + photo_id: str
+            + outing_id: UUID
+            + uploader_id: str
+            + photo_key: str
+            + size_bytes: int
+            + registered_at: datetime
+        }
+
+        class SurveyAnswer <<dataclass>> {
+            + outing_id: UUID
+            + person_id: str
+            + skipped: bool
+            + walked_together_to_end: bool | None
+            + held_back: bool | None
+            + held_back_reason: HeldBackReason | None
+            + satisfaction: int | None
+            + answered_at: datetime
+        }
+
+        class CourseLike <<dataclass>> {
+            + person_id: str
+            + course_id: UUID
+            + outing_id: UUID
+            + liked_at: datetime
+        }
+
+        class MemorySource <<dataclass>> {
+            + record: OutingRecord
+            + reviews: list[Review]
+            + photos: list[Photo]
+        }
+
+        class ReviewDecision <<dataclass>> {
+            + action: ReviewAction
+            + review: Review | None
+        }
+
+        class PhotoUploadDecision <<dataclass>> {
+            + allowed: bool
+            + reason_code: str | None
+            + photo_key: str | None
+        }
+
+        class record_rules <<module>> {
+            + pick_measured_values(started_at: datetime, ended_at: datetime, measurements: list[MeasuredRecord]): MeasuredRecord
+            + create_record(outing_id: UUID, couple_id: UUID, course_id: UUID, started_at: datetime, ended_at: datetime, finish_type: FinishType, completed_to_end: bool, values: MeasuredRecord): OutingRecord
+            + location_notice_line(record: OutingRecord, viewer_id: str): str | None
+        }
+
+        class review_rules <<module>> {
+            + decide_upsert(record: OutingRecord | None, existing: Review | None, couple_id: UUID, writer_id: str, message: str, rating: int | None, request_id: UUID, now: datetime): ReviewDecision
+        }
+
+        class photo_rules <<module>> {
+            + check_upload(record: OutingRecord | None, couple_id: UUID, outing_id: UUID, photo_id: str, registered_count: int, file_size_bytes: int, max_count: int, max_bytes: int): PhotoUploadDecision
+            + photo_key(outing_id: UUID, photo_id: str): str
+        }
+
+        class survey_rules <<module>> {
+            + decide_answer(existing: SurveyAnswer | None, answer: SurveyAnswer): SurveyAnswer | None
+            + needs_reminder(answered: bool, job: ScheduleJob): bool
+            + reminder_due_at(ended_at: datetime, reminder_time: time): datetime
+        }
+
+        class memory_rules <<module>> {
+            + choose_cover(source: MemorySource): CoverType
+            + summary_line(record: OutingRecord): str
+            + needs_leave_memory_prompt(source: MemorySource): bool
+        }
+    }
+
+    package "cheerpoint" {
+        enum CheerStatus {
+            PENDING
+            OPENED
+        }
+
+        enum PointReason {
+            CHILD_CHEER
+            WALK_REVIEW
+            PHOTO
+        }
+
+        class Cheer <<dataclass>> {
+            + cheer_id: str
+            + request_id: UUID
+            + couple_id: UUID
+            + child_id: str
+            + sender_title: str
+            + recipient_parent_id: str
+            + preset_phrase_id: str | None
+            + message: str | None
+            + status: CheerStatus
+            + opened_outing_id: UUID | None
+            + opened_rest_id: str | None
+            + opened_at: datetime | None
+            + points: int | None
+        }
+
+        class PointEntry <<dataclass>> {
+            + entry_id: str
+            + couple_id: UUID
+            + outing_id: UUID
+            + reason: PointReason
+            + unique_key: str
+            + points: int
+            + capped: bool
+            + earned_at: datetime
+        }
+
+        class CheerOpenDecision <<dataclass>> {
+            + cheer: Cheer | None
+            + points: int
+            + capped: bool
+        }
+
+        class PointDecision <<dataclass>> {
+            + points: int
+            + capped: bool
+        }
+
+        class cheer_rules <<module>> {
+            + is_accepted_recipient(recipient_parent_id: str, accepted_parent_ids: list[str]): bool
+            + can_queue(pending_count: int, limit: int): bool
+            + create_cheer(request_id: UUID, couple_id: UUID, child_id: str, sender_title: str, recipient_parent_id: str, preset_phrase_id: str | None, message: str | None): Cheer
+        }
+
+        class cheer_point_rules <<module>> {
+            + decide_open(person_id: str, rest_started_at: datetime, last_opened_at: datetime | None, pending: list[Cheer], outing_total: int, cheer_points: int, outing_cap: int, min_gap_minutes: int): CheerOpenDecision
+        }
+
+        class point_rules <<module>> {
+            + decide_points(already_earned: bool, outing_total: int, reason_points: int, outing_cap: int): PointDecision
+        }
+    }
+}
+
+' ══════════════════════════════ application ══════════════════════════════
+package "outing.app.application" {
+
+    package "models.common" {
+        class Exception <<builtin>> {
+        }
+
+        class OutingError {
+            + code: str
+            + message: str
+            + status_code: int
+            + details: list[ErrorDetail]
+            + extra: dict[str, object]
+            + <<create>> OutingError(code: str, message: str, status_code: int, details: list[ErrorDetail] | None, extra: dict[str, object] | None)
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail] | None
+            + trace_id: str | None
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class RecordedResponse <<pydantic>> {
+            + recorded: bool
+        }
+
+        enum OutboxChannel {
+            SERVICE_EVENT
+            INNER_EVENT
+            DELIVERY_JOB
+        }
+
+        enum OutboxStatus {
+            PENDING
+            SENT
+            FAILED
+        }
+
+        class OutboxRecord <<dataclass>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+            + channel: OutboxChannel
+            + payload: dict[str, object]
+            + status: OutboxStatus
+            + attempt_count: int
+            + to_envelope(): EventEnvelope
+        }
+
+        class ConfigSnapshot <<dataclass>> {
+            + version: int
+            + values: dict[str, object]
+            + loaded_at: datetime
+            + value(key: str): object
+        }
+
+        class RetentionPolicy <<dataclass>> {
+            + outbox_sent_days: int
+            + outbox_failed_days: int
+            + processed_event_days: int
+            + schedule_job_days: int
+        }
+
+        class ParentClaims <<dataclass>> {
+            + couple_id: UUID
+            + person_id: str
+        }
+
+        class ChildLinkClaims <<dataclass>> {
+            + child_id: str
+            + couple_id: UUID
+            + accepted_parent_ids: list[str]
+        }
+
+        class AdminClaims <<dataclass>> {
+            + operator_id: str
+            + roles: list[str]
+        }
+    }
+
+    package "models.walk" {
+        class OutingStartRequest <<pydantic>> {
+            + course_id: UUID
+            + bundle_version: int
+            + start_request_id: UUID
+            + pacesetter_person_id: str
+            + weather_warning_acknowledged: bool = False
+        }
+
+        class OutingStartResponse <<pydantic>> {
+            + result: str
+            + outing_id: UUID | None
+            + status: OutingStatus | None
+            + course_id: UUID
+            + weather_warning: bool
+            + departure_check: DepartureCheck
+            + message: str
+        }
+
+        class PendingInvitation <<pydantic>> {
+            + outing_id: UUID
+            + course_id: UUID
+            + course_name: str | None
+            + requested_at: datetime
+            + weather_warning: bool
+        }
+
+        class PendingInvitationListResponse <<pydantic>> {
+            + invitations: list[PendingInvitation]
+        }
+
+        class OutingReadyRequest <<pydantic>> {
+            + location_consent_version: str
+            + permissions_granted: bool
+            + location_visible_to_partner: bool = False
+        }
+
+        class OutingReadyResponse <<pydantic>> {
+            + outing_id: UUID
+            + status: OutingStatus
+            + started_at: datetime | None
+            + config_version: int | None
+            + location_interval_seconds: int | None
+            + message: str
+        }
+
+        class LocationPoint <<pydantic>> {
+            + seq: int
+            + recorded_at: datetime
+            + lat: float
+            + lng: float
+            + accuracy_meters: float
+            + active: bool
+        }
+
+        class LocationBatchRequest <<pydantic>> {
+            + points: list[LocationPoint]
+        }
+
+        class LocationBatchAcceptedResponse <<pydantic>> {
+            + receipt_id: str
+            + accepted_count: int
+        }
+
+        class LocationPauseRequest <<pydantic>> {
+            + action: PauseAction
+            + pressed_at: datetime
+        }
+
+        class LocationPauseResponse <<pydantic>> {
+            + paused: bool
+            + message: str
+        }
+
+        class RestAlertRequest <<pydantic>> {
+            + alert_id: str
+            + rest_stop_id: str
+            + decided_at: datetime
+            + target: AlertTarget
+        }
+
+        class RestAlertAcceptedResponse <<pydantic>> {
+            + alert_id: str
+            + duplicate: bool
+            + delayed_minutes: int
+        }
+
+        class RestAlertAckRequest <<pydantic>> {
+            + acknowledged_at: datetime
+        }
+
+        class RestAlertAckResponse <<pydantic>> {
+            + alert_id: str
+            + status: AlertStatus
+        }
+
+        class NotificationReceiptRequest <<pydantic>> {
+            + received_at: datetime
+        }
+
+        class RestSignalRequest <<pydantic>> {
+            + signal_id: UUID
+            + pressed_at: datetime
+            + distance_to_rest_meters: int | None
+        }
+
+        class RestSignalResponse <<pydantic>> {
+            + signal_id: UUID
+            + result: SignalResult
+            + delayed_minutes: int
+            + message: str
+        }
+
+        class RestStartRequest <<pydantic>> {
+            + rest_id: str
+            + rest_stop_id: str
+            + started_at: datetime
+        }
+
+        class RestStartAcceptedResponse <<pydantic>> {
+            + rest_id: str
+            + duplicate: bool
+        }
+
+        class StillWalkingResponse <<pydantic>> {
+            + outing_id: UUID
+            + participant_status: ParticipantStatus
+        }
+
+        class MeasuredValues <<pydantic>> {
+            + walked_minutes: int | None
+            + distance_meters: int | None
+            + rest_count: int | None
+        }
+
+        class OutingFinishRequest <<pydantic>> {
+            + finish_request_id: UUID
+            + finish_type: FinishType
+            + finished_at: datetime
+            + measured: MeasuredValues | None
+        }
+
+        class OutingFinishResponse <<pydantic>> {
+            + outing_id: UUID
+            + outing_status: OutingStatus
+            + participant_status: ParticipantStatus
+            + outing_closed: bool
+            + message: str
+        }
+
+        class LocationNotice <<pydantic>> {
+            + outing_id: UUID
+            + outing_date: date
+            + message: str
+        }
+
+        class LocationNoticeListResponse <<pydantic>> {
+            + notices: list[LocationNotice]
+        }
+
+        class MemoryMapEnableResponse <<pydantic>> {
+            + outing_id: UUID
+            + retention_until: date
+            + message: str
+        }
+
+        class AdminLocationRequest <<pydantic>> {
+            + request_type: AdminRequestType
+            + person_id: str | None
+            + outing_id: UUID | None
+            + base_date: date | None
+            + rights_request_id: str
+        }
+
+        class AdminLocationResult <<pydantic>> {
+            + request_type: AdminRequestType
+            + rights_request_id: str
+            + processed_count: int
+            + processed_at: datetime
+        }
+
+        class DepartureStatus <<dataclass>> {
+            + verified: bool
+            + course_name: str | None
+            + closed: bool
+            + check_expired: bool
+            + current_bundle_version: int | None
+            + weather_warning: bool
+        }
+
+        class MemberNotificationProfile <<dataclass>> {
+            + couple_id: UUID
+            + pseudonym_id: str
+            + device_tokens: dict[str, list[str]]
+            + child_share_settings: dict[str, dict[str, list[str]]]
+        }
+
+        class QueuedLocationBatch <<dataclass>> {
+            + receipt_handle: str | None
+            + person_id: str
+            + outing_id: UUID
+            + points: list[LocationPoint]
+            + received_at: datetime
+        }
+
+        class SavedBatch <<dataclass>> {
+            + outing_id: UUID
+            + person_id: str
+            + added_count: int
+            + skipped_count: int
+        }
+
+        class PushResult <<dataclass>> {
+            + success: bool
+            + provider_receipt: str | None
+            + failure_reason: str | None
+        }
+    }
+
+    package "models.record" {
+        class OutingResultResponse <<pydantic>> {
+            + outing_id: UUID
+            + course_id: UUID
+            + course_name: str | None
+            + outing_date: date
+            + walked_minutes: int | None
+            + distance_meters: int | None
+            + rest_count: int | None
+            + finish_type: FinishType
+            + completed_to_end: bool
+            + location_visible_notice: str | None
+        }
+
+        class RecordPendingResponse <<pydantic>> {
+            + status: str = "SAVING"
+            + retry_after_seconds: int
+            + message: str
+        }
+
+        class ReviewUpsertRequest <<pydantic>> {
+            + request_id: UUID
+            + message: str
+            + rating: int | None
+        }
+
+        class ReviewUpsertResponse <<pydantic>> {
+            + review_id: str
+            + outing_id: UUID
+            + created: bool
+            + message: str
+        }
+
+        class PhotoUploadKeyRequest <<pydantic>> {
+            + photo_id: str
+            + file_size_bytes: int
+            + content_type: str = "image/jpeg"
+        }
+
+        class PhotoUploadKeyResponse <<pydantic>> {
+            + photo_key: str
+            + upload_url: str
+            + expires_at: datetime
+        }
+
+        class PhotoRegisterRequest <<pydantic>> {
+            + photo_id: str
+            + photo_key: str
+        }
+
+        class PhotoRegisterResponse <<pydantic>> {
+            + photo_id: str
+            + outing_id: UUID
+            + registered_count: int
+            + message: str
+        }
+
+        class SurveyAnswerRequest <<pydantic>> {
+            + skipped: bool
+            + walked_together_to_end: bool | None
+            + held_back: bool | None
+            + held_back_reason: HeldBackReason | None
+            + satisfaction: int | None
+        }
+
+        class SurveyAnswerResponse <<pydantic>> {
+            + first_answer_kept: bool
+            + message: str
+        }
+
+        class MemoryCard <<pydantic>> {
+            + outing_id: UUID
+            + course_id: UUID
+            + course_name: str | None
+            + outing_date: date
+            + cover_type: CoverType
+            + cover_photo_url: str | None
+            + cover_text: str | None
+        }
+
+        class MemorySummaryResponse <<pydantic>> {
+            + total_points: int
+            + outings: list[MemoryCard]
+        }
+
+        class PointHistoryItem <<pydantic>> {
+            + earned_at: datetime
+            + reason: PointReason
+            + points: int
+        }
+
+        class PointHistoryResponse <<pydantic>> {
+            + page: int
+            + size: int
+            + has_next: bool
+            + items: list[PointHistoryItem]
+        }
+
+        class ReviewItem <<pydantic>> {
+            + writer: str
+            + message: str
+            + rating: int | None
+        }
+
+        class PhotoItem <<pydantic>> {
+            + photo_id: str
+            + view_url: str
+            + expires_at: datetime
+        }
+
+        class MemoryCheers <<pydantic>> {
+            + visible_cheers: list[CheerItem]
+            + hidden_cheer_count: int
+        }
+
+        class MemoryDetailResponse <<pydantic>> {
+            + outing_id: UUID
+            + course_id: UUID
+            + course_name: str | None
+            + outing_date: date
+            + walked_minutes: int | None
+            + distance_meters: int | None
+            + rest_count: int | None
+            + finish_type: FinishType
+            + summary_line: str
+            + reviews: list[ReviewItem]
+            + photos: list[PhotoItem]
+            + photos_unavailable: bool
+            + cheers: MemoryCheers
+            + leave_memory_prompt: bool
+        }
+
+        class RoutePoint <<pydantic>> {
+            + lat: float
+            + lng: float
+        }
+
+        class RestPlace <<pydantic>> {
+            + rest_stop_id: str
+            + lat: float
+            + lng: float
+            + rested_minutes: int | None
+        }
+
+        class MemoryRouteResponse <<pydantic>> {
+            + outing_id: UUID
+            + available: bool
+            + route: list[RoutePoint]
+            + rest_places: list[RestPlace]
+            + message: str | None
+        }
+
+        class CourseLikeResponse <<pydantic>> {
+            + outing_id: UUID
+            + course_id: UUID
+            + created: bool
+            + message: str
+        }
+
+        class RouteView <<dataclass>> {
+            + available: bool
+            + route: list[RoutePoint]
+            + rest_places: list[RestPlace]
+        }
+
+        class UploadKey <<dataclass>> {
+            + photo_key: str
+            + upload_url: str
+            + expires_at: datetime
+        }
+
+        class PhotoFileInfo <<dataclass>> {
+            + photo_key: str
+            + size_bytes: int
+        }
+    }
+
+    package "models.cheerpoint" {
+        class CheerItem <<pydantic>> {
+            + sender_title: str
+            + message: str
+            + points: int | None
+        }
+
+        class RestCheerResponse <<pydantic>> {
+            + rest_id: str
+            + cheer: CheerItem | None
+            + message: str | None
+        }
+
+        class CheerSendRequest <<pydantic>> {
+            + request_id: UUID
+            + recipient_parent_id: str
+            + preset_phrase_id: str | None
+            + message: str | None
+            + sender_title: str
+        }
+
+        class CheerSendResponse <<pydantic>> {
+            + cheer_id: str
+            + status: CheerStatus
+            + message: str
+        }
+
+        class PointHistoryPage <<dataclass>> {
+            + items: list[PointHistoryItem]
+            + has_next: bool
+        }
+    }
+
+    package "models.events" {
+        class EventEnvelope <<pydantic>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+        }
+
+        class OutingFinishedEvent <<pydantic>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + completed_to_end: bool
+            + rest_count: int
+            + opened_cheer_count: int
+            + outing_date: date
+        }
+
+        class CourseLikedEvent <<pydantic>> {
+            + outing_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+        }
+
+        class SurveyAnsweredEvent <<pydantic>> {
+            + pseudonym_id: str
+            + outing_date: date
+            + skipped: bool
+            + walked_together_to_end: bool | None
+            + held_back: bool | None
+            + held_back_reason: HeldBackReason | None
+            + satisfaction: int | None
+        }
+
+        class CoupleConsentWithdrawnEvent <<pydantic>> {
+            + couple_id: UUID
+            + target_person_id: str | None
+            + withdrawal_type: str
+        }
+
+        class WalkEndedEvent <<pydantic>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + course_name: str | None
+            + person_ids: list[str]
+            + device_tokens: dict[str, list[str]]
+            + started_at: datetime
+            + ended_at: datetime
+            + finish_type: FinishType
+            + completed_to_end: bool
+            + rest_count: int | None
+            + measurements: dict[str, MeasuredValues]
+            + location_visible_person_ids: list[str]
+        }
+
+        class RestStartedEvent <<pydantic>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + person_id: str
+            + rest_id: str
+            + started_at: datetime
+        }
+
+        class PointEarningEvent <<pydantic>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + reason: PointReason
+        }
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + transaction(): AbstractContextManager[None]
+        }
+
+        interface OutboxPort <<Protocol>> {
+            {abstract} + append(record: OutboxRecord): None
+            {abstract} + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+            {abstract} + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+            {abstract} + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+        }
+
+        interface ProcessedEventPort <<Protocol>> {
+            {abstract} + is_processed(event_id: UUID): bool
+            {abstract} + mark_processed(event_id: UUID, event_type: str): None
+        }
+
+        interface RetentionPort <<Protocol>> {
+            {abstract} + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+        }
+
+        interface EventPublisherPort <<Protocol>> {
+            {abstract} + publish(record: OutboxRecord): None
+        }
+
+        interface ConfigPort <<Protocol>> {
+            {abstract} + get_snapshot(keys: list[str]): ConfigSnapshot
+        }
+
+        interface OutingRepositoryPort <<Protocol>> {
+            {abstract} + find_open_by_couple(couple_id: UUID): Outing | None
+            {abstract} + add(outing: Outing): bool
+            {abstract} + find_pending_invitations(person_id: str): list[Outing]
+            {abstract} + get(outing_id: UUID): Outing | None
+            {abstract} + get_for_update(outing_id: UUID): Outing | None
+            {abstract} + save(outing: Outing): None
+            {abstract} + save_participant(participant: Participant): None
+            {abstract} + find_inactive_participants(before: datetime, limit: int): list[Outing]
+            {abstract} + find_active_by_person(person_id: str): list[Outing]
+            {abstract} + find_unseen_location_notices(person_id: str): list[Outing]
+            {abstract} + find_rest(rest_id: str): Rest | None
+            {abstract} + add_rest(rest: Rest): None
+        }
+
+        interface LocationQueuePort <<Protocol>> {
+            {abstract} + enqueue(batch: QueuedLocationBatch): str
+            {abstract} + receive(max_messages: int, visibility_seconds: int): list[QueuedLocationBatch]
+            {abstract} + delete(receipt_handle: str): None
+        }
+
+        interface LocationStorePort <<Protocol>> {
+            {abstract} + save_points(points: list[StoredLocationPoint]): SavedBatch
+            {abstract} + find_latest_points(outing_id: UUID, person_ids: list[str]): dict[str, StoredLocationPoint]
+            {abstract} + confirm_expiry_for_outing(outing_id: UUID, ended_at: datetime): int
+            {abstract} + fill_pending_expiry(today: date): int
+            {abstract} + delete_expired(today: date, batch_size: int): dict[str, int]
+            {abstract} + delete_by_person(person_id: str, batch_size: int): int
+            {abstract} + set_expiry(person_id: str, outing_id: UUID, expires_on: date): int
+            {abstract} + delete_expired_before(base_date: date, batch_size: int): int
+            {abstract} + get_route(outing_id: UUID, person_id: str): RouteView
+        }
+
+        interface LocationAuditPort <<Protocol>> {
+            {abstract} + append(entry: LocationAuditEntry): None
+        }
+
+        interface AdminActionLogPort <<Protocol>> {
+            {abstract} + append(entry: AdminActionEntry): None
+        }
+
+        interface AlertRepositoryPort <<Protocol>> {
+            {abstract} + find_alert(alert_id: str): RestAlert | None
+            {abstract} + add_alert(alert: RestAlert): None
+            {abstract} + save_alert(alert: RestAlert): None
+            {abstract} + record_receipt(notification_id: str, received_at: datetime): bool
+            {abstract} + find_signal(signal_id: UUID): RestSignal | None
+            {abstract} + find_latest_signal_at(outing_id: UUID): datetime | None
+            {abstract} + add_signal(signal: RestSignal): None
+        }
+
+        interface SchedulePort <<Protocol>> {
+            {abstract} + add(job: ScheduleJob): None
+            {abstract} + fetch_due(kind: ScheduleKind, now: datetime, limit: int): list[ScheduleJob]
+            {abstract} + mark_done(job_id: str): None
+            {abstract} + cancel(outing_id: UUID, kinds: list[ScheduleKind], person_id: str | None, ref_id: str | None): int
+        }
+
+        interface PushPort <<Protocol>> {
+            {abstract} + send(message: PushMessage): PushResult
+        }
+
+        interface CourseClientPort <<Protocol>> {
+            {abstract} + check_departure(course_id: UUID, bundle_version: int): DepartureStatus
+        }
+
+        interface MemberClientPort <<Protocol>> {
+            {abstract} + get_notification_profile(couple_id: UUID): MemberNotificationProfile
+        }
+
+        interface RecordRepositoryPort <<Protocol>> {
+            {abstract} + find_record(outing_id: UUID): OutingRecord | None
+            {abstract} + add_record(record: OutingRecord): bool
+            {abstract} + find_review(outing_id: UUID, writer_id: str): Review | None
+            {abstract} + add_review(review: Review): None
+            {abstract} + save_review(review: Review): None
+            {abstract} + count_photos(outing_id: UUID): int
+            {abstract} + add_photo(photo: Photo): bool
+            {abstract} + find_survey_answer(outing_id: UUID, person_id: str): SurveyAnswer | None
+            {abstract} + add_survey_answer(answer: SurveyAnswer): None
+            {abstract} + find_recent_memories(couple_id: UUID, limit: int): list[MemorySource]
+            {abstract} + find_memory(outing_id: UUID): MemorySource | None
+            {abstract} + has_like(person_id: str, course_id: UUID): bool
+            {abstract} + add_like(like: CourseLike): None
+        }
+
+        interface PhotoStoragePort <<Protocol>> {
+            {abstract} + issue_upload_key(photo_key: str, content_type: str, max_bytes: int): UploadKey
+            {abstract} + head(photo_key: str): PhotoFileInfo | None
+            {abstract} + issue_view_urls(photos: list[Photo]): list[PhotoItem]
+        }
+
+        interface CheerQueryPort <<Protocol>> {
+            {abstract} + count_opened(outing_id: UUID): int
+            {abstract} + find_memory_cheers(outing_id: UUID, viewer_person_id: str): MemoryCheers
+        }
+
+        interface PointQueryPort <<Protocol>> {
+            {abstract} + get_total(couple_id: UUID): int
+            {abstract} + get_history(couple_id: UUID, page: int, size: int): PointHistoryPage
+        }
+
+        interface RouteQueryPort <<Protocol>> {
+            {abstract} + get_route(outing_id: UUID, person_id: str): RouteView
+        }
+
+        interface CheerRepositoryPort <<Protocol>> {
+            {abstract} + find_last_opened_at(outing_id: UUID): datetime | None
+            {abstract} + find_pending_for(couple_id: UUID, person_id: str): list[Cheer]
+            {abstract} + save_opened(cheer: Cheer): None
+            {abstract} + find_opened_by_rest(rest_id: str, person_id: str): Cheer | None
+            {abstract} + count_pending_for(recipient_parent_id: str): int
+            {abstract} + find_by_request_id(request_id: UUID): Cheer | None
+            {abstract} + add(cheer: Cheer): None
+            {abstract} + find_opened_by_outing(outing_id: UUID): list[Cheer]
+        }
+
+        interface PointLedgerPort <<Protocol>> {
+            {abstract} + sum_for_outing(outing_id: UUID): int
+            {abstract} + exists(unique_key: str): bool
+            {abstract} + append(entry: PointEntry): None
+            {abstract} + get_couple_total(couple_id: UUID): int
+            {abstract} + get_history(couple_id: UUID, page: int, size: int): list[PointEntry]
+        }
+    }
+
+    package "services.common" {
+        class EventRelayService {
+            - outbox: OutboxPort
+            - publisher: EventPublisherPort
+            - config: ConfigPort
+            + <<create>> EventRelayService(outbox: OutboxPort, publisher: EventPublisherPort, config: ConfigPort)
+            + relay_pending(limit: int): int
+            + fetch_inner_events(limit: int): list[OutboxRecord]
+            + complete_inner_event(event_id: UUID): None
+            + fail_inner_event(record: OutboxRecord, reason: str): None
+            - _max_attempts(): int
+        }
+
+        class RetentionCleanupService {
+            - retention: RetentionPort
+            - config: ConfigPort
+            + <<create>> RetentionCleanupService(retention: RetentionPort, config: ConfigPort)
+            + purge(now: datetime): dict[str, int]
+            - _load_policy(): RetentionPolicy
+        }
+    }
+
+    package "services.walk" {
+        class WalkStartService {
+            - outings: OutingRepositoryPort
+            - course_client: CourseClientPort
+            - member_client: MemberClientPort
+            - config: ConfigPort
+            - audit: LocationAuditPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> WalkStartService(outings: OutingRepositoryPort, course_client: CourseClientPort, member_client: MemberClientPort, config: ConfigPort, audit: LocationAuditPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + start_outing(request: OutingStartRequest, claims: ParentClaims): OutingStartResponse
+            + get_pending_invitations(claims: ParentClaims): PendingInvitationListResponse
+            + mark_ready(outing_id: UUID, request: OutingReadyRequest, claims: ParentClaims): OutingReadyResponse
+            - _departure_rejected(status: DepartureStatus): bool
+            - _push_record(push: PushMessage): OutboxRecord
+        }
+
+        class LocationIngestService {
+            - queue: LocationQueuePort
+            + <<create>> LocationIngestService(queue: LocationQueuePort)
+            + submit_batch(outing_id: UUID, request: LocationBatchRequest, claims: ParentClaims): LocationBatchAcceptedResponse
+        }
+
+        class LocationSaveService {
+            - queue: LocationQueuePort
+            - outings: OutingRepositoryPort
+            - store: LocationStorePort
+            - config: ConfigPort
+            + <<create>> LocationSaveService(queue: LocationQueuePort, outings: OutingRepositoryPort, store: LocationStorePort, config: ConfigPort)
+            + save_from_queue(max_messages: int): list[SavedBatch]
+            - _save_batch(batch: QueuedLocationBatch): SavedBatch
+        }
+
+        class LocationPauseService {
+            - outings: OutingRepositoryPort
+            - audit: LocationAuditPort
+            - uow: UnitOfWorkPort
+            + <<create>> LocationPauseService(outings: OutingRepositoryPort, audit: LocationAuditPort, uow: UnitOfWorkPort)
+            + toggle(outing_id: UUID, request: LocationPauseRequest, claims: ParentClaims): LocationPauseResponse
+        }
+
+        class SeparationCorrectionService {
+            - outings: OutingRepositoryPort
+            - store: LocationStorePort
+            - audit: LocationAuditPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> SeparationCorrectionService(outings: OutingRepositoryPort, store: LocationStorePort, audit: LocationAuditPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + check_after_save(saved: SavedBatch): bool
+        }
+
+        class RestAlertService {
+            - alerts: AlertRepositoryPort
+            - outings: OutingRepositoryPort
+            - schedules: SchedulePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> RestAlertService(alerts: AlertRepositoryPort, outings: OutingRepositoryPort, schedules: SchedulePort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + submit_alert(outing_id: UUID, request: RestAlertRequest, claims: ParentClaims): RestAlertAcceptedResponse
+            + acknowledge(outing_id: UUID, alert_id: str, request: RestAlertAckRequest, claims: ParentClaims): RestAlertAckResponse
+        }
+
+        class UnconfirmedAlertService {
+            - schedules: SchedulePort
+            - alerts: AlertRepositoryPort
+            - outings: OutingRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> UnconfirmedAlertService(schedules: SchedulePort, alerts: AlertRepositoryPort, outings: OutingRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + process_due(now: datetime, limit: int): int
+        }
+
+        class PushDispatchService {
+            - outbox: OutboxPort
+            - push: PushPort
+            - outings: OutingRepositoryPort
+            - alerts: AlertRepositoryPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> PushDispatchService(outbox: OutboxPort, push: PushPort, outings: OutingRepositoryPort, alerts: AlertRepositoryPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + dispatch_pending(limit: int): int
+            + record_receipt(notification_id: str, request: NotificationReceiptRequest, claims: ParentClaims): RecordedResponse
+            - _to_push_message(record: OutboxRecord): PushMessage
+            - _max_attempts(): int
+        }
+
+        class RestSignalService {
+            - alerts: AlertRepositoryPort
+            - outings: OutingRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> RestSignalService(alerts: AlertRepositoryPort, outings: OutingRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + send_signal(outing_id: UUID, request: RestSignalRequest, claims: ParentClaims): RestSignalResponse
+        }
+
+        class RestService {
+            - outings: OutingRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> RestService(outings: OutingRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + start_rest(outing_id: UUID, request: RestStartRequest, claims: ParentClaims): RestStartAcceptedResponse
+        }
+
+        class InactivityCheckService {
+            - outings: OutingRepositoryPort
+            - schedules: SchedulePort
+            - audit: LocationAuditPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> InactivityCheckService(outings: OutingRepositoryPort, schedules: SchedulePort, audit: LocationAuditPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + detect_inactive(now: datetime, limit: int): int
+            + confirm_still_walking(outing_id: UUID, claims: ParentClaims): StillWalkingResponse
+            + stop_unanswered(now: datetime, limit: int): int
+            - _walk_closed_record(outing: Outing, event_type: str): OutboxRecord
+        }
+
+        class WalkFinishService {
+            - outings: OutingRepositoryPort
+            - schedules: SchedulePort
+            - audit: LocationAuditPort
+            - store: LocationStorePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> WalkFinishService(outings: OutingRepositoryPort, schedules: SchedulePort, audit: LocationAuditPort, store: LocationStorePort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + finish(outing_id: UUID, request: OutingFinishRequest, claims: ParentClaims): OutingFinishResponse
+            - _walk_closed_record(outing: Outing, event_type: str): OutboxRecord
+        }
+
+        class LocationNoticeService {
+            - outings: OutingRepositoryPort
+            - audit: LocationAuditPort
+            - uow: UnitOfWorkPort
+            + <<create>> LocationNoticeService(outings: OutingRepositoryPort, audit: LocationAuditPort, uow: UnitOfWorkPort)
+            + get_unseen(claims: ParentClaims): LocationNoticeListResponse
+            + mark_seen(outing_id: UUID, claims: ParentClaims): RecordedResponse
+        }
+
+        class MemoryMapConsentService {
+            - outings: OutingRepositoryPort
+            - store: LocationStorePort
+            - config: ConfigPort
+            + <<create>> MemoryMapConsentService(outings: OutingRepositoryPort, store: LocationStorePort, config: ConfigPort)
+            + enable(outing_id: UUID, claims: ParentClaims): MemoryMapEnableResponse
+        }
+
+        class LocationRetentionService {
+            - store: LocationStorePort
+            - outings: OutingRepositoryPort
+            - schedules: SchedulePort
+            - audit: LocationAuditPort
+            - admin_log: AdminActionLogPort
+            - processed: ProcessedEventPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> LocationRetentionService(store: LocationStorePort, outings: OutingRepositoryPort, schedules: SchedulePort, audit: LocationAuditPort, admin_log: AdminActionLogPort, processed: ProcessedEventPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + purge_expired(today: date): int
+            + handle_consent_withdrawn(event: CoupleConsentWithdrawnEvent): bool
+            + process_admin_request(request: AdminLocationRequest, claims: AdminClaims): AdminLocationResult
+            - _batch_size(): int
+        }
+    }
+
+    package "services.record" {
+        class RecordSaveService {
+            - processed: ProcessedEventPort
+            - records: RecordRepositoryPort
+            - cheer_query: CheerQueryPort
+            - schedules: SchedulePort
+            - config: ConfigPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> RecordSaveService(processed: ProcessedEventPort, records: RecordRepositoryPort, cheer_query: CheerQueryPort, schedules: SchedulePort, config: ConfigPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + handle_walk_ended(event: WalkEndedEvent): bool
+            - _outing_finished_record(record: OutingRecord, opened_cheer_count: int): OutboxRecord
+        }
+
+        class RecordQueryService {
+            - records: RecordRepositoryPort
+            + <<create>> RecordQueryService(records: RecordRepositoryPort)
+            + get_result(outing_id: UUID, claims: ParentClaims): OutingResultResponse | RecordPendingResponse
+        }
+
+        class ReviewService {
+            - records: RecordRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> ReviewService(records: RecordRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + upsert_my_review(outing_id: UUID, request: ReviewUpsertRequest, claims: ParentClaims): ReviewUpsertResponse
+        }
+
+        class PhotoService {
+            - records: RecordRepositoryPort
+            - storage: PhotoStoragePort
+            - config: ConfigPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> PhotoService(records: RecordRepositoryPort, storage: PhotoStoragePort, config: ConfigPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + issue_upload_key(outing_id: UUID, request: PhotoUploadKeyRequest, claims: ParentClaims): PhotoUploadKeyResponse
+            + register(outing_id: UUID, request: PhotoRegisterRequest, claims: ParentClaims): PhotoRegisterResponse
+        }
+
+        class SurveyService {
+            - records: RecordRepositoryPort
+            - schedules: SchedulePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> SurveyService(records: RecordRepositoryPort, schedules: SchedulePort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + submit(outing_id: UUID, request: SurveyAnswerRequest, claims: ParentClaims): SurveyAnswerResponse
+            + process_due_reminders(now: datetime, limit: int): int
+        }
+
+        class MemoryQueryService {
+            - records: RecordRepositoryPort
+            - point_query: PointQueryPort
+            - cheer_query: CheerQueryPort
+            - route_query: RouteQueryPort
+            - storage: PhotoStoragePort
+            + <<create>> MemoryQueryService(records: RecordRepositoryPort, point_query: PointQueryPort, cheer_query: CheerQueryPort, route_query: RouteQueryPort, storage: PhotoStoragePort)
+            + get_summary(claims: ParentClaims, limit: int): MemorySummaryResponse
+            + get_point_history(claims: ParentClaims, page: int, size: int): PointHistoryResponse
+            + get_detail(outing_id: UUID, claims: ParentClaims): MemoryDetailResponse
+            + get_route(outing_id: UUID, claims: ParentClaims): MemoryRouteResponse
+        }
+
+        class CourseLikeService {
+            - records: RecordRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> CourseLikeService(records: RecordRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + like(outing_id: UUID, claims: ParentClaims): CourseLikeResponse
+        }
+    }
+
+    package "services.cheerpoint" {
+        class CheerOpenService {
+            - processed: ProcessedEventPort
+            - cheers: CheerRepositoryPort
+            - points: PointLedgerPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> CheerOpenService(processed: ProcessedEventPort, cheers: CheerRepositoryPort, points: PointLedgerPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + handle_rest_started(event: RestStartedEvent): bool
+            + get_rest_cheer(outing_id: UUID, rest_id: str, claims: ParentClaims): RestCheerResponse
+        }
+
+        class PointAccrualService {
+            - processed: ProcessedEventPort
+            - points: PointLedgerPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> PointAccrualService(processed: ProcessedEventPort, points: PointLedgerPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + accrue(event: PointEarningEvent): bool
+        }
+
+        class CheerSendService {
+            - cheers: CheerRepositoryPort
+            - config: ConfigPort
+            + <<create>> CheerSendService(cheers: CheerRepositoryPort, config: ConfigPort)
+            + send(request: CheerSendRequest, claims: ChildLinkClaims): tuple[CheerSendResponse, bool]
+        }
+    }
+}
+
+' ══════════════════════════════ infrastructure ══════════════════════════════
+package "outing.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + db_dsn: str
+        + location_db_dsn: str
+        + location_encryption_key_id: str
+        + location_queue_url: str
+        + event_topic: str
+        + config_store_url: str
+        + config_cache_ttl_seconds: int
+        + photo_bucket: str
+        + push_credentials_path: str
+        + member_base_url: str
+        + course_base_url: str
+        + internal_timeout_seconds: float
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class CircuitBreaker {
+        - failure_threshold: int
+        - reset_seconds: int
+        - failure_count: int
+        - opened_at: datetime | None
+        + <<create>> CircuitBreaker(failure_threshold: int, reset_seconds: int)
+        + allow(): bool
+        + record_success(): None
+        + record_failure(): None
+    }
+
+    class MariaDbUnitOfWork {
+        - session_factory: Callable
+        - current: ContextVar
+        + <<create>> MariaDbUnitOfWork(session_factory: Callable)
+        + transaction(): AbstractContextManager[None]
+        + current_session(): object
+    }
+
+    class MariaDbOutboxRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbOutboxRepository(session_factory: Callable)
+        + append(record: OutboxRecord): None
+        + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+        + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+        + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+    }
+
+    class MariaDbProcessedEventRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbProcessedEventRepository(session_factory: Callable)
+        + is_processed(event_id: UUID): bool
+        + mark_processed(event_id: UUID, event_type: str): None
+    }
+
+    class MariaDbRetentionRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRetentionRepository(session_factory: Callable)
+        + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+    }
+
+    class BrokerEventPublisher {
+        - topic: str
+        - client_factory: Callable
+        + <<create>> BrokerEventPublisher(topic: str, client_factory: Callable)
+        + publish(record: OutboxRecord): None
+    }
+
+    class ConfigStoreReader {
+        - client_factory: Callable
+        - cache_ttl_seconds: int
+        - last_snapshot: ConfigSnapshot | None
+        + <<create>> ConfigStoreReader(client_factory: Callable, cache_ttl_seconds: int)
+        + get_snapshot(keys: list[str]): ConfigSnapshot
+    }
+
+    package "walk adapters" {
+        class MariaDbOutingRepository {
+            - session_factory: Callable
+            + <<create>> MariaDbOutingRepository(session_factory: Callable)
+            + find_open_by_couple(couple_id: UUID): Outing | None
+            + add(outing: Outing): bool
+            + find_pending_invitations(person_id: str): list[Outing]
+            + get(outing_id: UUID): Outing | None
+            + get_for_update(outing_id: UUID): Outing | None
+            + save(outing: Outing): None
+            + save_participant(participant: Participant): None
+            + find_inactive_participants(before: datetime, limit: int): list[Outing]
+            + find_active_by_person(person_id: str): list[Outing]
+            + find_unseen_location_notices(person_id: str): list[Outing]
+            + find_rest(rest_id: str): Rest | None
+            + add_rest(rest: Rest): None
+        }
+
+        class SqsLocationQueue {
+            - queue_url: str
+            - client_factory: Callable
+            + <<create>> SqsLocationQueue(queue_url: str, client_factory: Callable)
+            + enqueue(batch: QueuedLocationBatch): str
+            + receive(max_messages: int, visibility_seconds: int): list[QueuedLocationBatch]
+            + delete(receipt_handle: str): None
+        }
+
+        class EncryptedLocationStore {
+            - session_factory: Callable
+            - encryption_key_id: str
+            + <<create>> EncryptedLocationStore(session_factory: Callable, encryption_key_id: str)
+            + save_points(points: list[StoredLocationPoint]): SavedBatch
+            + find_latest_points(outing_id: UUID, person_ids: list[str]): dict[str, StoredLocationPoint]
+            + confirm_expiry_for_outing(outing_id: UUID, ended_at: datetime): int
+            + fill_pending_expiry(today: date): int
+            + delete_expired(today: date, batch_size: int): dict[str, int]
+            + delete_by_person(person_id: str, batch_size: int): int
+            + set_expiry(person_id: str, outing_id: UUID, expires_on: date): int
+            + delete_expired_before(base_date: date, batch_size: int): int
+            + get_route(outing_id: UUID, person_id: str): RouteView
+            - _encrypt(point: StoredLocationPoint): bytes
+            - _decrypt(row: bytes): StoredLocationPoint
+        }
+
+        class MariaDbLocationAuditLog {
+            - session_factory: Callable
+            + <<create>> MariaDbLocationAuditLog(session_factory: Callable)
+            + append(entry: LocationAuditEntry): None
+        }
+
+        class MariaDbAdminActionLog {
+            - session_factory: Callable
+            + <<create>> MariaDbAdminActionLog(session_factory: Callable)
+            + append(entry: AdminActionEntry): None
+        }
+
+        class MariaDbAlertRepository {
+            - session_factory: Callable
+            + <<create>> MariaDbAlertRepository(session_factory: Callable)
+            + find_alert(alert_id: str): RestAlert | None
+            + add_alert(alert: RestAlert): None
+            + save_alert(alert: RestAlert): None
+            + record_receipt(notification_id: str, received_at: datetime): bool
+            + find_signal(signal_id: UUID): RestSignal | None
+            + find_latest_signal_at(outing_id: UUID): datetime | None
+            + add_signal(signal: RestSignal): None
+        }
+
+        class MariaDbScheduleTable {
+            - session_factory: Callable
+            + <<create>> MariaDbScheduleTable(session_factory: Callable)
+            + add(job: ScheduleJob): None
+            + fetch_due(kind: ScheduleKind, now: datetime, limit: int): list[ScheduleJob]
+            + mark_done(job_id: str): None
+            + cancel(outing_id: UUID, kinds: list[ScheduleKind], person_id: str | None, ref_id: str | None): int
+        }
+
+        class FcmPushGateway {
+            - credentials_path: str
+            - timeout_seconds: float
+            - breaker: CircuitBreaker
+            + <<create>> FcmPushGateway(credentials_path: str, timeout_seconds: float, breaker: CircuitBreaker)
+            + send(message: PushMessage): PushResult
+        }
+
+        class HttpCourseClient {
+            - base_url: str
+            - timeout_seconds: float
+            - breaker: CircuitBreaker
+            + <<create>> HttpCourseClient(base_url: str, timeout_seconds: float, breaker: CircuitBreaker)
+            + check_departure(course_id: UUID, bundle_version: int): DepartureStatus
+        }
+
+        class HttpMemberClient {
+            - base_url: str
+            - timeout_seconds: float
+            - breaker: CircuitBreaker
+            + <<create>> HttpMemberClient(base_url: str, timeout_seconds: float, breaker: CircuitBreaker)
+            + get_notification_profile(couple_id: UUID): MemberNotificationProfile
+        }
+
+        class WalkRouteFacade {
+            - store: LocationStorePort
+            + <<create>> WalkRouteFacade(store: LocationStorePort)
+            + get_route(outing_id: UUID, person_id: str): RouteView
+        }
+    }
+
+    package "record adapters" {
+        class MariaDbRecordRepository {
+            - session_factory: Callable
+            + <<create>> MariaDbRecordRepository(session_factory: Callable)
+            + find_record(outing_id: UUID): OutingRecord | None
+            + add_record(record: OutingRecord): bool
+            + find_review(outing_id: UUID, writer_id: str): Review | None
+            + add_review(review: Review): None
+            + save_review(review: Review): None
+            + count_photos(outing_id: UUID): int
+            + add_photo(photo: Photo): bool
+            + find_survey_answer(outing_id: UUID, person_id: str): SurveyAnswer | None
+            + add_survey_answer(answer: SurveyAnswer): None
+            + find_recent_memories(couple_id: UUID, limit: int): list[MemorySource]
+            + find_memory(outing_id: UUID): MemorySource | None
+            + has_like(person_id: str, course_id: UUID): bool
+            + add_like(like: CourseLike): None
+        }
+
+        class S3PhotoStorage {
+            - bucket: str
+            - client_factory: Callable
+            - upload_ttl_seconds: int
+            - view_ttl_seconds: int
+            - breaker: CircuitBreaker
+            + <<create>> S3PhotoStorage(bucket: str, client_factory: Callable, upload_ttl_seconds: int, view_ttl_seconds: int, breaker: CircuitBreaker)
+            + issue_upload_key(photo_key: str, content_type: str, max_bytes: int): UploadKey
+            + head(photo_key: str): PhotoFileInfo | None
+            + issue_view_urls(photos: list[Photo]): list[PhotoItem]
+        }
+    }
+
+    package "cheerpoint adapters" {
+        class MariaDbCheerRepository {
+            - session_factory: Callable
+            + <<create>> MariaDbCheerRepository(session_factory: Callable)
+            + find_last_opened_at(outing_id: UUID): datetime | None
+            + find_pending_for(couple_id: UUID, person_id: str): list[Cheer]
+            + save_opened(cheer: Cheer): None
+            + find_opened_by_rest(rest_id: str, person_id: str): Cheer | None
+            + count_pending_for(recipient_parent_id: str): int
+            + find_by_request_id(request_id: UUID): Cheer | None
+            + add(cheer: Cheer): None
+            + find_opened_by_outing(outing_id: UUID): list[Cheer]
+        }
+
+        class MariaDbPointLedger {
+            - session_factory: Callable
+            + <<create>> MariaDbPointLedger(session_factory: Callable)
+            + sum_for_outing(outing_id: UUID): int
+            + exists(unique_key: str): bool
+            + append(entry: PointEntry): None
+            + get_couple_total(couple_id: UUID): int
+            + get_history(couple_id: UUID, page: int, size: int): list[PointEntry]
+        }
+
+        class CheerPointFacade {
+            - cheers: CheerRepositoryPort
+            - points: PointLedgerPort
+            + <<create>> CheerPointFacade(cheers: CheerRepositoryPort, points: PointLedgerPort)
+            + count_opened(outing_id: UUID): int
+            + find_memory_cheers(outing_id: UUID, viewer_person_id: str): MemoryCheers
+            + get_total(couple_id: UUID): int
+            + get_history(couple_id: UUID, page: int, size: int): PointHistoryPage
+        }
+    }
+}
+
+' ══════════════════════════════ presentation ══════════════════════════════
+package "outing.app.presentation" {
+    class api <<module>> {
+        + create_app(container: ServiceContainer | None): FastAPI
+    }
+
+    class error_handlers <<module>> {
+        + resolve_trace_id(request: Request): str
+        + add_request_id_header(request: Request, call_next: Callable): Response
+        + handle_outing_error(request: Request, exc: OutingError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+        + handle_unexpected_error(request: Request, exc: Exception): JSONResponse
+        + register_error_handlers(app: FastAPI): None
+    }
+
+    class claims <<module>> {
+        + read_parent_claims(request: Request): ParentClaims
+        + read_child_link_claims(request: Request): ChildLinkClaims
+        + read_admin_claims(request: Request): AdminClaims
+    }
+
+    package "routers" {
+        class WalkRouter <<module>> {
+            + start_outing(body: OutingStartRequest, response: Response, claims: ParentClaims): OutingStartResponse
+            + get_pending_invitations(claims: ParentClaims): PendingInvitationListResponse
+            + mark_outing_ready(outing_id: UUID, body: OutingReadyRequest, claims: ParentClaims): OutingReadyResponse
+            + confirm_still_walking(outing_id: UUID, claims: ParentClaims): StillWalkingResponse
+            + finish_outing(outing_id: UUID, body: OutingFinishRequest, claims: ParentClaims): OutingFinishResponse
+            + get_unseen_location_notices(claims: ParentClaims): LocationNoticeListResponse
+            + mark_location_notice_seen(outing_id: UUID, claims: ParentClaims): RecordedResponse
+            + enable_memory_map(outing_id: UUID, claims: ParentClaims): MemoryMapEnableResponse
+        }
+
+        class LocationRouter <<module>> {
+            + submit_location_batch(outing_id: UUID, body: LocationBatchRequest, claims: ParentClaims): LocationBatchAcceptedResponse
+            + toggle_location_pause(outing_id: UUID, body: LocationPauseRequest, claims: ParentClaims): LocationPauseResponse
+        }
+
+        class AlertRouter <<module>> {
+            + submit_rest_alert(outing_id: UUID, body: RestAlertRequest, response: Response, claims: ParentClaims): RestAlertAcceptedResponse
+            + acknowledge_rest_alert(outing_id: UUID, alert_id: str, body: RestAlertAckRequest, claims: ParentClaims): RestAlertAckResponse
+            + record_notification_receipt(notification_id: str, body: NotificationReceiptRequest, claims: ParentClaims): RecordedResponse
+        }
+
+        class SignalRouter <<module>> {
+            + send_rest_signal(outing_id: UUID, body: RestSignalRequest, response: Response, claims: ParentClaims): RestSignalResponse
+        }
+
+        class RestRouter <<module>> {
+            + start_rest(outing_id: UUID, body: RestStartRequest, claims: ParentClaims): RestStartAcceptedResponse
+            + get_rest_cheer(outing_id: UUID, rest_id: str, claims: ParentClaims): RestCheerResponse
+        }
+
+        class RecordRouter <<module>> {
+            + get_outing_result(outing_id: UUID, response: Response, claims: ParentClaims): OutingResultResponse | RecordPendingResponse
+            + upsert_my_review(outing_id: UUID, body: ReviewUpsertRequest, response: Response, claims: ParentClaims): ReviewUpsertResponse
+        }
+
+        class PhotoRouter <<module>> {
+            + issue_photo_upload_key(outing_id: UUID, body: PhotoUploadKeyRequest, claims: ParentClaims): PhotoUploadKeyResponse
+            + register_photo(outing_id: UUID, body: PhotoRegisterRequest, claims: ParentClaims): PhotoRegisterResponse
+        }
+
+        class SurveyRouter <<module>> {
+            + submit_survey_answer(outing_id: UUID, body: SurveyAnswerRequest, claims: ParentClaims): SurveyAnswerResponse
+        }
+
+        class MemoryRouter <<module>> {
+            + get_memory_summary(limit: int, claims: ParentClaims): MemorySummaryResponse
+            + get_memory_detail(outing_id: UUID, claims: ParentClaims): MemoryDetailResponse
+            + get_memory_route(outing_id: UUID, claims: ParentClaims): MemoryRouteResponse
+            + like_course(outing_id: UUID, response: Response, claims: ParentClaims): CourseLikeResponse
+            + get_point_history(page: int, size: int, claims: ParentClaims): PointHistoryResponse
+        }
+
+        class CheerRouter <<module>> {
+            + send_child_cheer(body: CheerSendRequest, response: Response, claims: ChildLinkClaims): CheerSendResponse
+        }
+
+        class AdminLocationRouter <<module>> {
+            + process_admin_location_request(body: AdminLocationRequest, claims: AdminClaims): AdminLocationResult
+            - _require_location_role(claims: AdminClaims): None
+        }
+    }
+
+    package "workers" {
+        class OutboxRelayWorker <<module>> {
+            + run_once(service: EventRelayService | None): int
+            + run_push_dispatch(service: PushDispatchService | None): int
+        }
+
+        class InnerEventConsumer <<module>> {
+            + run_once(container: ServiceContainer | None): int
+            - _dispatch(record: OutboxRecord, container: ServiceContainer): bool
+        }
+
+        class LocationQueueConsumer <<module>> {
+            + run_once(container: ServiceContainer | None): int
+        }
+
+        class ScheduleWorker <<module>> {
+            + run_unconfirmed_alerts(container: ServiceContainer | None): int
+            + run_inactivity_check(container: ServiceContainer | None): int
+            + run_no_response_stops(container: ServiceContainer | None): int
+            + run_survey_reminders(container: ServiceContainer | None): int
+            + run_retention_cleanup(container: ServiceContainer | None): dict[str, int]
+        }
+
+        class EventConsumer <<module>> {
+            + handle_message(body: str, container: ServiceContainer | None): bool
+        }
+    }
+}
+
+' ══════════════════════════════ bootstrap ══════════════════════════════
+package "outing.app" {
+    class ServiceContainer <<dataclass>> {
+        + walk_start: WalkStartService
+        + location_ingest: LocationIngestService
+        + location_save: LocationSaveService
+        + location_pause: LocationPauseService
+        + separation_correction: SeparationCorrectionService
+        + rest_alert: RestAlertService
+        + unconfirmed_alert: UnconfirmedAlertService
+        + push_dispatch: PushDispatchService
+        + rest_signal: RestSignalService
+        + rest: RestService
+        + inactivity_check: InactivityCheckService
+        + walk_finish: WalkFinishService
+        + location_notice: LocationNoticeService
+        + memory_map_consent: MemoryMapConsentService
+        + location_retention: LocationRetentionService
+        + record_save: RecordSaveService
+        + record_query: RecordQueryService
+        + review: ReviewService
+        + photo: PhotoService
+        + survey: SurveyService
+        + memory_query: MemoryQueryService
+        + course_like: CourseLikeService
+        + cheer_open: CheerOpenService
+        + point_accrual: PointAccrualService
+        + cheer_send: CheerSendService
+        + event_relay: EventRelayService
+        + retention_cleanup: RetentionCleanupService
+    }
+
+    class bootstrap <<module>> {
+        + create_container(): ServiceContainer
+        + create_event_relay_service(): EventRelayService
+    }
+}
+
+' ══════════════════════════════ Note: 모델 · 규칙 ══════════════════════════════
+note top of OutingError
+  계층 공통 오류(common-base ServiceError 모양)
+  - status_code: 400 · 401 · 403 · 404 · 409 · 429 · 500 · 503(yaml 정의 범위)
+  - 코드: INVALID_REQUEST 400, FORBIDDEN 403, OUTING_NOT_FOUND 404,
+    COURSE_NOT_STARTABLE · OUTING_ALREADY_CLOSED · OUTING_NOT_CLOSED ·
+    PHOTO_LIMIT_EXCEEDED · PHOTO_FILE_NOT_FOUND · CHEER_LIMIT_EXCEEDED 409,
+    PARENT_NOT_ACCEPTED 403, TEMPORARILY_UNAVAILABLE 503, INTERNAL_ERROR 500
+  - extra: 429 Retry-After 초만 사용(나머지 보조 안내는 details로 통일)
+end note
+
+note bottom of ErrorResponse
+  오류 응답 통일(4개 서비스 같은 모양): code · message · details[ErrorDetail] · trace_id
+  - trace_id = X-Request-Id 응답 헤더 값(모든 응답에 헤더를 붙임)
+  - 예전 outing의 detail 문자열은 details 배열로 옮김(yaml 개정 완료)
+end note
+
+note bottom of OutboxRecord
+  outing이 쓰는 channel
+  - SERVICE_EVENT: E-5 OutingFinished, E-6 CourseLiked, 측정 사건 SurveyAnswered
+  - INNER_EVENT: WalkEnded · WalkStopped(→ 기록), RestStarted(→ 응원포인트),
+    ReviewPosted · PhotoPosted(→ 응원포인트)
+  - DELIVERY_JOB: 푸시 사건(참여 요청 · 함께 시작됨 · RestAlertRaised · 재알림 ·
+    RestSignalSent · 보정 데이터 푸시 · 무응답 질문 · 질문 다시 알림 · 대체 푸시)
+end note
+
+note bottom of Outing
+  함께 시작 때 고정(걷는 중 서버 간 의존 0)
+  - pacesetter_person_id: 판정 기준 참여자(걸음이 느린 분, FL-10)
+  - config_version · policy: 그때 설정 판 값(머무름 · 무응답 · 재알림 5분 · 보정 300m 등)
+  - 참여자별 device_tokens(기기 목록) · child_visibility(자녀 번호 → 켠 항목 목록): S-3 결과 고정
+  - (couple_id, 진행 상태) 고유 키로 두 개 생김 0건
+  - ID 형식(만든 서비스 기준): outing_id · course_id · couple_id는 UUID,
+    pseudonym_id는 형식 없는 문자열(예: ps_9c1f7a), person_id는 회원 발급 문자열
+end note
+
+note bottom of StoredLocationPoint
+  (person_id, seq) 고유 키, 암호화 저장(NFR-S05)
+  - expires_on 빈 값 금지(UFR-WALK-310a '만료일 빈 기록 0건', 클로니 결정 F):
+    저장 때 기록일(KST) + 90일 임시값 → 종료 때 종료일 + 90일 확정 · 추억 지도 동의분 1년(늘리기만 함)
+  - accuracy 50m 초과(가정)는 저장하되 excluded_from_judgement
+end note
+
+note right of outing_rules
+  outing 규칙(함께걷기시작)
+  - should_join_existing: 같은 부부 대기 · 진행 중 나들이가 같은 코스면 합침
+  - mark_participant_ready: '배우자에게 내 위치 보임' 기본 꺼짐(NFR-C02),
+    두 분 모두 준비 → IN_PROGRESS · 같은 시작 시각, 아니면 WAITING_READY
+end note
+
+note right of location_rules
+  위치 규칙(NFR-C03): 종료 뒤 · 멈춤 구간 안 · 동의 철회 뒤 점은 버림.
+  toggle_pause: 멈춤 구간 열기 · 닫기(위치정보법 제24조 제2항)
+end note
+
+note right of separation_rules
+  거리 · 보정 규칙(UFR-WALK-050b)
+  - 301m부터 보정(299 · 300m 없음), 판정 기준 참여자가 아닌 쪽 휴대폰에만
+  - 마지막 전달 뒤 위치 주기보다 짧으면 안 보냄, 멈춤 · 철회 · 오래된 점이면 판정 안 함
+end note
+
+note right of alert_rules
+  알림 규칙(UFR-WALK-050a · 060)
+  - plan_alert: 받을 대상은 휴대폰 판정 따름, 재알림 예약 = 판정 시각 + 5분(policy),
+    늦게 온 사건은 delayed_minutes 실음(NFR-O04), 문구에 누구 기준인지 0건(NFR-E04)
+  - needs_resend: 확인 · 종료 · 중단이면 False, 재알림은 같은 알림 번호에 1회
+  - plan_fallback: 꺼진 휴대폰 → 켜진 다른 휴대폰, 약한 쪽 꺼짐 → 센 쪽에 안내
+end note
+
+note right of signal_rules
+  신호 규칙(UFR-WALK-160 · 170, 늘 무료)
+  - 직전 신호와 60초 이내 BUNDLED(59 · 60초 묶음, 61초 새 신호), 종료면 OUTING_CLOSED
+  - 두 분 같은 문구, 사람을 가리키는 말 0건, 거리 없으면 기본 문구
+end note
+
+note right of inactivity_rules
+  무응답 규칙(UFR-WALK-120b)
+  - 기준 60분(policy): 59분 없음 · 60분 질문 · 61분 질문, 질문 중이면 다시 묻지 않음
+  - stop_unanswered: 응답 없는 참여자만 STOPPED, 남은 참여자 없으면 나들이 STOPPED
+end note
+
+note right of finish_rules
+  마침 규칙(UFR-WALK-120a · 130)
+  - 같은 finish_request_id → duplicate(상태 유지)
+  - 수집 멈춤 시각 = 마침 시각, 남은 참여자 없으면 ENDED
+  - is_completed_to_end: ARRIVAL 마침이 한 분이라도 있으면 True
+end note
+
+note right of retention_rules
+  보유 기간 규칙(NFR-C09): 기본 종료 뒤 90일 · 추억 지도 1년(설정값)
+  - 경계 89 · 90일 남김, 91일 지움(동의분 364 · 365 · 366일)
+  - withdrawal_scope: 진행 중 수집 바로 멈춤, 그 사람 위치 바로 삭제,
+    그 밖의 자료는 보유 기간 예약, 철회분 확인자료는 표시만
+end note
+
+note right of record_rules
+  pick_measured_values(값 고르기, 11.2의 13)
+  - 걸은 시간 = 함께 시작 ~ 종료(서버 시각)
+  - 거리 = 두 휴대폰 값 가운데 작은 값, 한쪽만 있으면 그 값,
+    둘 다 없으면 None(만든 수치 0건, NFR-D05)
+end note
+
+note right of review_rules
+  후기 규칙(11.2의 8): 한 줄 필수 · 별점 선택(1 ~ 5)
+  받는 사람 = 같은 나들이 배우자, 한 사람 1개(두 번째는 UPDATE), 기록 없으면 NOT_FOUND
+end note
+
+note right of photo_rules
+  사진 규칙: 최대 장수 −1 · 딱 가능, +1 PHOTO_LIMIT_EXCEEDED, 1MB 초과 거절,
+  내 부부 나들이만. 사진 키 = {outing_id}/{photo_id}
+end note
+
+note right of survey_rules
+  질문 규칙(UFR-WALK-230): (나들이, 사람)별 첫 답 유지, 건너뜀도 '답함'.
+  다시 알림 0회(답함) · 1회(저녁) · 2회째 없음
+end note
+
+note right of memory_rules
+  추억 규칙: 대표 그림 사진 → 후기 메시지 → 코스 사진,
+  한 줄 요약은 규칙 틀 문장만(AI 문장 0건, 확보된 값만)
+end note
+
+note right of cheer_point_rules
+  응원 · 포인트 규칙(UFR-WALK-090)
+  - 직전 열림과 20분 이상(설정값) → 응원 1개 열림 + CHILD_CHEER 포인트
+    (19분 미룸 · 20분 · 21분 열림), 한 분만 수락한 자녀 응원은 수락한 분 쉼에서만
+  - 나들이 포인트 한도 넘는 몫 0점 + capped
+end note
+
+note right of point_rules
+  포인트 규칙(UFR-WALK-220): (나들이, 사유)별 1회, 한도 +1은 넘는 몫 0점.
+  사유는 WALK_REVIEW · PHOTO(걸은 거리 · 걸음 수 · 시간 · 화장실 0건, NFR-C05)
+end note
+
+note right of cheer_rules
+  응원 규칙(UFR-WALK-330): 수락한 부모님 목록에 없으면 PARENT_NOT_ACCEPTED,
+  대기 응원 한도 −1 · 딱 저장, +1 CHEER_LIMIT_EXCEEDED. 돈 · 선물 칸 0개
+end note
+
+' ══════════════════════════════ Note: 포트 계약(python-comment-guide.md §6) ══════════════════════════════
+note right of UnitOfWorkPort
+  업무 저장 + 아웃박스 append(+ 구독 시 mark_processed)를 한 DB 트랜잭션으로 묶는 계약
+  transaction
+  - 입력 전제: with 블록 안에서 같은 DB를 쓰는 포트(Outing · Record · Alert · Schedule ·
+    Cheer · PointLedger · LocationAudit · AdminActionLog · Outbox · ProcessedEvent)만 부름
+  - 반환값: 컨텍스트 관리자. 블록 정상 종료면 커밋, 예외면 롤백 후 예외를 그대로 올림
+  - 예외: DB 연결 실패는 OutingError(TEMPORARILY_UNAVAILABLE, 503)
+  - 부수효과: 블록 동안 현재 세션을 같은 실행 흐름의 어댑터와 공유.
+    위치 저장 칸(LocationStorePort) · 바깥 호출(Push · PhotoStorage · Client)은 묶지 않음
+end note
+
+note right of OutboxPort
+  common-base 계약과 같음
+  - append: 업무 저장과 같은 트랜잭션 안(UnitOfWorkPort), event_id 중복이면 추가 안 함
+  - fetch_pending: channel별 PENDING을 잠그며 최대 limit건(잠긴 행은 건너뜀)
+  - mark_sent · mark_failed(give_up=True면 FAILED · 경보, NFR-V06)
+  - 예외: DB 연결 실패 OutingError(503)
+end note
+
+note right of ProcessedEventPort
+  common-base 계약과 같음
+  - is_processed: 읽기 전용, 이미 처리한 event_id면 True
+  - mark_processed: 사건 반영과 같은 트랜잭션 안, 중복 키는 무시
+end note
+
+note right of EventPublisherPort
+  common-base 계약과 같음
+  - publish: channel = SERVICE_EVENT만, 봉투 + payload snake_case JSON 1건(최소 한 번)
+  - 예외: 실패 · 시간 초과 OutingError(503), 호출 쪽은 mark_sent 하지 않음
+end note
+
+note right of ConfigPort
+  common-base 계약과 같음
+  - get_snapshot: 요청 키 값 + 설정 판 번호, 프로세스 안 짧은 캐시
+  - 예외: 못 읽으면 마지막 값, 한 번도 못 읽었으면 OutingError(503)
+end note
+
+note right of OutingRepositoryPort
+  나들이 · 참여자 · 쉼을 저장 · 조회하는 계약(걷기 묶음 전용)
+  - find_open_by_couple: 대기 · 진행 중 나들이, 없으면 None(읽기 전용)
+  - add: (couple_id, 진행 상태) 고유 키로 두 번째 나들이를 막음. 막히면 False →
+    호출 쪽이 기존 나들이 안내(JOINED_EXISTING)로 바꿈
+  - get_for_update: 나들이 행 잠금 조회(트랜잭션 안에서만), 없으면 None
+  - find_inactive_participants: 진행 중 · 미질문 · 마지막 활동 < before 참여자를
+    잠그며 가져옴(잠긴 행 건너뜀)
+  - find_unseen_location_notices: 보임 켰던 종료 나들이 중 통보 미표시
+  - find_rest · add_rest: rest_id 고유 키, 중복 추가는 무시
+  - 부수효과: add · save · save_participant · add_rest만 쓰기. 예외: DB 실패 OutingError(503)
+end note
+
+note right of LocationQueuePort
+  위치 묶음을 대기열에 넣고 꺼내는 계약(Queue-Based Load Leveling)
+  - enqueue: 반환값 접수 번호. DB를 건드리지 않음. 실패면 OutingError(503) → 휴대폰이 다시 보냄
+  - receive: 가시성 제한 시간 동안 다른 작업자에게 안 보임, 없으면 빈 목록
+  - delete: 처리 확인. 안 지우면 제한 뒤 다시 받음, 정해진 횟수 넘으면 실패 대기열(NFR-V06)
+end note
+
+note right of LocationStorePort
+  따로 된 위치 저장 칸(암호화, NFR-S05)의 계약. UnitOfWork에 묶지 않음
+  - save_points: (person_id, seq) 고유 키 멱등, 반환값 추가 · 건너뛴 건수
+  - find_latest_points: 사람별 정확도 통과 최근 점 1건(없으면 키 없음)
+  - confirm_expiry_for_outing · fill_pending_expiry · set_expiry: 만료일 수정, 반환값 건수.
+    만료일은 늘리기만 함(GREATEST, 이미 1년이면 그대로). 빈 만료일 행은 없음(저장 때 임시값)
+  - fill_pending_expiry: 종료됐는데 확정이 빠진 나들이(트랜잭션 밖 확정 실패분)를 다시 확정(멱등)
+  - delete_expired · delete_by_person · delete_expired_before: 묶음 크기로 반복 삭제,
+    되살릴 수 없음. 확인자료 · 추억 지도 동의분(일괄 삭제 때)은 지우지 않음
+  - get_route: 줄인 경로 선 · 쉰 곳, 지워졌으면 available=False
+  - 예외: 저장 칸 연결 실패 OutingError(503)
+end note
+
+note right of LocationAuditPort
+  위치정보 확인자료(NFR-S10 · NFR-COMM-060)를 덧붙이는 계약
+  - append: 고칠 수 없는 덧붙이기 1건. 업무 저장과 같은 트랜잭션 안
+  - 반환값 없음. 삭제 대상 아님. 예외: DB 실패 OutingError(503)
+end note
+
+note right of AdminActionLogPort
+  운영자 조작 기록(처리자 · 시각 · 종류 · 대상, 2년 이상, NFR-S07)
+  - append: 업무 처리보다 먼저 1건 덧붙임. 실패하면 처리하지 않음(OutingError 503)
+end note
+
+note right of AlertRepositoryPort
+  쉬어가자 알림 · '우리 쉼' 신호 · 푸시 받은 시각의 계약
+  - find_alert · find_signal: 없으면 None(읽기 전용)
+  - add_alert(alert_id 고유) · add_signal(signal_id 고유): 중복이면 추가 안 함
+  - find_latest_signal_at: 나들이별 가장 최근 신호 시각
+  - record_receipt: 알림 행에 받은 시각 기록, 대상 없으면 False(오류 아님)
+  - 신호 행에 누른 사람 · 까닭 칸 없음(NFR-C05)
+end note
+
+note right of SchedulePort
+  DB 예약 표(Scheduler Agent Supervisor, NFR-V03)의 계약
+  - add: 업무 저장과 같은 트랜잭션 안
+  - fetch_due: kind · 예약 시각 지난 PENDING을 잠그며 가져옴(잠긴 행 건너뜀)
+  - mark_done: DONE으로. cancel: 아직 가져가지 않은 PENDING만 CANCELLED, 반환값 건수
+end note
+
+note right of PushPort
+  앱 푸시 업체 연결 한 곳(ACL + Circuit Breaker, NFR-COMM-030a)
+  - send: 제한 3초, 반환값 PushResult(접수 성공 · 실패 사유). 기기 꺼짐 · 주소 만료 ·
+    차단기 열림도 예외 대신 실패 결과로 돌려줌. 재시도는 호출 쪽 작업자만
+end note
+
+note right of CourseClientPort
+  S-2 출발 가능 여부(코스 서비스) 계약
+  - check_departure: 제한 1초 · 차단기. 실패 · 열림이면 예외 대신 verified=False
+    (휴대폰 묶음으로 판정, departure_check=UNVERIFIED)
+  - 응답(DepartureCheckResponse) → DepartureStatus 변환(HttpCourseClient):
+    호출 성공 → verified, departure_allowed=false → closed, has_overdue_shelter → check_expired,
+  - 시작 거절은 closed(통제 · 확인 불가 · 통제 정보 오래됨 = 코스 block_reason)만. check_expired(쉼터 확인 기한 넘김)는
+    거절하지 않고 응답 값으로만 실어 나들이가 안내 문구를 띄움(클로니 결정 C-2)
+    current_bundle_version → current_bundle_version, has_severe_warning → weather_warning, course_name → course_name
+end note
+
+note right of MemberClientPort
+  S-3 알림 주소 · 가명 번호 · 자녀 공개 설정(회원 서비스) 계약
+  - 응답 변환(HttpMemberClient): members[].devices[].push_token → device_tokens[person_id] 목록,
+    members[].child_visibility[] → child_share_settings[person_id][child_id] = enabled_items 목록
+    (값: 회원 VisibilityItem CHEER_RECEIVE · OUTING_FINISHED · REST_COUNT). 보낼지는 그 항목이 목록에 있는지로 판단(C-3 · C-4)
+  - get_notification_profile: 제한 1초 · 차단기. 실패 · 열림이면
+    OutingError(TEMPORARILY_UNAVAILABLE, 503)
+end note
+
+note right of RecordRepositoryPort
+  기록 묶음 표(기록 · 후기 · 사진 키 · 질문 답 · 좋아요) 계약
+  - find_*: 없으면 None, 읽기 전용
+  - add_record: 나들이 번호 고유 키, 이미 있으면 False
+  - add_review: (나들이, 쓴 사람) 고유. add_photo: (나들이, 사진 번호) 고유, 다시 등록은 False
+  - add_survey_answer: (나들이, 사람) 고유, 따로 된 표(조회 창구 없음, NFR-C16)
+  - add_like: (사람, 코스) 고유
+  - 예외: DB 실패 OutingError(503)
+end note
+
+note right of PhotoStoragePort
+  사진 저장소(Valet Key) 계약. 사진 파일은 서버를 거치지 않음
+  - issue_upload_key: 파일 하나 범위 · 수 분 기한 올리기 주소
+  - head: 파일 없으면 None
+  - issue_view_urls: 짧은 기한 보기 주소
+  - 예외: 제한 3초 · 차단기 열림이면 OutingError(503). 추억 상세는 이 예외를 받아
+    photos_unavailable=True로 바꿈
+end note
+
+note right of CheerQueryPort
+  기록 묶음이 응원포인트 묶음 응원을 읽는 같은 서비스 안 창구(표 직접 읽기 0, NFR-X04)
+  - count_opened: 나들이에서 열린 응원 수(E-5 실림)
+  - find_memory_cheers: 보는 사람 앞 응원 내용 + 다른 분 앞 응원 개수(NFR-C06)
+  - 부수효과 없음
+end note
+
+note right of PointQueryPort
+  기록 묶음이 포인트를 읽는 같은 서비스 안 창구
+  - get_total: 포인트 요약 표 부부 누적 합계
+  - get_history: 최근 순 쪽 나눔, 사유 CHILD_CHEER · WALK_REVIEW · PHOTO만
+end note
+
+note right of RouteQueryPort
+  기록 묶음이 걷기 묶음 경로를 읽는 같은 서비스 안 창구
+  - get_route: 보는 사람 본인 경로 선 · 쉰 곳만(배우자 경로 0, FL-13),
+    보유 기간 지나 지워졌으면 available=False
+end note
+
+note right of CheerRepositoryPort
+  자녀 응원 표 계약(응원포인트 묶음 전용)
+  - find_pending_for: 그 사람 앞 PENDING 응원(수락한 자녀 것만)
+  - save_opened: 열림 상태 · 쉼 번호 · 열린 사람 · 시각 저장(트랜잭션 안)
+  - add: request_id 고유 키. find_by_request_id로 중복 먼저 확인
+  - 응원 행에 돈 · 선물 칸 없음. 예외: DB 실패 OutingError(503)
+end note
+
+note right of PointLedgerPort
+  포인트 통장 원장 + 요약 표(Materialized View) 계약
+  - exists: unique_key((나들이, 사유) 또는 (나들이, 쉼 번호)) 적립 여부
+  - append: 원장 행 추가 + 요약 표 행 잠금 갱신(트랜잭션 안), 고유 키 중복은 무시
+  - sum_for_outing · get_couple_total · get_history: 읽기 전용
+  - 포인트는 돈이 아님(NFR-C11)
+end note
+
+note right of RetentionPort
+  보관 기간 정리 계약(common-base 표준 포트, 클로니 결정 E: 데이터 설계 A-6 해소)
+  purge_expired
+  - 입력 전제: policy는 설정값(아웃박스 SENT 7일 · FAILED 처리 뒤 30일 · 처리한 사건 30일 ·
+    끝난 예약 작업(DONE · CANCELLED) 30일). now는 UTC
+  - 반환값: 표별 삭제 건수
+  - 대상: outbox · processed_event · schedule_job. 위치 점은 LocationRetentionService(LocationStorePort),
+    나들이 · 기록 표는 RETENTION_DELETE 예약, 확인자료 · 조작 기록은 파티션 정리(관리 계정)로 따로 둠
+  - 부수효과: 표별 짧은 트랜잭션으로 묶음 삭제(위치 쓰기를 막지 않음)
+  - 예외: DB 연결 실패 OutingError(TEMPORARILY_UNAVAILABLE, 503)
+end note
+
+' ══════════════════════════════ Note: 서비스 흐름 ══════════════════════════════
+note bottom of WalkStartService
+  start_outing(UFR-WALK-010)
+  1. find_open_by_couple → 있으면 should_join_existing → JOINED_EXISTING(200)
+  2. course_client.check_departure → 통제 · 기한 밖 COURSE_NOT_STARTABLE(409),
+     특보 · 미확인 → WEATHER_WARNING_CONFIRM_REQUIRED(200, 나들이 안 만듦)
+  3. member_client(실패 503) → config.get_snapshot → outing_rules.create_outing
+  4. uow: outings.add + outbox.append(참여 요청 푸시, DELIVERY_JOB) → CREATED(201)
+  mark_ready: get_for_update → mark_participant_ready → uow(save + audit 동의 · 수집 시작 ·
+  보임 여부 + 두 분 준비면 '함께 시작됨' 푸시)
+end note
+
+note bottom of LocationSaveService
+  save_from_queue: queue.receive → 건마다 outings.get → location_rules.select_points_to_store
+  → store.save_points → queue.delete. 저장 실패 건은 지우지 않음(가시성 제한 뒤 다시)
+  반환값 SavedBatch 목록은 작업자가 SeparationCorrectionService.check_after_save로 넘김
+end note
+
+note bottom of PushDispatchService
+  dispatch_pending(DELIVERY_JOB): push.send → 성공 mark_sent,
+  실패면 outings.get → alert_rules.plan_fallback → uow(mark_failed + 대체 푸시 append)
+  record_receipt: alerts.record_receipt(감시용, 업무 흐름 안 바꿈, NFR-A03)
+end note
+
+note bottom of WalkFinishService
+  finish(UFR-WALK-120a): get_for_update → finish_rules.finish_participant →
+  uow(save_participant · audit '수집 멈춤' + 닫힘이면 save · schedules.cancel ·
+  WalkEnded 기록) → 트랜잭션 밖 store.confirm_expiry_for_outing(실패하면 야간 작업이 보정)
+end note
+
+note bottom of LocationRetentionService
+  purge_expired(매일 밤): fill_pending_expiry → delete_expired → audit '파기'
+  handle_consent_withdrawn(E-2): is_processed → find_active_by_person → withdrawal_scope →
+  uow(save_participant · schedules.add RETENTION_DELETE · audit · mark_processed) → delete_by_person
+  process_admin_request: admin_log.append 먼저 → 종류별 store 처리 → audit
+end note
+
+note bottom of RecordSaveService
+  handle_walk_ended(WalkEnded · WalkStopped): is_processed → record_rules.pick_measured_values
+  → cheer_query.count_opened → uow(add_record · 참여자별 SURVEY_REMINDER 예약 ·
+  E-5 OutingFinished append · mark_processed)
+end note
+
+note bottom of CheerOpenService
+  handle_rest_started: is_processed → find_last_opened_at · find_pending_for ·
+  sum_for_outing → cheer_point_rules.decide_open → uow(save_opened · points.append ·
+  mark_processed). 열 응원 없으면 mark_processed만
+end note
+
+note bottom of MemoryQueryService
+  묶음 창구만 씀(CheerQueryPort · PointQueryPort · RouteQueryPort), 다른 묶음 표 직접 읽기 0
+  get_detail: 사진 저장소 실패(OutingError 503)는 photos_unavailable=True로 바꾸고 나머지는 보임
+end note
+
+note bottom of EventRelayService
+  relay_pending: SERVICE_EVENT(E-5 · E-6 · 측정 사건) 발행
+  fetch_inner_events · complete_inner_event · fail_inner_event: INNER_EVENT를
+  InnerEventConsumer가 묶음 서비스로 나눠 주도록 꺼내고 결과를 표시
+end note
+
+' ══════════════════════════════ Note: presentation ══════════════════════════════
+note right of error_handlers
+  OutingError → ErrorResponse(code · message · details · trace_id) 변환
+  - add_request_id_header: 모든 응답에 X-Request-Id(요청 값 또는 새 번호)
+  - handle_validation_error: INVALID_REQUEST 400, details에 칸 이름 · 까닭
+  - handle_unexpected_error: INTERNAL_ERROR 500(내부 내용 노출 0)
+  - 429는 extra의 Retry-After를 헤더로 옮김
+end note
+
+note bottom of claims
+  API Gateway가 검증한 토큰 클레임만 읽음(부부 번호 · 사람 번호 · 자녀 링크 수락 목록 · 운영자 역할)
+  '우리 쉼' 신호는 claims.person_id를 참여자 확인에만 쓰고 저장하지 않음(NFR-C05)
+end note
+
+note bottom of InnerEventConsumer
+  INNER_EVENT 나눠 주기: WalkEnded · WalkStopped → RecordSaveService,
+  RestStarted → CheerOpenService, ReviewPosted · PhotoPosted → PointAccrualService.
+  성공 complete_inner_event, 실패 fail_inner_event(재시도 후 경보)
+end note
+
+note bottom of ScheduleWorker
+  작업자 · 스케줄 진입점(API 프로세스와 따로)
+  - run_unconfirmed_alerts: 5초 주기 → UnconfirmedAlertService.process_due
+  - run_inactivity_check: 주기(설정값) → InactivityCheckService.detect_inactive
+  - run_no_response_stops → InactivityCheckService.stop_unanswered
+  - run_survey_reminders → SurveyService.process_due_reminders
+  - run_retention_cleanup(표준 이름, 이전 run_nightly_retention): 매일 밤 → LocationRetentionService.purge_expired
+    (위치 점 · 확인자료 '파기') → RetentionCleanupService.purge(아웃박스 · 처리한 사건 · 끝난 예약 작업)
+end note
+
+note bottom of LocationQueueConsumer
+  위치 대기열 작업자: LocationSaveService.save_from_queue →
+  저장된 묶음마다 SeparationCorrectionService.check_after_save
+end note
+
+note bottom of EventConsumer
+  나들이 구독 대기열(E-2 CoupleConsentWithdrawn) 진입점.
+  body → CoupleConsentWithdrawnEvent 검증 → LocationRetentionService.handle_consent_withdrawn.
+  True면 구독 메시지 삭제, 모르는 schema_version은 실패(재시도 후 실패 대기열)
+end note
+
+note bottom of OutboxRelayWorker
+  run_once → EventRelayService.relay_pending(서비스 간 사건 발행)
+  run_push_dispatch → PushDispatchService.dispatch_pending(푸시 발송 작업자)
+end note
+
+note bottom of bootstrap
+  구현체 생성 · 주입은 여기서만. Settings로 어댑터를 만들고,
+  MariaDb 어댑터의 session_factory에는 MariaDbUnitOfWork.current_session을 넘겨
+  한 트랜잭션을 공유함. 차단기는 바깥 연결마다 따로 만듦
+end note
+
+' ══════════════════════════════ 관계 ══════════════════════════════
+
+' domain 안
+Outing *-- Participant
+Outing --> OutingStatus
+Outing --> DepartureCheck
+Participant *-- PauseWindow
+Participant --> ParticipantStatus
+Participant --> FinishType
+Participant *-- MeasuredRecord
+RestAlert --> AlertTarget
+RestAlert --> AlertStatus
+ScheduleJob --> ScheduleKind
+ScheduleJob --> ScheduleStatus
+LocationAuditEntry --> AuditKind
+AdminActionEntry --> AdminRequestType
+AlertPlan *-- RestAlert
+AlertPlan *-- PushMessage
+SignalDecision --> SignalResult
+CorrectionDecision o-- StoredLocationPoint
+FinishOutcome o-- Outing
+WithdrawalScope o-- Participant
+outing_rules ..> OutingDraft
+outing_rules ..> Outing
+location_rules ..> StoredLocationPoint
+location_rules ..> PauseAction
+separation_rules ..> CorrectionDecision
+separation_rules ..> PushMessage
+alert_rules ..> AlertPlan
+alert_rules ..> RestAlert
+signal_rules ..> SignalDecision
+inactivity_rules ..> FinishOutcome
+finish_rules ..> FinishOutcome
+retention_rules ..> WithdrawalScope
+OutingRecord *-- MeasuredRecord
+OutingRecord --> FinishType
+SurveyAnswer --> HeldBackReason
+MemorySource o-- OutingRecord
+MemorySource o-- Review
+MemorySource o-- Photo
+ReviewDecision --> ReviewAction
+ReviewDecision o-- Review
+record_rules ..> OutingRecord
+review_rules ..> ReviewDecision
+photo_rules ..> PhotoUploadDecision
+survey_rules ..> SurveyAnswer
+survey_rules ..> ScheduleJob
+memory_rules ..> MemorySource
+memory_rules ..> CoverType
+Cheer --> CheerStatus
+PointEntry --> PointReason
+CheerOpenDecision o-- Cheer
+cheer_rules ..> Cheer
+cheer_point_rules ..> CheerOpenDecision
+point_rules ..> PointDecision
+
+' application models
+OutingError --|> Exception
+OutingError o-- ErrorDetail
+ErrorResponse o-- ErrorDetail
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope : to_envelope
+OutingFinishedEvent --|> EventEnvelope
+CourseLikedEvent --|> EventEnvelope
+SurveyAnsweredEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+WalkEndedEvent --|> EventEnvelope
+RestStartedEvent --|> EventEnvelope
+PointEarningEvent --|> EventEnvelope
+PendingInvitationListResponse *-- PendingInvitation
+LocationBatchRequest *-- LocationPoint
+OutingFinishRequest *-- MeasuredValues
+LocationNoticeListResponse *-- LocationNotice
+MemorySummaryResponse *-- MemoryCard
+PointHistoryResponse *-- PointHistoryItem
+MemoryDetailResponse *-- ReviewItem
+MemoryDetailResponse *-- PhotoItem
+MemoryDetailResponse *-- MemoryCheers
+MemoryCheers *-- CheerItem
+MemoryRouteResponse *-- RoutePoint
+MemoryRouteResponse *-- RestPlace
+RestCheerResponse o-- CheerItem
+RouteView *-- RoutePoint
+RouteView *-- RestPlace
+PointHistoryPage *-- PointHistoryItem
+QueuedLocationBatch *-- LocationPoint
+WalkEndedEvent *-- MeasuredValues
+
+' ports → models · domain
+OutboxPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+OutingRepositoryPort ..> Outing
+OutingRepositoryPort ..> Rest
+LocationQueuePort ..> QueuedLocationBatch
+LocationStorePort ..> StoredLocationPoint
+LocationStorePort ..> SavedBatch
+LocationStorePort ..> RouteView
+LocationAuditPort ..> LocationAuditEntry
+AdminActionLogPort ..> AdminActionEntry
+AlertRepositoryPort ..> RestAlert
+AlertRepositoryPort ..> RestSignal
+SchedulePort ..> ScheduleJob
+PushPort ..> PushMessage
+PushPort ..> PushResult
+CourseClientPort ..> DepartureStatus
+MemberClientPort ..> MemberNotificationProfile
+RecordRepositoryPort ..> OutingRecord
+RecordRepositoryPort ..> MemorySource
+RecordRepositoryPort ..> CourseLike
+RecordRepositoryPort ..> SurveyAnswer
+PhotoStoragePort ..> UploadKey
+PhotoStoragePort ..> PhotoFileInfo
+CheerQueryPort ..> MemoryCheers
+PointQueryPort ..> PointHistoryPage
+RouteQueryPort ..> RouteView
+CheerRepositoryPort ..> Cheer
+PointLedgerPort ..> PointEntry
+
+' services → ports (연관)
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+WalkStartService --> OutingRepositoryPort
+WalkStartService --> CourseClientPort
+WalkStartService --> MemberClientPort
+WalkStartService --> ConfigPort
+WalkStartService --> LocationAuditPort
+WalkStartService --> OutboxPort
+WalkStartService --> UnitOfWorkPort
+LocationIngestService --> LocationQueuePort
+LocationSaveService --> LocationQueuePort
+LocationSaveService --> OutingRepositoryPort
+LocationSaveService --> LocationStorePort
+LocationSaveService --> ConfigPort
+LocationPauseService --> OutingRepositoryPort
+LocationPauseService --> LocationAuditPort
+LocationPauseService --> UnitOfWorkPort
+SeparationCorrectionService --> OutingRepositoryPort
+SeparationCorrectionService --> LocationStorePort
+SeparationCorrectionService --> LocationAuditPort
+SeparationCorrectionService --> OutboxPort
+SeparationCorrectionService --> UnitOfWorkPort
+RestAlertService --> AlertRepositoryPort
+RestAlertService --> OutingRepositoryPort
+RestAlertService --> SchedulePort
+RestAlertService --> OutboxPort
+RestAlertService --> UnitOfWorkPort
+UnconfirmedAlertService --> SchedulePort
+UnconfirmedAlertService --> AlertRepositoryPort
+UnconfirmedAlertService --> OutingRepositoryPort
+UnconfirmedAlertService --> OutboxPort
+UnconfirmedAlertService --> UnitOfWorkPort
+PushDispatchService --> OutboxPort
+PushDispatchService --> PushPort
+PushDispatchService --> OutingRepositoryPort
+PushDispatchService --> AlertRepositoryPort
+PushDispatchService --> ConfigPort
+PushDispatchService --> UnitOfWorkPort
+RestSignalService --> AlertRepositoryPort
+RestSignalService --> OutingRepositoryPort
+RestSignalService --> OutboxPort
+RestSignalService --> UnitOfWorkPort
+RestService --> OutingRepositoryPort
+RestService --> OutboxPort
+RestService --> UnitOfWorkPort
+InactivityCheckService --> OutingRepositoryPort
+InactivityCheckService --> SchedulePort
+InactivityCheckService --> LocationAuditPort
+InactivityCheckService --> OutboxPort
+InactivityCheckService --> UnitOfWorkPort
+WalkFinishService --> OutingRepositoryPort
+WalkFinishService --> SchedulePort
+WalkFinishService --> LocationAuditPort
+WalkFinishService --> LocationStorePort
+WalkFinishService --> OutboxPort
+WalkFinishService --> UnitOfWorkPort
+LocationNoticeService --> OutingRepositoryPort
+LocationNoticeService --> LocationAuditPort
+LocationNoticeService --> UnitOfWorkPort
+MemoryMapConsentService --> OutingRepositoryPort
+MemoryMapConsentService --> LocationStorePort
+MemoryMapConsentService --> ConfigPort
+LocationRetentionService --> LocationStorePort
+LocationRetentionService --> OutingRepositoryPort
+LocationRetentionService --> SchedulePort
+LocationRetentionService --> LocationAuditPort
+LocationRetentionService --> AdminActionLogPort
+LocationRetentionService --> ProcessedEventPort
+LocationRetentionService --> ConfigPort
+LocationRetentionService --> UnitOfWorkPort
+RecordSaveService --> ProcessedEventPort
+RecordSaveService --> RecordRepositoryPort
+RecordSaveService --> CheerQueryPort
+RecordSaveService --> SchedulePort
+RecordSaveService --> ConfigPort
+RecordSaveService --> OutboxPort
+RecordSaveService --> UnitOfWorkPort
+RecordQueryService --> RecordRepositoryPort
+ReviewService --> RecordRepositoryPort
+ReviewService --> OutboxPort
+ReviewService --> UnitOfWorkPort
+PhotoService --> RecordRepositoryPort
+PhotoService --> PhotoStoragePort
+PhotoService --> ConfigPort
+PhotoService --> OutboxPort
+PhotoService --> UnitOfWorkPort
+SurveyService --> RecordRepositoryPort
+SurveyService --> SchedulePort
+SurveyService --> OutboxPort
+SurveyService --> UnitOfWorkPort
+MemoryQueryService --> RecordRepositoryPort
+MemoryQueryService --> PointQueryPort
+MemoryQueryService --> CheerQueryPort
+MemoryQueryService --> RouteQueryPort
+MemoryQueryService --> PhotoStoragePort
+CourseLikeService --> RecordRepositoryPort
+CourseLikeService --> OutboxPort
+CourseLikeService --> UnitOfWorkPort
+CheerOpenService --> ProcessedEventPort
+CheerOpenService --> CheerRepositoryPort
+CheerOpenService --> PointLedgerPort
+CheerOpenService --> ConfigPort
+CheerOpenService --> UnitOfWorkPort
+PointAccrualService --> ProcessedEventPort
+PointAccrualService --> PointLedgerPort
+PointAccrualService --> ConfigPort
+PointAccrualService --> UnitOfWorkPort
+CheerSendService --> CheerRepositoryPort
+CheerSendService --> ConfigPort
+
+' services → domain 규칙
+WalkStartService ..> outing_rules
+LocationSaveService ..> location_rules
+LocationPauseService ..> location_rules
+SeparationCorrectionService ..> separation_rules
+RestAlertService ..> alert_rules
+UnconfirmedAlertService ..> alert_rules
+PushDispatchService ..> alert_rules
+RestSignalService ..> signal_rules
+InactivityCheckService ..> inactivity_rules
+WalkFinishService ..> finish_rules
+MemoryMapConsentService ..> retention_rules
+LocationRetentionService ..> retention_rules
+RecordSaveService ..> record_rules
+RecordSaveService ..> survey_rules
+RecordQueryService ..> record_rules
+ReviewService ..> review_rules
+PhotoService ..> photo_rules
+SurveyService ..> survey_rules
+MemoryQueryService ..> memory_rules
+CheerOpenService ..> cheer_point_rules
+PointAccrualService ..> point_rules
+CheerSendService ..> cheer_rules
+WalkStartService ..> OutingError
+RecordSaveService ..> WalkEndedEvent
+RecordSaveService ..> OutingFinishedEvent
+CourseLikeService ..> CourseLikedEvent
+SurveyService ..> SurveyAnsweredEvent
+CheerOpenService ..> RestStartedEvent
+PointAccrualService ..> PointEarningEvent
+LocationRetentionService ..> CoupleConsentWithdrawnEvent
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+MariaDbRetentionRepository ..|> RetentionPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+MariaDbOutingRepository ..|> OutingRepositoryPort
+SqsLocationQueue ..|> LocationQueuePort
+EncryptedLocationStore ..|> LocationStorePort
+MariaDbLocationAuditLog ..|> LocationAuditPort
+MariaDbAdminActionLog ..|> AdminActionLogPort
+MariaDbAlertRepository ..|> AlertRepositoryPort
+MariaDbScheduleTable ..|> SchedulePort
+FcmPushGateway ..|> PushPort
+HttpCourseClient ..|> CourseClientPort
+HttpMemberClient ..|> MemberClientPort
+WalkRouteFacade ..|> RouteQueryPort
+MariaDbRecordRepository ..|> RecordRepositoryPort
+S3PhotoStorage ..|> PhotoStoragePort
+MariaDbCheerRepository ..|> CheerRepositoryPort
+MariaDbPointLedger ..|> PointLedgerPort
+CheerPointFacade ..|> CheerQueryPort
+CheerPointFacade ..|> PointQueryPort
+WalkRouteFacade --> LocationStorePort
+CheerPointFacade --> CheerRepositoryPort
+CheerPointFacade --> PointLedgerPort
+FcmPushGateway --> CircuitBreaker
+HttpCourseClient --> CircuitBreaker
+HttpMemberClient --> CircuitBreaker
+S3PhotoStorage --> CircuitBreaker
+settings_loader ..> Settings
+
+' presentation → application
+api ..> error_handlers
+api ..> WalkRouter
+api ..> LocationRouter
+api ..> AlertRouter
+api ..> SignalRouter
+api ..> RestRouter
+api ..> RecordRouter
+api ..> PhotoRouter
+api ..> SurveyRouter
+api ..> MemoryRouter
+api ..> CheerRouter
+api ..> AdminLocationRouter
+error_handlers ..> OutingError
+error_handlers ..> ErrorResponse
+claims ..> ParentClaims
+claims ..> ChildLinkClaims
+claims ..> AdminClaims
+WalkRouter --> WalkStartService
+WalkRouter --> InactivityCheckService
+WalkRouter --> WalkFinishService
+WalkRouter --> LocationNoticeService
+WalkRouter --> MemoryMapConsentService
+LocationRouter --> LocationIngestService
+LocationRouter --> LocationPauseService
+AlertRouter --> RestAlertService
+AlertRouter --> PushDispatchService
+SignalRouter --> RestSignalService
+RestRouter --> RestService
+RestRouter --> CheerOpenService
+RecordRouter --> RecordQueryService
+RecordRouter --> ReviewService
+PhotoRouter --> PhotoService
+SurveyRouter --> SurveyService
+MemoryRouter --> MemoryQueryService
+MemoryRouter --> CourseLikeService
+CheerRouter --> CheerSendService
+AdminLocationRouter --> LocationRetentionService
+OutboxRelayWorker --> EventRelayService
+OutboxRelayWorker --> PushDispatchService
+InnerEventConsumer --> EventRelayService
+InnerEventConsumer --> RecordSaveService
+InnerEventConsumer --> CheerOpenService
+InnerEventConsumer --> PointAccrualService
+LocationQueueConsumer --> LocationSaveService
+LocationQueueConsumer --> SeparationCorrectionService
+ScheduleWorker --> UnconfirmedAlertService
+ScheduleWorker --> InactivityCheckService
+ScheduleWorker --> SurveyService
+ScheduleWorker --> LocationRetentionService
+ScheduleWorker --> RetentionCleanupService
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService ..> RetentionPolicy
+RetentionPort ..> RetentionPolicy
+EventConsumer --> LocationRetentionService
+EventConsumer ..> CoupleConsentWithdrawnEvent
+
+' 조립 지점: 구현체 생성 · 주입은 bootstrap에서만 수행
+bootstrap ..> settings_loader : 설정 로딩
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성
+bootstrap ..> MariaDbRetentionRepository : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> ConfigStoreReader : 생성
+bootstrap ..> MariaDbOutingRepository : 생성
+bootstrap ..> SqsLocationQueue : 생성
+bootstrap ..> EncryptedLocationStore : 생성
+bootstrap ..> MariaDbLocationAuditLog : 생성
+bootstrap ..> MariaDbAdminActionLog : 생성
+bootstrap ..> MariaDbAlertRepository : 생성
+bootstrap ..> MariaDbScheduleTable : 생성
+bootstrap ..> FcmPushGateway : 생성
+bootstrap ..> HttpCourseClient : 생성
+bootstrap ..> HttpMemberClient : 생성
+bootstrap ..> WalkRouteFacade : 생성
+bootstrap ..> MariaDbRecordRepository : 생성
+bootstrap ..> S3PhotoStorage : 생성
+bootstrap ..> MariaDbCheerRepository : 생성
+bootstrap ..> MariaDbPointLedger : 생성
+bootstrap ..> CheerPointFacade : 생성
+bootstrap ..> CircuitBreaker : 생성
+bootstrap ..> ServiceContainer : 포트 주입 · 서비스 생성
+ServiceContainer *-- WalkStartService
+ServiceContainer *-- LocationSaveService
+ServiceContainer *-- RecordSaveService
+ServiceContainer *-- CheerOpenService
+ServiceContainer *-- EventRelayService
+ServiceContainer *-- RetentionCleanupService
+api ..> bootstrap : container 미주입 시에만 조립 요청
+InnerEventConsumer ..> bootstrap : container 미주입 시에만 조립 요청
+LocationQueueConsumer ..> bootstrap : container 미주입 시에만 조립 요청
+ScheduleWorker ..> bootstrap : container 미주입 시에만 조립 요청
+EventConsumer ..> bootstrap : container 미주입 시에만 조립 요청
+OutboxRelayWorker ..> bootstrap : service 미주입 시에만 조립 요청
+
+@enduml

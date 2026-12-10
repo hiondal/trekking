@@ -1,0 +1,151 @@
+@startuml 08-후기사진포인트쌓기
+!theme mono
+
+title 08. 후기 · 사진 남기고 포인트 쌓기 - 외부 시퀀스 다이어그램\n(UFR-WALK-180 ~ UFR-WALK-250)
+
+actor "부모님\n(각자)" as couple
+participant "부모님 앱" as app
+participant "API Gateway" as gw
+participant "나들이 서비스" as outing
+participant "사진 저장소" as photo
+participant "앱 푸시" as push <<외부 시스템>>
+
+note over app, outing
+  논리 아키텍처 ES-08: 앱 → GW → 나들이(후기). 앱 → 사진 저장소(열쇠).
+  기록 묶음 ⇢ 응원포인트 묶음(포인트 1회). 저녁 질문 예약.
+  앞 단계: 05에서 마침 → 기록 자동 저장(WalkEnded) → E-5 OutingFinished 발행까지 끝난 상태
+end note
+
+== 결과 화면 먼저 (UFR-WALK-180) ==
+app -> gw : 나들이 결과 요청 {나들이 ID}
+activate gw
+gw -> gw : 부모님 토큰 검증
+gw -> outing : 결과 조회
+activate outing
+outing --> gw : 코스 · 날짜 · 확보된 걸은 시간 · 거리\n(+ 배우자 위치 제공 통보 한 줄 대상 여부)
+deactivate outing
+gw --> app : 결과
+deactivate gw
+app --> couple : 결과 먼저 표시 + [후기 남기기] · [사진 남기기] · [나중에 남기기]
+
+opt 결과 화면을 못 본 나들이(중단 · 강제 종료) — 다음 앱 실행 때 (UFR-WALK-180 시나리오 2)
+  app -> gw : 보이지 않은 통보 확인
+  gw -> outing : 통보 대상 나들이 조회
+  outing --> gw : 통보 한 줄("○월 ○일 나들이에서 배우자에게 내 위치가 보였어요")
+  gw --> app : 통보
+  app --> couple : 메인 위에 통보 한 줄을 한 번 표시
+  app -> gw : 통보 표시함 기록
+  gw -> outing : 통보 표시 기록(위치정보 확인자료, NFR-COMM-060)
+  outing --> gw : 200 OK
+  gw --> app : 기록됨
+end
+
+== '추억 지도로 남기기' 선택 동의 (UFR-WALK-240, C) ==
+opt 결과 화면 한 줄(기본 꺼짐)을 켬
+  couple -> app : "이 길을 추억 지도로 1년 남길까요?" 켜기
+  app -> gw : 추억 지도 동의 {나들이 ID}
+  gw -> outing : 동의 기록
+  activate outing
+  outing -> outing : 켠 사람의 이 나들이 위치 기록 만료일을 1년으로 바꿈
+  outing --> gw : 200 OK
+  deactivate outing
+  gw --> app : 기록됨
+  app --> couple : 켠 분 경로만 1년 보관 표시
+end
+
+== 나들이 뒤 세 가지 질문 (UFR-WALK-230) ==
+app --> couple : 목적 안내 한 줄 + 세 질문(각자 휴대폰, 서로 안 보임)
+alt 바로 답함
+  couple -> app : 세 질문 답(끝까지 함께 걸었는지 · 참은 일과 까닭 · 만족 5점)
+  app -> gw : 답 보내기 {나들이 ID, 답}
+  gw -> outing : 답 저장
+  activate outing
+  outing -> outing : 가명 번호로만 저장, 포인트 없음\n배우자 · 자녀 화면에 보이지 않음(NFR-C16)
+  outing --> gw : 200 OK
+  deactivate outing
+  gw --> app : 저장됨
+else [건너뛰기]
+  couple -> app : [건너뛰기]
+  app -> gw : 건너뜀 기록
+  gw -> outing : 건너뜀 기록 + 그날 저녁 다시 알림 1회 예약
+  outing --> gw : 200 OK
+  gw --> app : 기록됨
+  ... 그날 저녁 ...
+  outing -->> push : 답하지 않은 사람에게 다시 알림 1회(예약 작업)
+  push -->> app : 알림 도착
+  app --> couple : 세 질문 다시 알림(그 뒤엔 다시 묻지 않음)
+end
+
+alt [나중에 남기기]
+  couple -> app : [나중에 남기기]
+  app --> couple : 메인(03) 또는 추억(09)으로 이동\n나들이 기록은 그대로, 후기 · 사진은 09에서 나중에 추가
+else 지금 후기나 사진을 남김 (순서 강제 없음)
+
+  opt 후기 (UFR-WALK-190 · UFR-WALK-200)
+    couple -> app : 고르는 문구 누르기 또는 [말로 쓰기]\n받는 사람(배우자)에게 한 줄 + 별점(고를 때만)
+    app -> app : 말로 쓴 글을 한 줄 칸에 채움(휴대폰 안 처리, 가정 FL-18)\n남기기 전 고치기 가능
+    app -> gw : 후기 등록 {나들이 ID, 받는 사람, 한 줄, 별점(선택)}
+    activate gw
+    gw -> outing : 후기 등록
+    activate outing
+    outing -> outing : 한 사람 후기 1개(두 번째는 고치기)\n+ 서비스 안 사건 ReviewPosted를 아웃박스에 적음
+    outing --> gw : 201 등록됨
+    deactivate outing
+    gw --> app : 등록됨
+    deactivate gw
+    app --> couple : "서로에게 쓴 후기 메시지와 별점이 등록됨"
+  end
+
+  opt 사진 (UFR-WALK-210)
+    alt 사진 · 카메라 허용 없음
+      app --> couple : "사진을 남기려면 허용이 필요해요" + [설정 열기]
+    else 허용 있음
+      couple -> app : 사진 찍기 또는 여러 장 고르기
+      app -> app : 크기 줄이기(1MB 이하) · 위치 정보(EXIF) 지우기\n휴대폰 사진 대기열에 먼저 저장(7일)
+      app -> gw : 올리기 열쇠 요청 {나들이 ID, 장수}
+      activate gw
+      gw -> outing : 올리기 열쇠 발급 요청
+      activate outing
+      outing -> outing : 나들이당 최대 장수 확인
+      outing --> gw : 사진마다 짧은 기한 올리기 열쇠\n(넘으면 장수 초과 안내)
+      deactivate outing
+      gw --> app : 올리기 열쇠
+      deactivate gw
+      alt 올리기 성공
+        app -> photo : 열쇠로 사진 파일 직접 올리기
+        photo --> app : 저장 완료
+        app -> gw : 사진 등록 {나들이 ID, 사진 키 목록}
+        gw -> outing : 사진 키 기록\n+ 서비스 안 사건 PhotoPosted를 아웃박스에 적음
+        outing --> gw : 201 등록됨
+        gw --> app : 등록됨
+        app --> couple : "사진이 등록됨"(두 분 사진이 같은 나들이에 모임)
+      else 올리기 실패 · 전파 없음
+        app --> couple : "올리는 중 / 대기 중" 표시
+        app -> app : 전파가 돌아오면 대기열에서 다시 올림(열쇠 만료 시 다시 받음)
+      end
+    end
+  end
+end
+
+== 포인트 적립 (UFR-WALK-220) ==
+outing -->> outing : [서비스 안 사건] ReviewPosted · PhotoPosted\n→ 응원포인트 묶음이 (나들이, 사유)별 1회 적립\n한도 넘는 몫은 0점 + 안내
+note right of outing
+  실제로 등록된 후기 · 사진만 적립.
+  사진 대기 · 실패는 등록 완료가 아님 → 적립 없음.
+  사유는 트래킹 후기 · 사진 등록만(거리 · 시간 · 화장실 0건)
+end note
+
+== 완료 화면 (UFR-WALK-250) ==
+couple -> app : [다 남겼어요]
+app -> gw : 누적 포인트 · 최근 사유 요청
+gw -> outing : 포인트 요약 조회
+outing --> gw : 누적 포인트 · 최근 사유와 점수
+gw --> app : 포인트 요약
+app --> couple : "오늘 이만큼 걸었어요" 완료 화면 + [메인으로] · [추억 보기]
+
+legend right
+  실선 화살표(->, -->): 동기 호출과 응답
+  점선 열린 화살표(-->>): 비동기 사건 · 대기열 · 작업자 발송
+endlegend
+
+@enduml

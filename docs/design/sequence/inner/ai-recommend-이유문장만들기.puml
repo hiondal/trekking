@@ -1,0 +1,309 @@
+@startuml
+!theme mono
+
+title ai-recommend - 이유 문장 만들기 · 검사 (RAG 근거 · 인용 검증 포함)
+
+' 관련 스토리: UFR-CRSE-030a(출력 검사 3종 · 40자), UFR-CRSE-030b(미리 만들기 · 재시도 · 비용 한도 · 밤 재시도),
+'             NFR-COMM-080a(탈락 사유 기록), NFR-COMM-030b(LLM 연결 · 비용 경보), NFR-C08, NFR-X07
+' 근거: docs/design/logical-architecture.md 'AI 서비스 아키텍처' 폴백 · 비용 통제 · 사건 E-9,
+'       .temp/design/rag-design-draft.md(RAG 설계 초안, 사용자 결정으로 변경(2026-12-11): 이유 문장에 RAG 적용)
+' 화살표: 동기 호출 ->, 비동기 보내기 -->>, 응답 -->
+
+queue "재계산 대기열(E)" as rq
+participant "RecomputeWorker\n(presentation 작업자 진입점)" as worker
+participant "NightlyJob\n(presentation 예약 작업 진입점)" as night
+participant "AIService\n(application)" as svc
+participant "sentence_rules\n(domain 규칙)" as rules
+participant "rag_rules\n(domain 규칙)" as ragrules
+participant "SettingsPort\n(ConfigStoreSettings)" as setp
+participant "SentenceRepositoryPort\n(SqlSentenceRepository)" as srepo
+participant "RetrieverPort\n(RagRetriever)" as retr
+participant "LlmUsagePort\n(SqlLlmUsageRepository)" as usage
+participant "LanguageModelPort\n(GroqGateway)" as llm
+participant "OutboxPort\n(SqlOutboxRepository)" as outbox
+participant "RecomputeQueuePort\n(BrokerRecomputeQueue)" as rqp
+database "ai_recommend_db(E)" as db
+database "rag-index 볼륨(E)" as ridx
+database "설정 저장소(E)" as cfg
+participant "임베딩 API(E)" as emb
+participant "LLM(Groq)(E)" as llmapi
+
+note over rq, llmapi
+  문장은 부부가 아닌 조합 키(코스 · 날씨 구간 · 단계 · 계절)마다 한 번 만들어 계속 씀.
+  LLM에는 허용 목록(코스 수치 · 쉼터 수 · 간격 · 확인 날짜 · 날씨 구간 · 계절) + RAG 근거 조각만 보냄.
+  부부 번호 · 가명 번호 · 연령대 · 체력 · 위치 · 단계 숫자 · 단계 이름은 보내지 않음(NFR-C08).
+  [사용자 결정으로 변경(2026-12-11)] 공공 코스 · 길 소개글 · 안전 안내를 근거로 쓰고 문장마다 근거 청크 · 인용문을 붙임
+end note
+
+rq -->> worker : 작업 전달(종류: 문장 만들기, 조합 키)
+activate worker
+worker -> svc : 이유 문장 만들기 요청(조합 키)
+activate svc
+
+== 준비: 설정 · 저장 상태 · 재료 ==
+
+svc -> setp : 금칙어 · 일반 시설어 목록 · 월 비용 상한 · 재시도 · 재작성 상한 · 지시문 판 조회
+activate setp
+setp -> cfg : 설정값 읽기
+cfg --> setp : 설정값
+setp --> svc : 문장 설정 DTO
+deactivate setp
+
+svc -> srepo : 조합 키 상태 조회
+activate srepo
+srepo -> db : 이유 문장 표에서 조합 키 · 저장 종류 · 입력 지문 조회
+db --> srepo : 검사 통과 문장 있음 / 틀 표시 / 없음
+srepo --> svc : 문장 상태(저장 지문 포함)
+deactivate srepo
+
+svc -> srepo : 코스 재료 조회(코스 수치, 쉼터 수, 간격, 확인 날짜, 시설 이름 목록)
+activate srepo
+srepo -> db : 후보 표에서 코스 재료 조회
+db --> srepo : 코스 재료
+srepo --> svc : 코스 재료 DTO
+deactivate srepo
+svc -> rules : 허용 목록 재료 고르기(코스 재료, 날씨 구간, 계절, 단계)
+activate rules
+note right of rules
+  단계는 '어떤 수치를 앞세울지'만 정하는 데 쓰고
+  재료에는 단계 숫자 · 이름을 넣지 않음(UFR-CRSE-030b)
+end note
+rules --> svc : 문장 재료 DTO(허용 목록 항목만)
+deactivate rules
+
+== RAG 근거 찾기(① 권한 · 범위 필터 → ③ 검색) ==
+
+svc -> ragrules : 조회문 만들기(문장 재료, 코스 번호)
+activate ragrules
+ragrules --> svc : 조회문(계절 · 날씨 구간 · 앞세울 수치 낱말, 코스 번호)
+deactivate ragrules
+note right of ragrules
+  사용자 질문이 없으므로 서비스가 만든 조회문.
+  단계 숫자 · 부부 정보 없음, 같은 입력이면 같은 조회문
+end note
+
+svc -> retr : 근거 찾기(조회문, 역할 = ai-worker)
+activate retr
+retr -> ridx : 활성 세대 포인터 확인(바뀌었으면 새 세대 열기)
+alt 게시된 세대 없음
+  ridx --> retr : 포인터 없음
+  retr --> svc : 오류(색인 없음)
+else 세대 있음
+  ridx --> retr : 세대 폴더(Chroma · BM25 · 청크 · 범위 표)
+  retr -> ragrules : 권한 · 범위 규칙(열람 등급 public · internal, 범위 키 = 코스 · 그 길 · 공통 안전 안내)
+  activate ragrules
+  ragrules --> retr : Chroma where 조건 · BM25 0/1 마스크
+  deactivate ragrules
+  retr -> emb : 조회문 임베딩(제한 시간 설정값)
+  alt 임베딩 실패
+    emb --> retr : 오류
+    retr --> svc : 오류(임베딩 실패)
+  else 성공
+    emb --> retr : 조회 벡터
+    retr -> ridx : Vector 검색(코사인, 후보 20개, where = 권한 · 범위)
+    ridx --> retr : 벡터 후보
+    retr -> ridx : BM25 검색(Kiwi 같은 사전, 후보 20개, 마스크 적용, 0점 제외)
+    ridx --> retr : BM25 후보
+    retr -> ragrules : 가중 융합(최소-최대 정규화, Vector 0.6 + BM25 0.4)
+    activate ragrules
+    ragrules --> retr : 융합 순위
+    deactivate ragrules
+    retr --> svc : 근거 청크 Top-K 5(청크 ID · 본문 · 출처 · 세대), 0건일 수 있음
+  end
+end
+deactivate retr
+
+alt 색인 없음 · 임베딩 실패
+  alt 저장된 AI 문장 있음(코스 재료 · 지시문 판 그대로)
+    svc --> worker : 건너뜀(저장 문장 유지, 덮어쓰지 않음)
+    worker -->> rq : 처리 완료 알림(ack)
+  else 저장된 AI 문장 없음
+    svc -> svc : 결과 = 틀(사유: GENERATION_FAILED), 다음 밤 재시도 대상
+  end
+else 근거 찾기 끝남(0건 포함)
+  svc -> ragrules : 근거 지문(근거 청크 text_hash 정렬 후 해시)
+  activate ragrules
+  ragrules --> svc : 근거 지문
+  deactivate ragrules
+  svc -> rules : 입력 지문(코스 재료 지문 · 지시문 판 · 근거 지문 · 임베딩 설정)
+  activate rules
+  rules --> svc : 입력 지문
+  deactivate rules
+
+  alt 같은 입력 지문의 검사 통과 AI 문장이 이미 있음
+    svc --> worker : 건너뜀(재사용, LLM 호출 0회)
+    worker -->> rq : 처리 완료 알림(ack)
+  else 만들어야 함
+    svc -> usage : 이번 달 LLM 비용 비율 조회
+    activate usage
+    usage -> db : 월 사용량 표에서 이번 달 누적 비용 조회
+    db --> usage : 누적 비용
+    usage --> svc : 비용 비율(누적 / 상한)
+    deactivate usage
+
+    alt 비용 비율 100% 이상(Throttling, NFR-X07)
+      svc -> svc : 만들기 중지, 결과 = 틀(사유: 비용 한도)
+      note right of svc
+        순위 계산은 LLM과 무관해 계속 돎.
+        상한은 설정값이라 운영 중 올리면 다음 밤 재시도부터 다시 만듦(NFR-X05)
+      end note
+    else 근거 0건(④ 기본선: 0건만 판정)
+      svc -> svc : LLM 부르지 않음, 결과 = 틀(사유: NO_EVIDENCE)
+    else 비용 여유 있음 · 근거 있음
+
+      == ⑤ 인용 답변 생성 · ⑥ 인용 검증(재작성 최대 2회) ==
+
+      loop 첫 작성 + 재작성 최대 2번(인용 검증 통과 · 근거 없음 응답 · 재시도 안 하는 오류면 끝, 키당 LLM 호출 상한 5회)
+        loop 첫 시도 + 일시 실패 재시도 최대 2번(성공하거나 재시도 안 하는 오류면 끝)
+          svc -> llm : 근거 붙은 이유 문장 만들기(문장 재료 DTO, 근거 청크, 이전 실패 사유)
+          activate llm
+          note right of llm
+            어댑터 안에서 처리하는 일
+            - 요청 본문을 허용 목록(재료 항목 + 근거 조각)과 자동 대조, 밖의 항목이 있으면 '허용 목록 위반' 오류
+            - 근거는 <chunk id="..."> 태그로 감싼 데이터로 전달(지시로 읽지 않음)
+            - 지시문: 40자 이내 존댓말 한 문장, 숫자는 재료 수치만, 근거 밖 지식 · 사람 가리키기 · 건강 약속 금지,
+              근거로 말할 수 없으면 sentences 빈 배열 + missing
+            - 구조화 출력(json_schema): sentences(0 ~ 1개: text · chunk_id · quote) · missing
+            - 차단기 · 요청 제한(설정값), 보낸 요청 본문을 시험용 기록에 남김(NFR-C08)
+          end note
+          alt 차단기 열림 또는 허용 목록 위반
+            llm --> svc : 오류(재시도하지 않음)
+          else 호출
+            llm -> llmapi : 문장 생성 요청(제한 시간 3초)
+            alt 성공
+              llmapi --> llm : JSON 응답 · 사용 토큰 수
+              llm -> llm : JSON 형식 · 문장 0 ~ 1개 확인
+              alt 형식 맞음
+                llm --> svc : 생성 결과 DTO(문장, 청크 ID, 인용문, missing, 사용 토큰 수)
+              else 형식 오류
+                llm --> svc : 오류(응답 형식 오류, 재작성 대상)
+              end
+            else 3초 초과 · 일시 실패 · 429
+              llmapi --> llm : 실패(429면 retry-after 포함)
+              llm --> svc : 재시도 가능 오류(대기 시간)
+              svc -> svc : 지수 대기 + 흔들림, 429는 retry-after만큼 기다림
+            end
+          end
+          deactivate llm
+
+          opt 호출이 이루어짐(성공 · 실패 포함)
+            svc -> usage : 사용 토큰 · 비용 누적
+            activate usage
+            usage -> db : 월 사용량 표에 이번 달 비용 더하기
+            db --> usage : 새 누적 비용
+            usage --> svc : 새 비용 비율
+            deactivate usage
+            opt 이번 달 처음 80% 넘음
+              svc -> outbox : 측정 사건 'LLM 비용 80% 도달' 적기
+              activate outbox
+              outbox -> db : 아웃박스 표에 측정 사건 저장
+              deactivate outbox
+            end
+          end
+        end
+
+        opt 문장 받음(빈 배열 아님)
+          svc -> ragrules : 인용 검증(청크 ID, 인용문, 근거 청크 본문)
+          activate ragrules
+          ragrules -> ragrules : 청크 ID가 비었거나 근거 묶음에 없으면 실패
+          ragrules -> ragrules : 공백 · 줄바꿈 지운 인용문이 그 청크 본문에 글자 그대로 없으면 실패
+          ragrules --> svc : 통과 또는 실패 사유 목록
+          deactivate ragrules
+          opt 실패
+            svc -> svc : 실패 사유를 다음 작성의 피드백으로 넣음
+          end
+        end
+      end
+      note right of svc
+        화면을 기다리게 하는 호출이 아니라서 작업자에서만 재시도 · 재작성함(NFR-P02).
+        retry-after가 설정 최대 대기보다 길면 기다리지 않고 틀 표시로 넘김(FL-19)
+      end note
+
+      alt 일시 실패 재시도까지 실패 · 차단기 열림 · 허용 목록 위반
+        svc -> svc : 결과 = 틀(사유: 만들기 실패 또는 차단기 열림), 다음 밤 재시도 대상
+      else 근거 없음 응답(sentences 빈 배열)
+        svc -> svc : 결과 = 틀(사유: NO_EVIDENCE), 버린 응답은 저장 안 함
+      else 재작성 2번까지 인용 검증 · 형식 실패
+        svc -> svc : 결과 = 틀(사유: CITATION_FAILED), 버린 문장은 저장 안 함
+      else 인용 검증 통과
+
+        == 출력 검사 3종 + 길이(UFR-CRSE-030a) ==
+
+        svc -> rules : 문장 검사(문장, 문장 재료, 시설 이름 목록, 금칙어 · 일반 시설어 목록)
+        activate rules
+        rules -> rules : 길이: 40자 이내 한 문장
+        rules -> rules : 숫자 일치: 문장 속 아라비아 숫자가 재료 수치와 같은지, 한글 숫자("세 곳" · "삼십 분") 있으면 탈락
+        rules -> rules : 금칙어: 금칙어 목록 · 사람 가리키기 · 건강 약속("무릎이 좋아져요") 없음
+        rules -> rules : 시설명: 고유 이름이 그 코스 시설 이름 목록 또는 일반 시설어 목록 안
+        rules --> svc : 통과 또는 탈락(탈락 사유)
+        deactivate rules
+        note right of rules
+          순수 함수라 위반 견본 30건(7종 × 3건 이상)으로
+          100% 차단 시험을 LLM 없이 돌림(NFR-E03).
+          근거 글 속 숫자는 재료에 없으므로 옮겨 쓰면 숫자 일치에서 탈락
+        end note
+        alt 탈락
+          svc -> svc : 결과 = 틀(사유: 검사 탈락 - 길이 · 숫자 · 금칙어 · 시설명), 버린 문장은 저장 안 함
+        else 통과
+          svc -> svc : 결과 = AI 문장(근거 청크 ID · 인용문 · 출처 · 색인 세대 함께)
+        end
+      end
+    end
+  end
+end
+
+== 저장 · E-9 발행(아웃박스) ==
+
+opt 결과가 정해짐(건너뜀이 아님)
+  group 한 트랜잭션
+    svc -> srepo : 이유 문장 저장(조합 키, 문장 또는 틀 표시, 종류, 틀 사유, 입력 지문, 근거 청크 ID · 인용문 · 출처 · 근거 지문 · 색인 세대 · 지시문 판, 만든 시각)
+    activate srepo
+    srepo -> db : 이유 문장 표에 조합 키로 저장 · 갱신, 탈락 사유 칸 기록(NFR-COMM-080a)
+    deactivate srepo
+    svc -> outbox : E-9 ReasonSentencePublished 적기
+    activate outbox
+    outbox -> db : 아웃박스 표에 사건 저장(문장 키, 문장, 종류(AI · 틀), 틀 사유, 만든 시각)
+    deactivate outbox
+  end
+  note right of outbox
+    중계는 '부부 추천 순위 계산'의 아웃박스 중계와 같음.
+    코스는 같은 키면 더 새 것만 문장 사본에 저장, 종류가 틀이면 그 카드만 문장 틀.
+    근거 · 인용문은 E-9에 싣지 않음(화면 표시는 유저스토리에 없음, 확인 필요)
+  end note
+  svc --> worker : 처리 완료
+  worker -->> rq : 처리 완료 알림(ack)
+end
+deactivate svc
+deactivate worker
+
+== 다음 밤 다시 시도(Scheduler Agent Supervisor, UFR-CRSE-030b 시나리오 2) ==
+
+[-> night : 매일 밤 예약 시각(설정값)
+activate night
+night -> svc : 틀 표시 조합 다시 만들기 요청
+activate svc
+svc -> srepo : 다시 만들 조합 키 조회
+activate srepo
+srepo -> db : 이유 문장 표에서 '만들기 실패 · 차단기 열림 · 비용 한도' 틀 표시 조합 조회
+db --> srepo : 조합 키 목록
+srepo --> svc : 조합 키 목록
+deactivate srepo
+note right of srepo
+  '검사 탈락' · NO_EVIDENCE · CITATION_FAILED 조합은 밤 재시도 대상에서 뺌.
+  코스 수치(E-3) · 근거(색인 게시)가 바뀌어 입력 지문이 달라지면 그때 다시 만듦
+end note
+loop 조합 키마다
+  svc -> rqp : 문장 만들기 작업 넣기(조합 키)
+  activate rqp
+  rqp -->> rq : 작업 보내기(종류: 문장 만들기)
+  deactivate rqp
+end
+svc --> night : 넣은 작업 수
+deactivate svc
+deactivate night
+note right of night
+  LLM 전체 멈춤이어도 만들기 작업은 멈추지 않고 틀 비율 100%로 기록됨.
+  메인은 코스 서비스의 문장 틀로 정상 동작(UFR-CRSE-030a 시나리오 2)
+end note
+
+@enduml

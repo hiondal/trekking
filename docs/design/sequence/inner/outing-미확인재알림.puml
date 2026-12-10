@@ -1,0 +1,130 @@
+@startuml
+!theme mono
+
+title outing - 5분 미확인 재알림 · 푸시 발송 · 알림 대체 (UFR-WALK-060)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(alert_router)" as router
+participant "Worker 진입점\n(ScheduleWorker)" as schedw
+participant "Worker 진입점\n(OutboxRelayWorker)" as relayw
+participant "UnconfirmedAlertService" as unsvc
+participant "PushDispatchService" as pushsvc
+participant "domain\n(알림 규칙)" as dom
+participant "SchedulePort\n(MariaDbScheduleTable)" as sched
+participant "AlertRepositoryPort\n(MariaDbAlertRepository)" as alertp
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+participant "PushPort\n(FcmPushGateway)" as pushp
+end box
+database "outing_db(E)" as db
+participant "앱 푸시(E)" as push
+
+note over gw, push
+  예약 표 · 아웃박스는 DB 표라 서버를 다시 켜도 사라지지 않음(NFR-V03, Scheduler Agent Supervisor).
+  작업자가 여러 개 떠도 '잠그며 가져오고 잠긴 행은 건너뛰기'로 가져가 같은 일을 두 번 하지 않음(Leader Election 대신).
+  재알림은 예약 시각 뒤 30초 안(NFR-P04): 예약 작업자 5초 주기(가정 A-7)
+end note
+
+== 1. 만기 예약 가져오기(5초 주기) ==
+
+loop 5초마다
+  schedw -> unsvc : 만기 예약 처리 시작
+  activate unsvc
+  unsvc -> sched : 예약 시각이 지난 '대기' 예약 가져오기(종류: 미확인 재알림)
+  activate sched
+  sched -> db : 만기 · 대기 예약을 잠그며 조회(다른 작업자가 잡은 행은 건너뜀)
+  db --> sched : 예약 목록
+  sched --> unsvc : 만기 예약 목록
+  deactivate sched
+  loop 예약마다
+    unsvc -> alertp : 원래 알림 상태 조회
+    alertp -> db : 알림 번호로 알림 조회
+    db --> alertp : 알림
+    alertp --> unsvc : 알림 엔티티
+    unsvc -> dom : 재알림 필요 판정
+    note right of dom
+      - 이미 '확인' · 나들이 종료 · 중단 → 재알림 없음, 예약만 닫음
+      - 미확인 → 두 분 모두에게 재알림(같은 알림 번호의 재알림은 1회)
+    end note
+    dom --> unsvc : 재알림 여부
+    group 한 트랜잭션
+      unsvc -> sched : 예약 상태 '처리됨'
+      sched -> db : 예약 행 수정
+      opt 재알림 필요
+        unsvc -> alertp : 알림 상태 '재알림'
+        alertp -> db : 알림 행 수정
+        unsvc -> outbox : 두 휴대폰 재알림 푸시 사건 기록(재알림 번호)
+        outbox -> db : 아웃박스 행 추가(재알림 번호 고유 키)
+      end
+    end
+  end
+  deactivate unsvc
+end
+
+== 2. 푸시 발송 작업자(아웃박스 중계, 모든 나들이 푸시 공통) ==
+
+loop 짧은 주기
+  relayw -> pushsvc : 보낼 푸시 처리 시작
+  activate pushsvc
+  pushsvc -> outbox : 보내지 않은 푸시 사건 가져오기
+  activate outbox
+  outbox -> db : 미발송 행을 잠그며 조회(다른 작업자가 잡은 행은 건너뜀)
+  db --> outbox : 푸시 사건 목록
+  outbox --> pushsvc : 푸시 사건 목록
+  deactivate outbox
+  loop 사건마다
+    pushsvc -> pushp : 푸시 보내기(기기 알림 주소, 문구 키, 높은 중요도, 알림 번호)
+    activate pushp
+    pushp -> push : 발송 요청(제한 3초, 차단기)
+    alt 접수 성공
+      push --> pushp : 접수 번호
+      pushp --> pushsvc : 성공
+      pushsvc -> outbox : 사건 '보냄' 표시
+      outbox -> db : 아웃박스 행 수정
+    else 실패(기기 꺼짐 · 주소 만료 · 제한 시간 · 차단기 열림)
+      push --> pushp : 실패 사유
+      pushp --> pushsvc : 실패
+      deactivate pushp
+      pushsvc -> repo : 같은 나들이의 다른 참여자 기기 조회(고정된 알림 주소)
+      repo -> db : 참여자 조회
+      db --> repo : 참여자
+      repo --> pushsvc : 다른 기기
+      pushsvc -> dom : 알림 대체 정하기
+      note right of dom
+        - 받을 휴대폰이 꺼졌으면 켜진 다른 휴대폰으로 바로 다시 보냄
+        - 약한 쪽(판정 기준 참여자) 휴대폰이 꺼졌으면
+          센 쪽에 "상대 휴대폰을 확인할 수 없어요"
+        - 재시도는 작업자에서만, 정해진 횟수 넘으면 실패 기록 · 경보
+      end note
+      dom --> pushsvc : 대체 사건
+      group 한 트랜잭션
+        pushsvc -> outbox : 원래 사건 '실패' 표시 + 대체 푸시 사건 기록
+        outbox -> db : 아웃박스 행 수정 · 추가
+      end
+    end
+  end
+  deactivate pushsvc
+end
+
+note over pushp
+  앱 푸시 어댑터는 바깥 연결 한 곳(Anti-Corruption Layer + Circuit Breaker + Retry, NFR-COMM-030a).
+  업체 접수 성공 99% 이상 · 휴대폰 '받았어요' 신호 기준 10초 안 95% 이상 감시(NFR-A03).
+  휴대폰은 같은 알림 번호를 두 번 받아도 한 번만 울림(NFR-A04), 판정한 휴대폰은 이미 로컬 알림을 울림
+end note
+
+== 3. '받았어요' 신호(휴대폰 → 서버, 감시용) ==
+
+-> gw : POST 알림 받음(알림 번호, 받은 시각)
+gw -> router : 전달
+activate router
+router -> pushsvc : 받음 기록 DTO
+activate pushsvc
+pushsvc -> alertp : 받은 시각 기록
+alertp -> db : 알림 행에 받은 시각 수정
+pushsvc --> router : 기록됨
+deactivate pushsvc
+router --> gw : 200
+deactivate router
+
+@enduml

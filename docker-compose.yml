@@ -1,0 +1,150 @@
+# 같이걷길(쉬엄쉬엄) 로컬 개발용 백킹서비스 (프로젝트 루트 단일 파일)
+# - 기본:  docker compose up -d                       -> MariaDB 11.4 + moto(SNS · SQS · S3 · KMS) + moto-init
+# - 모의:  docker compose --profile mock up -d        -> + Prism 4개(회원 4011 · 코스 4012 · 나들이 4013 · AI 4014)
+# - 중지:  docker compose down                        (데이터까지 지우려면 -v)
+# 이름 규칙: infra/local/mariadb(trekking-mariadb · trekking-mariadb-data)와 겹치지 않게 모두 trekking-dev-* 사용
+# 아래 `:-값` 기본값은 로컬 개발 전용이며 운영 · 공유 환경에서 쓰지 않음. 실제 값은 .env에서 덮어씀
+
+name: trekking-dev
+
+services:
+  # -------------------------------------------------------
+  # MariaDB 11.4 — 서비스별 DB 4개 · 계정은 docker/mariadb/init 스크립트가 처음 한 번 생성
+  # -------------------------------------------------------
+  mariadb:
+    image: mariadb:11.4
+    container_name: trekking-dev-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-dev_root_pw}      # 로컬 전용
+      APP_DB_PASSWORD: ${DB_PASSWORD:-dev_app_pw}                       # 로컬 전용: {svc}_app
+      MIGRATION_DB_PASSWORD: ${DB_MIGRATION_PASSWORD:-dev_migration_pw} # 로컬 전용: {svc}_migrator
+      LOCATION_DB_PASSWORD: ${LOCATION_DB_PASSWORD:-dev_location_pw}    # 로컬 전용: outing_location
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+    ports:
+      - "127.0.0.1:${MARIADB_PORT:-3306}:3306"
+    volumes:
+      - trekking-dev-mariadb-data:/var/lib/mysql
+      - ./docker/mariadb/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -------------------------------------------------------
+  # moto 서버 — SNS · SQS · S3 · KMS 한 컨테이너(메모리 저장, 재기동하면 비워짐)
+  # -------------------------------------------------------
+  moto:
+    image: motoserver/moto:5.2.7
+    container_name: trekking-dev-moto
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MOTO_PORT:-5000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/moto-api/')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # moto 기동 뒤 주제 · 대기열 · DLQ · 구독 · 버킷을 만드는 일회성 컨테이너(여러 번 실행해도 결과 같음)
+  # 다시 만들기: docker compose run --rm moto-init
+  moto-init:
+    image: python:3.12-slim
+    container_name: trekking-dev-moto-init
+    depends_on:
+      moto:
+        condition: service_healthy
+    environment:
+      AWS_ENDPOINT_URL: http://moto:5000
+      AWS_REGION: ${AWS_REGION:-ap-northeast-2}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}                 # 로컬 가짜 키
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}         # 로컬 가짜 키
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    volumes:
+      - ./tools/backing:/work:ro
+    command: sh -c "pip install -q boto3==1.44.22 && python /work/bootstrap_messaging.py"
+    restart: "no"
+
+  # -------------------------------------------------------
+  # mock 프로파일 — Prism 모의 서버(docs/design/api/*.yaml 읽기 전용 마운트)
+  # 기동: docker compose --profile mock up -d
+  # -------------------------------------------------------
+  # 주의: stoplight/prism 5 · latest는 4개 yaml 모두 'reading isPrimary' 오류로 기동 실패(2026-12-11 실측) -> 4로 고정
+  prism-member:
+    image: stoplight/prism:4
+    container_name: trekking-dev-prism-member
+    profiles: ["mock"]
+    command: mock -h 0.0.0.0 -p 4010 /api/member-service-api.yaml
+    volumes:
+      - ./docs/design/api:/api:ro
+    ports:
+      - "127.0.0.1:${PRISM_MEMBER_PORT:-4011}:4010"
+
+  prism-course:
+    image: stoplight/prism:4
+    container_name: trekking-dev-prism-course
+    profiles: ["mock"]
+    command: mock -h 0.0.0.0 -p 4010 /api/course-service-api.yaml
+    volumes:
+      - ./docs/design/api:/api:ro
+    ports:
+      - "127.0.0.1:${PRISM_COURSE_PORT:-4012}:4010"
+
+  prism-outing:
+    image: stoplight/prism:4
+    container_name: trekking-dev-prism-outing
+    profiles: ["mock"]
+    command: mock -h 0.0.0.0 -p 4010 /api/outing-service-api.yaml
+    volumes:
+      - ./docs/design/api:/api:ro
+    ports:
+      - "127.0.0.1:${PRISM_OUTING_PORT:-4013}:4010"
+
+  prism-ai:
+    image: stoplight/prism:4
+    container_name: trekking-dev-prism-ai
+    profiles: ["mock"]
+    command: mock -h 0.0.0.0 -p 4010 /api/ai-recommend-service-api.yaml
+    volumes:
+      - ./docs/design/api:/api:ro
+    ports:
+      - "127.0.0.1:${PRISM_AI_PORT:-4014}:4010"
+
+  # -------------------------------------------------------
+  # ai 프로파일 — AI 추천 서비스(마법사 compose-snippet 병합, 클로니)
+  # -------------------------------------------------------
+  ai-recommend-service:
+    container_name: trekking-dev-ai-recommend
+    build:
+      context: ./ai-recommend
+      dockerfile: Dockerfile
+    image: unicorn/trekking-ai-recommend:dev
+    profiles: ["ai"]
+    ports:
+      - "127.0.0.1:${AI_SERVICE_PORT:-8084}:8000"
+    env_file:
+      - ./.env
+    environment:
+      - APP_ENV=local
+      - APP_PORT=8000
+      - DB_HOST=mariadb
+      - AWS_ENDPOINT_URL=http://moto:5000
+    volumes:
+      - trekking-dev-rag-index:/app/rag-index
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      moto:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  trekking-dev-mariadb-data:
+    name: trekking-dev-mariadb-data
+  trekking-dev-rag-index:
+    name: trekking-dev-rag-index

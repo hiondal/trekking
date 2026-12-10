@@ -1,0 +1,48 @@
+@startuml
+!theme mono
+
+title course - 쉼터 · 화장실 현장 제보 접수 (UFR-CRSE-120)
+
+participant "CourseRouter\n(presentation)" as router
+participant "ShelterReportService\n(application)" as svc
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "ShelterReportRepositoryPort\n(MariaDbShelterReportRepository)" as rpp
+database "course_db(E)" as db
+
+note over router, db
+  쉼터 상세에서 [잠겼어요] · [없어졌어요]. 걷는 중에도 두 번 이내로 누름.
+  전파가 없으면 휴대폰 대기열에 두었다가 다시 보냄(같은 제보 번호)
+end note
+
+[-> router : POST /courses/{코스ID}/shelters/{쉼터ID}/reports\n본문: 제보 종류(잠김 · 없어짐), 제보 번호\n(클레임: 부부 번호)
+activate router
+router -> router : 요청 검증(제보 종류 값, 제보 번호 형식)
+router -> svc : 제보 접수 요청
+activate svc
+svc -> crsp : 쉼터가 그 코스에 있는지 확인
+activate crsp
+crsp -> db : 코스의 쉼터 읽기
+db --> crsp : 쉼터
+crsp --> svc : 쉼터 요약
+deactivate crsp
+alt 쉼터 없음
+  svc --> router : 오류(쉼터 없음)
+  [<-- router : 404
+end
+svc -> rpp : 제보 저장 또는 횟수 더하기(쉼터ID, 제보 종류, 제보 번호)
+activate rpp
+rpp -> db : 제보 번호가 이미 처리됐으면 건너뜀(휴대폰 재전송 멱등)
+rpp -> db : 같은 쉼터 · 같은 종류의 처리 전 제보가 있으면 횟수만 1 더함, 없으면 새 제보 추가
+db --> rpp : 제보 건
+rpp --> svc : 접수 결과
+deactivate rpp
+note right of svc
+  제보만으로 쉼터 상태를 바꾸지 않음(운영자 확인 뒤 바뀜).
+  운영자 목록 맨 위 노출은 쉼터 확인 기한 관리에서 처리(AFR-CRSE-020)
+end note
+svc --> router : 응답 DTO("알려 주셔서 고마워요")
+deactivate svc
+[<-- router : 201 접수됨
+deactivate router
+
+@enduml

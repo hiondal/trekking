@@ -1,0 +1,135 @@
+@startuml
+!theme mono
+
+title member - 간편 핀 설정 · 로그인 (UFR-MEMB-070 시나리오 2, UFR-MEMB-050)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(auth_router)" as router
+participant "AuthService" as svc
+participant "ConfigPort\n(ConfigStoreLoader)" as cfg
+participant "DeviceRepositoryPort\n(MariaDbDeviceRepository)" as device
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+participant "TokenIssuerPort\n(JwtTokenIssuer)" as token
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+database "member_db(E)" as db
+
+== 1. 간편 핀 정하기(첫 로그인 완료) ==
+[-> gw : 핀 설정 요청(연결 단계 토큰, 새 간편 핀)
+activate gw
+gw -> router : 요청 전달(사람 번호 · 기기 번호 클레임)
+activate router
+router -> router : 입력 검증(숫자 6자리)
+router -> svc : 간편 핀 설정(사람 번호, 기기 번호, 핀)
+activate svc
+svc -> device : 기기 상태 조회
+activate device
+device -> db : 기기 표에서 기기 번호로 조회
+db --> device : 기기 상태
+device --> svc : 기기 상태
+deactivate device
+alt 동의 전 상태
+  svc --> router : 동의 먼저 필요
+  router --> gw : 409 동의 필요
+  [<-- gw : 동의 화면으로 이동
+else '핀 설정 대기'
+  svc -> device : 핀 해시 저장, 상태 '연결됨'
+  activate device
+  device -> db : 기기 표 수정
+  deactivate device
+  svc -> token : 접근 토큰(짧은 기한) + 기기에 묶인 갱신 토큰 발급
+  activate token
+  token --> svc : 토큰 2종(부부 번호 · 역할 클레임)
+  deactivate token
+  svc -> device : 갱신 토큰 해시 저장
+  activate device
+  device -> db : 기기 표 수정
+  deactivate device
+  svc -> couple : 첫 시작 완료 시각 기록(미동의 정리 대상에서 빠짐)
+  activate couple
+  couple -> db : 사람 표 수정
+  deactivate couple
+  svc -> outbox : 측정 사건 '첫 로그인 완료' 적재(NFR-U07 첫 연결 ~ 메인 완료 비율)
+  activate outbox
+  outbox -> db : 아웃박스 표에 추가
+  deactivate outbox
+  svc -> child : 그 부모님의 수락된 자녀 · 시작 알림 공개 여부 조회
+  activate child
+  child -> db : 자녀 연결 표 · 공개 설정 표 조회
+  db --> child : 대상 자녀 목록
+  child --> svc : 대상 자녀 목록
+  deactivate child
+  opt 연결 수락과 시작 알림 공개를 모두 허용한 자녀 있음(UFR-MEMB-050, C)
+    svc -> outbox : 그 자녀에게 "부모님이 시작하셨어요" 문자 작업 적재
+    activate outbox
+    outbox -> db : 아웃박스 표에 추가
+    deactivate outbox
+  end
+  note right of svc
+    두 분 중 허용한 분 소식만 보냄.
+    판단 시점은 핀 설정 완료 때 1회(가정, API 설계에서 확정)
+  end note
+  svc --> router : 토큰 2종 + '첫 로그인 완료'
+  router --> gw : 200 로그인 완료
+  [<-- gw : 메인 화면
+end
+deactivate svc
+deactivate router
+deactivate gw
+
+== 2. 다음 실행부터 간편 핀 로그인 ==
+[-> gw : 핀 로그인 요청(기기 번호, 간편 핀)
+activate gw
+gw -> router : 요청 전달(요청 횟수 제한 통과)
+activate router
+router -> svc : 핀 로그인(기기 번호, 핀)
+activate svc
+svc -> cfg : 잠김 기준 조회(연속 5회 → 10분, 누적 10회 · 15회 → 더 길게, NFR-S03)
+activate cfg
+cfg --> svc : 잠김 기준
+deactivate cfg
+svc -> device : 기기 상태 · 핀 해시 · 틀린 횟수 · 잠김 조회
+activate device
+device -> db : 기기 표에서 기기 번호로 조회
+db --> device : 기기 정보
+device --> svc : 기기 정보
+deactivate device
+alt 끊긴 기기
+  svc --> router : 연결 끊김
+  router --> gw : 401 연결 끊김
+  [<-- gw : 연결 끊김 안내, 앱이 휴대폰 안 위치 대기열 · 내려받은 길 정보 삭제
+else 잠김 중
+  svc --> router : 잠김(풀리는 시각)
+  router --> gw : 423 잠김
+  [<-- gw : 잠김 안내 + 풀리는 시각, 입력 막힘
+else 핀 불일치
+  svc -> svc : 다음 잠김 계산(domain 규칙: 연속 · 누적 횟수별 잠김 시간)
+  svc -> device : 틀린 횟수 늘림 · 잠김 시각 기록
+  activate device
+  device -> db : 기기 표 수정
+  deactivate device
+  svc --> router : 불일치(남은 횟수 또는 잠김 시각)
+  router --> gw : 400 불일치
+  [<-- gw : 다시 넣기 안내
+else 핀 일치
+  svc -> token : 접근 토큰 + 새 갱신 토큰 발급(앞 갱신 토큰 폐기)
+  activate token
+  token --> svc : 토큰 2종
+  deactivate token
+  svc -> device : 연속 틀린 횟수 초기화, 갱신 토큰 해시 교체
+  activate device
+  device -> db : 기기 표 수정
+  deactivate device
+  svc --> router : 토큰 2종
+  router --> gw : 200 로그인
+  [<-- gw : 메인 화면
+end
+note right of svc
+  핀 설정을 마치지 않고 앱을 닫으면
+  기기 상태가 '핀 설정 대기'라 다음 실행 때 핀 설정부터 함
+end note
+deactivate svc
+deactivate router
+deactivate gw
+
+@enduml

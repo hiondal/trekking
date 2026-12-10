@@ -1,0 +1,371 @@
+@startuml
+!theme mono
+
+title 회원 서비스(member) - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 상세(프로퍼티 · 메서드 · 포트 계약)는 docs/design/class/member.puml 참조
+hide empty members
+
+package "member.app.domain" {
+    class Couple <<dataclass>>
+    class Person <<dataclass>>
+    class Device <<dataclass>>
+    class VerificationCode <<dataclass>>
+    class Child <<dataclass>>
+    class ChildLinkKey <<dataclass>>
+    class ChildConnection <<dataclass>>
+    class VisibilitySetting <<dataclass>>
+    class ConsentTerms <<dataclass>>
+    class ConsentRecord <<dataclass>>
+    class RightsRequest <<dataclass>>
+    class AuditEntry <<dataclass>>
+    class SmsLogEntry <<dataclass>>
+    class StartMessageState <<dataclass>>
+    class Day6NoticeTarget <<dataclass>>
+    class SmsMessage <<dataclass>>
+    class WalkingCondition <<dataclass>>
+    class LockPolicy <<dataclass>>
+    class phone_rules <<module>>
+    class signup_rules <<module>>
+    class credential_rules <<module>>
+    class walking_condition_rules <<module>>
+    class profile_rules <<module>>
+    class access_rules <<module>>
+    class rights_rules <<module>>
+    class message_rules <<module>>
+}
+
+package "member.app.application" {
+    package "models" {
+        class MemberError
+        class ErrorResponse <<pydantic>>
+        class ErrorDetail <<pydantic>>
+        class ParentClaims <<dataclass>>
+        class ChildLinkClaims <<dataclass>>
+        class AdminClaims <<dataclass>>
+        class OutboxRecord <<dataclass>>
+        class ConfigSnapshot <<dataclass>>
+        class RetentionPolicy <<dataclass>>
+        class EventEnvelope <<pydantic>>
+        class CoupleProfileChangedEvent <<pydantic>>
+        class CoupleConsentWithdrawnEvent <<pydantic>>
+        class OutingFinishedEvent <<pydantic>>
+        class "요청 · 응답 DTO 66종" as Dtos <<pydantic>>
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>>
+        interface ConfigPort <<Protocol>>
+        interface CoupleRepositoryPort <<Protocol>>
+        interface ChildRepositoryPort <<Protocol>>
+        interface VerificationRepositoryPort <<Protocol>>
+        interface DeviceRepositoryPort <<Protocol>>
+        interface RevocationListPort <<Protocol>>
+        interface TokenIssuerPort <<Protocol>>
+        interface ConsentRepositoryPort <<Protocol>>
+        interface AuditLogRepositoryPort <<Protocol>>
+        interface RetentionPort <<Protocol>>
+        interface RightsRequestRepositoryPort <<Protocol>>
+        interface SmsGatewayPort <<Protocol>>
+        interface SmsLogRepositoryPort <<Protocol>>
+        interface OutboxPort <<Protocol>>
+        interface ProcessedEventPort <<Protocol>>
+        interface EventPublisherPort <<Protocol>>
+    }
+
+    package "services" {
+        class SignupService
+        class SmsService
+        class AuthService
+        class ConsentService
+        class DeviceService
+        class ChildLinkService
+        class SharingService
+        class CoupleService
+        class MyInfoService
+        class RightsRequestService
+        class CoupleQueryService
+        class FinishNoticeService
+        class PendingCleanupService
+        class RetentionCleanupService
+        class EventRelayService
+        class MemberServices <<dataclass>>
+        class outbox_factory <<module>>
+    }
+}
+
+package "member.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class DbSessionContext
+    class FieldCipher
+    class MariaDbUnitOfWork
+    class MariaDbCoupleRepository
+    class MariaDbChildRepository
+    class MariaDbVerificationRepository
+    class MariaDbDeviceRepository
+    class MariaDbConsentRepository
+    class MariaDbAuditLogRepository
+    class MariaDbRetentionRepository
+    class MariaDbRightsRequestRepository
+    class MariaDbSmsLogRepository
+    class MariaDbOutboxRepository
+    class MariaDbProcessedEventRepository
+    class SmsProviderGateway
+    class GatewayRevocationAdapter
+    class JwtTokenIssuer
+    class BrokerEventPublisher
+    class BrokerQueueSubscriber
+    class ConfigStoreReader
+}
+
+package "member.app.presentation" {
+    class api <<module>>
+    class claims <<module>>
+    class error_handlers <<module>>
+    class SignupRouter <<module>>
+    class AuthRouter <<module>>
+    class ConsentRouter <<module>>
+    class DeviceRouter <<module>>
+    class ChildRouter <<module>>
+    class CoupleRouter <<module>>
+    class MyInfoRouter <<module>>
+    class AdminRightsRouter <<module>>
+    class InternalRouter <<module>>
+    class OutboxRelayWorker <<module>>
+    class EventConsumer <<module>>
+    class PendingCleanupJob <<module>>
+}
+
+package "member.app" {
+    class bootstrap <<module>>
+}
+
+note as N_MAPPING
+  <b>경로 함수(Router) ↔ API 매핑 (30개)</b>
+  <b>SignupRouter</b>
+  register_parent_numbers: POST /signup/registrations 두 분 번호 등록(대리등록 시작) · 자녀 링크 열쇠 발급
+  resend_verification_code: POST /signup/verifications/resend 확인번호 다시 보내기
+  confirm_verification_code: POST /signup/verifications/confirm 확인번호 넣기(문자 수신 확인)
+  suggest_couple_nickname: GET /signup/nickname-suggestion 부부 닉네임 자동 추천
+  prepare_couple_profile: POST /signup/couple-profile 두 분 정보 한 번에 준비(대리가입 완료)
+  get_start_message_status: GET /signup/start-messages 시작 문자 발송 상태 보기
+  resend_start_message: POST /signup/start-messages/resend 시작 문자 다시 보내기
+  <b>AuthRouter</b>
+  connect_first_device: POST /auth/first-connection 시작번호로 휴대폰 첫 연결
+  setup_pin: POST /auth/pin 간편 핀 설정(첫 로그인 완료)
+  login_with_pin: POST /auth/pin-login 간편 핀 로그인
+  <b>ConsentRouter</b>
+  get_consent_form: GET /consents/form 동의 화면 정보 보기(현재 동의 판 + 본인 준비 정보)
+  submit_consent: POST /consents 동의 제출 · 본인 정보 확인
+  <b>DeviceRouter</b>
+  list_disconnectable_devices: GET /devices/disconnectable 끊을 수 있는 휴대폰 목록 보기
+  disconnect_device: POST /devices/{device_id}/disconnect 잃어버린 휴대폰 연결 끊기
+  <b>ChildRouter</b>
+  open_child_link: GET /child-link 자녀 링크 화면 열기(연결할 부모님 고르기 정보)
+  verify_child_device: POST /child-link/device-verification 다른 휴대폰에서 연 링크의 자녀 번호 재확인
+  request_child_connection: POST /child-link/connection-requests 부모님께 연결 요청 보내기
+  get_child_connection_results: GET /child-link/connection-requests 자녀 화면에서 연결 요청 결과 보기
+  reissue_child_link: POST /child-link/reissue 새 링크를 문자로 받기
+  list_my_connection_requests: GET /me/connection-requests 내 앞으로 온 자녀 연결 요청 보기
+  respond_connection_request: POST /me/connection-requests/{request_id}/response 자녀 연결 요청 수락 또는 거절
+  get_visibility_settings: GET /me/visibility-settings '자녀에게 보이는 것' 설정 보기
+  update_visibility_setting: PATCH /me/visibility-settings '자녀에게 보이는 것' 항목 켜고 끄기
+  <b>CoupleRouter</b>
+  update_couple_region: PUT /couples/me/region 부부 추천 지역 저장 · 바꾸기
+  <b>MyInfoRouter</b>
+  get_my_info: GET /me/info '내 정보' 보기
+  submit_rights_request: POST /me/rights-requests 권리 요청 · 탈퇴 접수
+  <b>AdminRightsRouter</b>
+  list_rights_requests: GET /admin/rights-requests 권리 요청 목록 보기(기한 표시)
+  resolve_rights_request: POST /admin/rights-requests/{request_id}/resolution 권리 요청 처리 결과 등록
+  <b>InternalRouter</b>
+  get_walking_conditions: GET /internal/couples/{couple_id}/walking-conditions [내부] S-1 부부 걷기 조건 조회
+  get_notification_targets: GET /internal/couples/{couple_id}/notification-targets [내부] S-3 기기 알림 주소 · 자녀 공개 설정 조회
+end note
+
+note as N_WORKERS
+  <b>작업자 진입점(API 아님, 같은 코드 · 실행 명령만 다름)</b>
+  OutboxRelayWorker: 아웃박스 중계(E-1 · E-2 발행 + 문자 작업 발송)
+  EventConsumer: E-5 OutingFinished 구독 → 자녀 마침 문자
+  PendingCleanupJob: 하루 1회 6일째 안내 · 7일 미동의 삭제
+  PendingCleanupJob.run_retention_cleanup: 보관 기간 정리 → RetentionCleanupService(표준 RetentionPort)
+end note
+
+' domain
+Couple o-- Person
+Person o-- Device
+Child *-- ChildLinkKey
+Child o-- ChildConnection
+
+' application
+MemberError --> ErrorDetail
+ErrorResponse o-- ErrorDetail
+CoupleProfileChangedEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+OutingFinishedEvent --|> EventEnvelope
+outbox_factory ..> OutboxRecord
+outbox_factory ..> CoupleProfileChangedEvent
+outbox_factory ..> CoupleConsentWithdrawnEvent
+
+SignupService --> CoupleRepositoryPort
+SignupService --> ChildRepositoryPort
+SignupService --> VerificationRepositoryPort
+SignupService --> TokenIssuerPort
+SignupService --> OutboxPort
+SignupService --> ConfigPort
+SignupService --> UnitOfWorkPort
+SmsService --> OutboxPort
+SmsService --> SmsGatewayPort
+SmsService --> SmsLogRepositoryPort
+SmsService --> VerificationRepositoryPort
+SmsService --> ConfigPort
+SmsService --> UnitOfWorkPort
+AuthService --> ConfigPort
+AuthService --> VerificationRepositoryPort
+AuthService --> DeviceRepositoryPort
+AuthService --> RevocationListPort
+AuthService --> TokenIssuerPort
+AuthService --> CoupleRepositoryPort
+AuthService --> ChildRepositoryPort
+AuthService --> OutboxPort
+AuthService --> UnitOfWorkPort
+ConsentService --> ConsentRepositoryPort
+ConsentService --> CoupleRepositoryPort
+ConsentService --> DeviceRepositoryPort
+ConsentService --> AuditLogRepositoryPort
+ConsentService --> OutboxPort
+ConsentService --> UnitOfWorkPort
+DeviceService --> CoupleRepositoryPort
+DeviceService --> ChildRepositoryPort
+DeviceService --> DeviceRepositoryPort
+DeviceService --> RevocationListPort
+DeviceService --> AuditLogRepositoryPort
+DeviceService --> UnitOfWorkPort
+ChildLinkService --> ChildRepositoryPort
+ChildLinkService --> VerificationRepositoryPort
+ChildLinkService --> ConsentRepositoryPort
+ChildLinkService --> TokenIssuerPort
+ChildLinkService --> OutboxPort
+ChildLinkService --> ConfigPort
+ChildLinkService --> UnitOfWorkPort
+SharingService --> ChildRepositoryPort
+SharingService --> ConsentRepositoryPort
+SharingService --> UnitOfWorkPort
+CoupleService --> CoupleRepositoryPort
+CoupleService --> OutboxPort
+CoupleService --> UnitOfWorkPort
+MyInfoService --> CoupleRepositoryPort
+MyInfoService --> DeviceRepositoryPort
+MyInfoService --> ConsentRepositoryPort
+MyInfoService --> RightsRequestRepositoryPort
+MyInfoService --> AuditLogRepositoryPort
+MyInfoService --> UnitOfWorkPort
+RightsRequestService --> RightsRequestRepositoryPort
+RightsRequestService --> CoupleRepositoryPort
+RightsRequestService --> ConsentRepositoryPort
+RightsRequestService --> DeviceRepositoryPort
+RightsRequestService --> RevocationListPort
+RightsRequestService --> AuditLogRepositoryPort
+RightsRequestService --> OutboxPort
+RightsRequestService --> UnitOfWorkPort
+CoupleQueryService --> CoupleRepositoryPort
+CoupleQueryService --> ConsentRepositoryPort
+CoupleQueryService --> DeviceRepositoryPort
+CoupleQueryService --> ChildRepositoryPort
+FinishNoticeService --> ProcessedEventPort
+FinishNoticeService --> ChildRepositoryPort
+FinishNoticeService --> OutboxPort
+FinishNoticeService --> UnitOfWorkPort
+PendingCleanupService --> CoupleRepositoryPort
+PendingCleanupService --> VerificationRepositoryPort
+PendingCleanupService --> OutboxPort
+PendingCleanupService --> AuditLogRepositoryPort
+PendingCleanupService --> UnitOfWorkPort
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+MemberServices *-- SignupService
+MemberServices *-- SmsService
+MemberServices *-- AuthService
+MemberServices *-- ConsentService
+MemberServices *-- DeviceService
+MemberServices *-- ChildLinkService
+MemberServices *-- SharingService
+MemberServices *-- CoupleService
+MemberServices *-- MyInfoService
+MemberServices *-- RightsRequestService
+MemberServices *-- CoupleQueryService
+SignupService ..> signup_rules
+AuthService ..> credential_rules
+ConsentService ..> walking_condition_rules
+CoupleService ..> profile_rules
+DeviceService ..> access_rules
+RightsRequestService ..> rights_rules
+SmsService ..> message_rules
+FinishNoticeService ..> message_rules
+MyInfoService ..> phone_rules
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MariaDbCoupleRepository ..|> CoupleRepositoryPort
+MariaDbChildRepository ..|> ChildRepositoryPort
+MariaDbVerificationRepository ..|> VerificationRepositoryPort
+MariaDbDeviceRepository ..|> DeviceRepositoryPort
+MariaDbConsentRepository ..|> ConsentRepositoryPort
+MariaDbAuditLogRepository ..|> AuditLogRepositoryPort
+MariaDbRightsRequestRepository ..|> RightsRequestRepositoryPort
+MariaDbSmsLogRepository ..|> SmsLogRepositoryPort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+SmsProviderGateway ..|> SmsGatewayPort
+GatewayRevocationAdapter ..|> RevocationListPort
+JwtTokenIssuer ..|> TokenIssuerPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+MariaDbUnitOfWork --> DbSessionContext
+MariaDbCoupleRepository --> FieldCipher
+settings_loader ..> Settings
+
+' presentation → application
+api --> MemberServices
+api ..> error_handlers
+SignupRouter --> SignupService
+SignupRouter --> SmsService
+AuthRouter --> AuthService
+ConsentRouter --> ConsentService
+DeviceRouter --> DeviceService
+ChildRouter --> ChildLinkService
+ChildRouter --> SharingService
+CoupleRouter --> CoupleService
+MyInfoRouter --> MyInfoService
+AdminRightsRouter --> RightsRequestService
+InternalRouter --> CoupleQueryService
+claims ..> ParentClaims
+claims ..> ChildLinkClaims
+claims ..> AdminClaims
+error_handlers ..> MemberError
+error_handlers ..> ErrorResponse
+OutboxRelayWorker --> EventRelayService
+OutboxRelayWorker --> SmsService
+EventConsumer --> FinishNoticeService
+PendingCleanupJob --> PendingCleanupService
+PendingCleanupJob --> RetentionCleanupService
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionPort ..> RetentionPolicy
+MariaDbRetentionRepository ..|> RetentionPort
+
+' 조립 지점
+bootstrap ..> settings_loader
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> SmsProviderGateway : 생성
+bootstrap ..> JwtTokenIssuer : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> BrokerQueueSubscriber : 생성
+bootstrap ..> ConfigStoreReader : 생성
+bootstrap ..> MemberServices : 포트 주입 · 생성
+api ..> bootstrap : services 미주입 시에만
+
+@enduml

@@ -1,0 +1,86 @@
+@startuml
+!theme mono
+
+title course - 추천 결과 사본 저장 (E-7 · E-8 · E-9 구독, UFR-CRSE-020 · 030b · 040)
+
+participant "코스 구독 대기열(E)" as q
+participant "CourseEventConsumer\n(presentation 작업자)" as cons
+participant "RecommendationViewService\n(application)" as svc
+participant "ProcessedEventPort\n(ProcessedEventRepository)" as pep
+participant "RecommendationViewPort\n(MariaDbRecommendationViewRepository)" as rvp
+database "course_db(E)" as db
+
+note over q, db
+  AI 추천 서비스가 미리 계산한 결과를 받아 코스 DB의 읽기 전용 사본에 둠(Materialized View).
+  순서 보장 없음 · 최소 한 번 전달 전제 → 처리한 사건 번호로 멱등, '최신 계산이 이김'.
+  사본에는 안전 판단을 맡기지 않음: 메인 · 상세에서 읽을 때 안전 필터를 다시 적용
+end note
+
+q -->> cons : 사건 꺼내기(E-7 · E-8 · E-9)
+activate cons
+cons -> cons : 사건 형식 · 판 번호 검증(모르는 판 → 실패 처리)
+cons -> svc : 사건 처리 요청(사건 DTO)
+activate svc
+
+svc -> pep : 처리한 사건 번호인지 확인
+activate pep
+pep -> db : 처리한 사건 번호 표 읽기
+db --> pep : 있음 · 없음
+pep --> svc : 확인 결과
+deactivate pep
+opt 이미 처리함
+  svc --> cons : 건너뜀
+  cons -->> q : 확인 응답(삭제)
+end
+
+alt E-7 RecommendationComputed
+  note right of svc
+    실림: 가명 번호 · 지역 · 순위 목록(코스ID · 점수 · 문장 키 · 문장 종류)
+    · 계산 시각 · 입력 판 번호(후보 판 포함) · 가중치 판
+  end note
+  svc -> rvp : 현재 사본의 계산 시각 · 입력 판 번호 조회(가명 번호, 지역)
+  activate rvp
+  rvp -> db : 부부 · 지역 추천 사본 머리 읽기
+  db --> rvp : 계산 시각 · 입력 판 번호 또는 없음
+  rvp --> svc : 현재 사본 정보
+  deactivate rvp
+  alt 받은 결과가 더 새것(계산 시각 · 입력 판 번호 비교)
+    svc -> rvp : 추천 사본 교체 + 처리한 사건 번호 기록(한 트랜잭션)
+    activate rvp
+    rvp -> db : 부부 · 지역 순위 목록을 받은 목록으로 바꿈
+    rvp -> db : 처리한 사건 번호 추가
+    deactivate rvp
+  else 받은 결과가 같거나 옛것(늦게 도착)
+    svc -> pep : 처리한 사건 번호만 기록(사본 유지)
+  end
+else E-8 RecommendationDeleted
+  svc -> rvp : 추천 사본 삭제 + 처리한 사건 번호 기록(한 트랜잭션)
+  activate rvp
+  rvp -> db : 가명 번호의 모든 지역 추천 사본 지움
+  rvp -> db : 처리한 사건 번호 추가
+  deactivate rvp
+  note right of svc : 동의 철회 · 탈퇴 뒤 AI 쪽 삭제 결과(NFR-C03).\n이후 그 부부 메인은 규칙 순서 + 문장 틀
+else E-9 ReasonSentencePublished
+  note right of svc
+    실림: 문장 키(코스 · 날씨 구간 · 단계 · 계절) · 문장 · 종류(AI · 틀)
+    · 틀 사유(검사 탈락 사유 · 만들기 실패 · 비용 한도, 마법사 가정) · 만든 시각
+  end note
+  svc -> rvp : 문장 사본 저장(더 새 것만) + 처리한 사건 번호 기록(한 트랜잭션)
+  activate rvp
+  rvp -> db : 같은 문장 키의 만든 시각이 더 이를 때만 문장 · 종류 · 틀 사유 바꿈, 없으면 추가
+  rvp -> db : 처리한 사건 번호 추가
+  deactivate rvp
+  note right of svc : 문장은 부부 공통(조합 키)이라 순위 재계산 없이 바뀜.\n틀 사유는 메인 측정 기록(NFR-COMM-080a)의 '까닭'으로 씀
+end
+
+svc --> cons : 처리 완료
+deactivate svc
+cons -->> q : 확인 응답(삭제)
+deactivate cons
+
+note over q, cons
+  처리 실패 → 확인 응답 안 함 → 대기열이 다시 전달.
+  정해진 횟수 넘으면 실패 대기열로 옮기고 경보(NFR-V06)
+end note
+
+@enduml

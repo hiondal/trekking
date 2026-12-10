@@ -1,0 +1,333 @@
+@startuml
+!theme mono
+
+title 코스 서비스(course) - Entity Relationship Diagram (course_db, MariaDB 11.4)
+
+' 근거: docs/design/database/course-schema.md(실행 검증한 DDL), docs/design/class/course.puml(엔티티)
+' 표기: PK 굵게, FK 기울임, UNIQUE 밑줄. FK는 course_db 안에서만 그림(서비스 간 FK 없음)
+' UUID 칸 CHAR(36)은 CHARACTER SET ascii(4개 서비스 같은 형식). 아웃박스 실패 사유 칸은 last_error(4개 서비스 같은 이름)
+
+!define TABLE(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define PK(x) <b>x</b>
+!define FK(x) <i>x</i>
+!define UNIQUE(x) <u>x</u>
+
+package "코스 모델" {
+    TABLE(weather_grid, "WEATHER_GRID\n(지역 대표 날씨 격자)") {
+        PK(region_code: VARCHAR(32))
+        --
+        grid_x: SMALLINT NOT NULL
+        grid_y: SMALLINT NOT NULL
+        candidate_version: INT UNSIGNED NOT NULL
+        --
+        created_at: DATETIME(6)
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(course, "COURSE\n(코스)") {
+        PK(course_id: CHAR(36))
+        --
+        UNIQUE(course_name: VARCHAR(50)) NOT NULL
+        UNIQUE(distinguishing_name: VARCHAR(30))
+        FK(region_code: VARCHAR(32)) NOT NULL
+        status: VARCHAR(20) NOT NULL
+        route_polyline: MEDIUMTEXT NOT NULL
+        start_lat: DECIMAL(8,6) NOT NULL
+        start_lng: DECIMAL(9,6) NOT NULL
+        distance_km: DECIMAL(6,2)
+        distance_verification: VARCHAR(20) NOT NULL
+        ascent_level: VARCHAR(20) NOT NULL
+        stair_level: VARCHAR(20) NOT NULL
+        photo_keys: JSON NOT NULL
+        .. CourseControl ..
+        control_status: VARCHAR(20) NOT NULL
+        control_status_checked_at: DATETIME(6)
+        control_status_changed_at: DATETIME(6)
+        ..
+        like_count: INT UNSIGNED NOT NULL
+        bundle_version: INT UNSIGNED NOT NULL
+        checked_by: VARCHAR(50) NOT NULL
+        checked_date: DATE NOT NULL
+        measured_season: VARCHAR(10) NOT NULL
+        --
+        created_at: DATETIME(6)
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(course_segment, "COURSE_SEGMENT\n(쉴곳 사이 구간)") {
+        PK(FK(course_id: CHAR(36)))
+        PK(segment_order: SMALLINT UNSIGNED)
+        --
+        from_point_ref: VARCHAR(40) NOT NULL
+        to_point_ref: VARCHAR(40) NOT NULL
+        standard_minutes: SMALLINT UNSIGNED
+        measured_by: VARCHAR(50)
+        measured_date: DATE
+    }
+
+    TABLE(course_checkpoint, "COURSE_CHECKPOINT\n(구간 안 중간 지점)") {
+        PK(FK(course_id: CHAR(36)))
+        PK(FK(segment_order: SMALLINT UNSIGNED))
+        PK(checkpoint_order: TINYINT UNSIGNED)
+        --
+        name: VARCHAR(40) NOT NULL
+        cumulative_standard_minutes: SMALLINT UNSIGNED NOT NULL
+        lat: DECIMAL(8,6) NOT NULL
+        lng: DECIMAL(9,6) NOT NULL
+    }
+
+    TABLE(shelter, "SHELTER\n(쉼터 · 화장실)") {
+        PK(shelter_id: CHAR(36))
+        --
+        FK(course_id: CHAR(36)) NOT NULL
+        UNIQUE(client_ref: VARCHAR(40)) NOT NULL
+        shelter_type: VARCHAR(20) NOT NULL
+        name: VARCHAR(40) NOT NULL
+        shelter_order: SMALLINT UNSIGNED NOT NULL
+        lat: DECIMAL(8,6) NOT NULL
+        lng: DECIMAL(9,6) NOT NULL
+        is_off_course: TINYINT(1) NOT NULL
+        .. AccessPath(0..1) ..
+        access_walk_minutes: SMALLINT UNSIGNED
+        access_distance_m: INT UNSIGNED
+        access_description: VARCHAR(200)
+        access_measured_by: VARCHAR(50)
+        access_measured_date: DATE
+        ..
+        availability: VARCHAR(20) NOT NULL
+        check_status: VARCHAR(20) NOT NULL
+        last_checked_date: DATE
+        photo_keys: JSON NOT NULL
+        checked_by: VARCHAR(50)
+        --
+        created_at: DATETIME(6)
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(course_license, "COURSE_LICENSE\n(코스 이용 조건)") {
+        PK(FK(course_id: CHAR(36)))
+        PK(license_order: TINYINT UNSIGNED)
+        --
+        kogl_type: TINYINT UNSIGNED NOT NULL
+        agency_name: VARCHAR(100) NOT NULL
+        dataset_name: VARCHAR(200)
+        is_modified: TINYINT(1) NOT NULL
+    }
+}
+
+package "통제 · 공공 정보" {
+    TABLE(control_source, "CONTROL_SOURCE\n(코스별 통제 출처)") {
+        PK(FK(course_id: CHAR(36)))
+        PK(source_type: VARCHAR(30))
+        --
+        agency_name: VARCHAR(100) NOT NULL
+        source_ref: VARCHAR(100)
+        official_site_url: VARCHAR(500)
+        check_method: VARCHAR(10) NOT NULL
+        is_controlled: TINYINT(1)
+        last_success_at: DATETIME(6)
+        --
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(manual_control_check, "MANUAL_CONTROL_CHECK\n(수기 통제 확인 기록)") {
+        PK(check_id: BIGINT UNSIGNED)
+        --
+        FK(course_id: CHAR(36)) NOT NULL
+        FK(source_type: VARCHAR(30)) NOT NULL
+        is_controlled: TINYINT(1) NOT NULL
+        checked_at: DATETIME(6) NOT NULL
+        official_notice_url: VARCHAR(500) NOT NULL
+        operator_id: VARCHAR(64) NOT NULL
+        --
+        created_at: DATETIME(6)
+    }
+
+    TABLE(source_fetch_result, "SOURCE_FETCH_RESULT\n(출처 마지막 성공값)") {
+        PK(source_type: VARCHAR(30))
+        --
+        agency_name: VARCHAR(100) NOT NULL
+        kogl_type: TINYINT UNSIGNED NOT NULL
+        dataset_name: VARCHAR(200)
+        is_modified: TINYINT(1) NOT NULL
+        controlled_refs: JSON NOT NULL
+        fetched_at: DATETIME(6) NOT NULL
+        --
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(public_trail_info, "PUBLIC_TRAIL_INFO\n(공공 코스 정보)") {
+        PK(trail_ref: VARCHAR(100))
+        --
+        trail_name: VARCHAR(100) NOT NULL
+        region_code: VARCHAR(32) NOT NULL
+        kogl_type: TINYINT UNSIGNED NOT NULL
+        agency_name: VARCHAR(100) NOT NULL
+        dataset_name: VARCHAR(200)
+        is_modified: TINYINT(1) NOT NULL
+        --
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(weather_snapshot, "WEATHER_SNAPSHOT\n(지역 날씨 저장값)") {
+        PK(FK(region_code: VARCHAR(32)))
+        --
+        weather_band: VARCHAR(10) NOT NULL
+        season: VARCHAR(10) NOT NULL
+        has_severe_warning: TINYINT(1) NOT NULL
+        warning_types: JSON NOT NULL
+        base_time: DATETIME(6) NOT NULL
+        --
+        saved_at: DATETIME(6)
+    }
+}
+
+package "추천 사본(Materialized View)" {
+    TABLE(recommendation_view, "RECOMMENDATION_VIEW\n(AI 추천 결과 사본)") {
+        PK(pseudonym_id: VARCHAR(64))
+        PK(region_code: VARCHAR(32))
+        --
+        computed_at: DATETIME(6) NOT NULL
+        candidate_version: INT UNSIGNED NOT NULL
+        weight_version: VARCHAR(32) NOT NULL
+        --
+        replaced_at: DATETIME(6)
+    }
+
+    TABLE(recommendation_view_entry, "RECOMMENDATION_VIEW_ENTRY\n(사본 순위)") {
+        PK(FK(pseudonym_id: VARCHAR(64)))
+        PK(FK(region_code: VARCHAR(32)))
+        PK(rank_no: SMALLINT UNSIGNED)
+        --
+        UNIQUE(course_id: CHAR(36)) NOT NULL
+        score: DOUBLE NOT NULL
+        sentence_weather_band: VARCHAR(10) NOT NULL
+        sentence_stage: TINYINT UNSIGNED NOT NULL
+        sentence_season: VARCHAR(10) NOT NULL
+        sentence_type: VARCHAR(30) NOT NULL
+    }
+
+    TABLE(reason_sentence, "REASON_SENTENCE\n(이유 문장 사본)") {
+        PK(course_id: CHAR(36))
+        PK(weather_band: VARCHAR(10))
+        PK(stage: TINYINT UNSIGNED)
+        PK(season: VARCHAR(10))
+        --
+        sentence: VARCHAR(500)
+        sentence_type: VARCHAR(30) NOT NULL
+        template_reason: VARCHAR(100)
+        generated_at: DATETIME(6) NOT NULL
+        --
+        replaced_at: DATETIME(6)
+    }
+}
+
+package "부부 · 제보 · 운영" {
+    TABLE(saved_course, "SAVED_COURSE\n(담은 코스)") {
+        PK(couple_id: CHAR(36))
+        PK(FK(course_id: CHAR(36)))
+        --
+        planned_date: DATE
+        saved_at: DATETIME(6) NOT NULL
+    }
+
+    TABLE(pass_interest, "PASS_INTEREST\n(이용권 관심)") {
+        PK(couple_id: CHAR(36))
+        PK(feature_code: VARCHAR(50))
+        --
+        recorded_at: DATETIME(6) NOT NULL
+    }
+
+    TABLE(shelter_report_group, "SHELTER_REPORT_GROUP\n(쉼터 제보 묶음)") {
+        PK(report_group_id: CHAR(36))
+        --
+        UNIQUE(FK(shelter_id: CHAR(36))) NOT NULL
+        UNIQUE(report_type: VARCHAR(10)) NOT NULL
+        UNIQUE(open_marker: TINYINT) STORED
+        report_count: INT UNSIGNED NOT NULL
+        first_reported_at: DATETIME(6) NOT NULL
+        last_reported_at: DATETIME(6) NOT NULL
+        resolved_by: VARCHAR(64)
+        resolved_at: DATETIME(6)
+    }
+
+    TABLE(daily_shelter_check, "DAILY_SHELTER_CHECK\n(일일 쉼터 점검)") {
+        PK(run_id: VARCHAR(64))
+        --
+        checked_on: DATE NOT NULL
+        recent_check_ratio: DECIMAL(5,4) NOT NULL
+        overdue_shelter_ids: JSON NOT NULL
+        --
+        created_at: DATETIME(6)
+    }
+
+    TABLE(operation_log, "OPERATION_LOG\n(운영자 조작 기록)") {
+        PK(log_id: BIGINT UNSIGNED)
+        --
+        operator_id: VARCHAR(64) NOT NULL
+        action: VARCHAR(50) NOT NULL
+        target_id: VARCHAR(64) NOT NULL
+        detail: JSON NOT NULL
+        occurred_at: DATETIME(6) NOT NULL
+    }
+}
+
+package "사건 신뢰성(common-base)" {
+    TABLE(outbox, "OUTBOX\n(아웃박스)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(100) NOT NULL
+        schema_version: SMALLINT UNSIGNED NOT NULL
+        occurred_at: DATETIME(6) NOT NULL
+        channel: VARCHAR(20) NOT NULL
+        payload: JSON
+        status: VARCHAR(10) NOT NULL
+        attempt_count: SMALLINT UNSIGNED NOT NULL
+        sent_at: DATETIME(6)
+        last_error: VARCHAR(500)
+    }
+
+    TABLE(processed_event, "PROCESSED_EVENT\n(처리한 사건 번호)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(100) NOT NULL
+        processed_at: DATETIME(6) NOT NULL
+    }
+}
+
+' ───────── 관계(course_db 안) ─────────
+weather_grid ||--o{ course : "region_code"
+weather_grid ||--o| weather_snapshot : "region_code"
+course ||--|{ course_segment : "course_id"
+course_segment ||--o{ course_checkpoint : "course_id, segment_order"
+course ||--|{ shelter : "course_id"
+course ||--o{ course_license : "course_id"
+course ||--|{ control_source : "course_id"
+control_source ||--o{ manual_control_check : "course_id, source_type"
+course ||--o{ saved_course : "course_id"
+shelter ||--o{ shelter_report_group : "shelter_id"
+recommendation_view ||--|{ recommendation_view_entry : "pseudonym_id, region_code"
+
+' 논리 참조(FK 없음): 사본 · 다른 서비스 값
+recommendation_view_entry ..> course : "course_id (사본, FK 없음)"
+reason_sentence ..> course : "course_id (사본, FK 없음)"
+recommendation_view_entry ..> reason_sentence : "문장 조합 키"
+
+note bottom of recommendation_view
+  새것 판정: computed_at이 늦은 쪽이 이김(같으면 기존 유지)
+  오래됨 판정: candidate_version < weather_grid.candidate_version
+  또는 computed_at이 오래됨 기준(설정값) 밖 → 규칙 순서 폴백
+end note
+
+note bottom of shelter_report_group
+  open_marker = 처리 전 1 · 처리 후 NULL
+  고유 키 uk_report_open = shelter_id + report_type + open_marker
+  → 같은 쉼터 · 같은 종류 처리 전 묶음은 1개
+end note
+
+note bottom of saved_course
+  couple_id · pseudonym_id는 회원 서비스 값
+  (FK 없음, E-2 수신 때 삭제)
+end note
+
+@enduml

@@ -1,0 +1,97 @@
+@startuml
+!theme mono
+
+title member - 휴대폰 첫 연결 (UFR-MEMB-070 시나리오 1)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(auth_router)" as router
+participant "AuthService" as svc
+participant "ConfigPort\n(ConfigStoreLoader)" as cfg
+participant "VerificationRepositoryPort\n(MariaDbVerificationRepository)" as verif
+participant "DeviceRepositoryPort\n(MariaDbDeviceRepository)" as device
+participant "RevocationListPort\n(GatewayRevocationAdapter)" as revoke
+participant "TokenIssuerPort\n(JwtTokenIssuer)" as token
+database "member_db(E)" as db
+participant "API Gateway 폐기 목록(E)" as gwlist
+
+note over gw, router
+  부모님 앱 요청. 로그인 전 공개 경로라 API Gateway는 요청 횟수 제한만 적용함
+  (앱 소개 UFR-MEMB-060은 휴대폰 안 표시만 하고 서버 호출 없음)
+end note
+
+[-> gw : 첫 연결 요청\n(휴대폰 번호, 일회용 시작번호, 기기 정보 · 알림 주소)
+activate gw
+gw -> router : 요청 전달(요청 횟수 제한 통과)
+activate router
+router -> router : 입력 검증(번호 11자리, 시작번호 숫자 자릿수)
+router -> svc : 첫 연결(연결 요청 DTO)
+activate svc
+svc -> cfg : 잠김 기준 조회(연속 5회 틀림 → 10분)
+activate cfg
+cfg --> svc : 잠김 기준
+deactivate cfg
+svc -> verif : 그 번호의 시작번호 · 틀린 횟수 · 잠김 조회
+activate verif
+verif -> db : 시작번호 표에서 번호 검색값으로 조회
+db --> verif : 시작번호 정보
+verif --> svc : 시작번호 정보
+deactivate verif
+
+alt 잠김 중
+  svc --> router : 잠김(풀리는 시각)
+  router --> gw : 423 잠김
+  [<-- gw : 잠김 안내 + 풀리는 시각 표시, 입력 막힘
+else 만료 또는 이미 사용
+  svc --> router : 다시 받기 필요
+  router --> gw : 410 만료
+  [<-- gw : "자녀분께 시작번호를 다시 받아 주세요" + 전화 문의 안내
+else 번호 불일치
+  svc -> verif : 틀린 횟수 1 늘림, 5회째면 10분 잠김 기록
+  activate verif
+  verif -> db : 시작번호 표 수정
+  deactivate verif
+  svc --> router : 불일치
+  router --> gw : 400 불일치
+  [<-- gw : "문자에 적힌 번호를 다시 확인해 주세요"
+else 일치
+  svc -> verif : 시작번호 폐기(한 번만 씀)
+  activate verif
+  verif -> db : 시작번호 표에 사용 표시
+  deactivate verif
+  svc -> device : 그 사람의 기존 연결 기기 조회
+  activate device
+  device -> db : 기기 표에서 사람 번호로 조회
+  db --> device : 기존 기기
+  device --> svc : 기존 기기
+  deactivate device
+  opt 기존 기기 있음(재설치 · 다른 휴대폰)
+    svc -> device : 앞 기기 '끊김' · 갱신 토큰 폐기
+    activate device
+    device -> db : 기기 표 수정
+    deactivate device
+    svc -> revoke : 앞 기기 번호를 폐기 목록에 등록
+    activate revoke
+    revoke -> gwlist : 폐기 목록 반영(1분 안, NFR-S08)
+    deactivate revoke
+  end
+  svc -> device : 새 기기 연결 저장(기기 정보 · 알림 주소, 상태 '동의 대기')
+  activate device
+  device -> db : 기기 표에 추가
+  deactivate device
+  svc -> token : 연결 단계 토큰 발급(동의 · 핀 설정만 가능한 범위, 짧은 기한)
+  activate token
+  token --> svc : 연결 단계 토큰
+  deactivate token
+  svc --> router : 연결 완료 + 다음 단계(동의)
+  router --> gw : 200 연결 완료
+  [<-- gw : 동의 화면(member-동의기록)
+end
+note right of svc
+  동의 화면에서 뒤로 가도 연결은 유지.
+  다음 실행 때 기기 상태를 보고 동의 또는 핀 설정부터 이어감
+end note
+deactivate svc
+deactivate router
+deactivate gw
+
+@enduml

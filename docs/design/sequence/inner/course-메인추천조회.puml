@@ -1,0 +1,167 @@
+@startuml
+!theme mono
+
+title course - 메인 추천 조회 (UFR-CRSE-010 · 020 · 030a · 030b · 040, NFR-COMM-080a)
+
+participant "CourseRouter\n(presentation)" as router
+participant "RecommendationService\n(application)" as svc
+participant "안전 규칙 · 규칙 순서 · 문장 틀\n(domain 규칙 함수)" as dom
+participant "MemberQueryPort\n(MemberHttpClient)" as memp
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "WeatherCachePort\n(MariaDbWeatherGridRepository)" as wcp
+participant "WeatherApiPort\n(KmaWeatherGateway)" as wap
+participant "RecommendationViewPort\n(MariaDbRecommendationViewRepository)" as rvp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "회원 서비스(E)" as member
+database "course_db(E)" as db
+participant "기상청(E)" as kma
+
+note over router, kma
+  메인을 열 때 AI 추천 서비스 · LLM 호출 0회(FR-016). 휴대폰이 코스 · 나들이 · 회원에 병렬로 부르는 3건 중 '추천 카드' 몫
+  응답 마감 3초(NFR-P01 p95 2초). 화면 경로의 바깥 호출은 재시도 없이 차단기 · 대체 동작으로 바로 감(NFR-P02)
+end note
+
+[-> router : GET /courses/recommendations\n(API Gateway가 부모님 토큰 검증, 클레임: 부부 번호)
+activate router
+router -> router : 요청 검증(클레임 부부 번호 확인)
+router -> svc : 추천 카드 요청(부부 번호)
+activate svc
+
+== 1. 부부 걷기 조건 조회(S-1) ==
+svc -> memp : 부부 걷기 조건 조회(부부 번호)
+activate memp
+memp -> member : 동기 S-1: 동의 상태 · 약한 쪽 체력 단계 · 연령대 · 추천 지역 · 가명 번호\n(제한 1초, 차단기, 재시도 없음)
+alt 응답 성공
+  member --> memp : 걷기 조건
+  memp --> svc : 걷기 조건 DTO
+else 제한 시간 초과 · 차단기 열림
+  memp --> svc : 조회 실패
+  svc -> svc : 기본 조건 적용\n(가장 보수적 체력 단계 · 지역 기본, 사본 조회 생략)
+  note right of svc : 기본 추천(FR-017).\n배우자 미시작이어도 막지 않음(UFR-CRSE-010)
+end
+deactivate memp
+
+svc -> svc : 지역 결정(S-1 응답의 추천 지역)
+note right of svc
+  [지역 바꾸기] 저장은 회원 서비스 창구 몫(추천 지역의 주인).
+  휴대폰이 회원에 저장한 뒤 이 API를 다시 부르면
+  S-1이 바뀐 지역을 돌려줌. 코스는 읽기만 함
+end note
+opt 지역 없음
+  svc --> router : '지역 고르기' 큰 카드 1개
+  [<-- router : 200 지역 고르기 안내
+end
+
+== 2. 후보 코스 읽기와 안전 필터 ==
+svc -> crsp : 지역 코스 목록 조회(통제 상태 · 출처별 마지막 성공 시각 · 쉼터 수 · 간격 · 확인 날짜 · 좋아요 수)
+activate crsp
+crsp -> db : 지역의 등록된 코스와 쉼터 요약 · 통제 상태 읽기
+db --> crsp : 코스 목록
+crsp --> svc : 코스 목록
+deactivate crsp
+
+svc -> dom : 안전 필터 적용(코스 목록, 약한 쪽 체력 단계, 오늘 날짜, 설정값)
+activate dom
+note right of dom
+  ① '통제 중' · '확인 불가' 제외(NFR-E05)
+  ② 통제 정보 마지막 성공 3일 넘은 지역의 통제 의심 길 제외(NFR-D04)
+  ③ 산불조심기간(설정값 날짜) 통제 길 제외
+  ④ 약한 쪽 체력 기준 거리 · 경사 한도 넘는 길 제외
+  두 분 체력 중 낮은 쪽을 기준으로 잡음(3 x 3 조합)
+end note
+dom --> svc : 안전 필터 통과 코스
+deactivate dom
+
+== 3. 날씨 구간(Cache-Aside) ==
+svc -> wcp : 지역 격자 날씨 · 특보 조회
+activate wcp
+wcp -> wcp : 프로세스 안 캐시 확인
+alt 캐시 없음
+  wcp -> db : 날씨 격자 저장값 읽기
+  db --> wcp : 저장값(기준 시각 포함) 또는 없음
+end
+wcp --> svc : 날씨 저장값
+deactivate wcp
+opt 저장값 없음 또는 유효 시간(설정값, 기본 3시간) 지남
+  svc -> wap : 격자 날씨 · 특보 요청(남은 응답 마감 안, 최대 3초, 재시도 없음)
+  activate wap
+  wap -> kma : 단기예보 · 특보 조회
+  alt 마감 안 도착
+    kma --> wap : 예보 · 특보 원문
+    wap -> wap : 원문을 날씨 구간 · 특보 여부로 변환(ACL)
+    wap --> svc : 날씨 구간 · 특보
+    svc -> wcp : 격자 저장값 갱신
+  else 3초 넘음 · 실패 · 차단기 열림
+    wap --> svc : 실패
+    svc -> svc : 날씨 대체 결정
+    note right of svc
+      유효 시간 안 저장값 있음 → 그 값 + '○시 기준' 표시
+      없음 → 날씨 빼고 추천 + "날씨를 못 불러와 기본 추천을 보여 드려요"
+      유효 시간 넘음 → 고정 문구 "오늘 날씨를 확인하지 못했어요.
+      출발 전에 기상청에서 확인해 주세요"(특보 없음으로 오해 0건)
+    end note
+  end
+  deactivate wap
+end
+
+== 4. 추천 사본 읽기(Materialized View) ==
+svc -> rvp : 추천 사본 조회(가명 번호, 지역)
+activate rvp
+rvp -> db : 부부 · 지역 추천 사본 읽기(순위 목록 · 계산 시각 · 후보 판 번호)
+db --> rvp : 추천 사본 또는 없음
+rvp --> svc : 추천 사본
+deactivate rvp
+
+alt 사본 있음 · 계산 시각이 오래됨 기준(설정값, A-12) 안 · 후보 판 번호가 현재 판과 같음
+  svc -> svc : 사본 순위를 안전 필터 통과 코스에만 적용\n(사본에 있어도 필터에서 빠진 길은 버림)
+else 사본 없음 · 오래됨 · 판 번호 낮음 · S-1 실패
+  svc -> dom : 규칙 순서 계산(FR-014)
+  activate dom
+  note right of dom
+    ③ 약한 쪽에게 편한 길 순
+    ④ 같으면 날씨 · 계절 · 연령대 · 좋아요 수
+    ⑤ 그래도 같으면 코스명순(같은 이름은 구별 이름순, U1)
+    순서 · 제외 판단에 AI 쓰지 않음
+  end note
+  dom --> svc : 규칙 순서 목록
+  deactivate dom
+end
+
+== 5. 카드별 이유 문장 ==
+svc -> rvp : 문장 사본 조회(조합 키 목록: 코스 · 날씨 구간 · 단계 · 계절)
+activate rvp
+rvp -> db : 조합 키별 문장 사본 읽기
+db --> rvp : 문장 · 종류
+rvp --> svc : 문장 사본
+deactivate rvp
+loop 카드마다(최대 5장)
+  alt 문장 사본 있음 · 종류 AI · 부부가 비교 묶음 아님
+    svc -> svc : 저장 문장 그대로 씀
+  else 문장 없음 · 종류 틀 · 비교 묶음 · 사본 폴백
+    svc -> dom : 문장 틀 만들기(확인된 쉼터 수 · 평균 간격)
+    dom --> svc : "쉼터 n곳, 쉼터 사이 평균 m분"
+    note right of svc : 문장 틀에 지어낸 값 0건.\n카드별 폴백(다른 카드 문장 유지)
+  end
+  svc -> svc : 보인 문장 종류(AI · 틀 · 비교 묶음 틀)와 까닭 기록 준비\n(까닭: E-9 틀 사유 · 문장 사본 없음 · 추천 사본 폴백)
+end
+
+opt 안전 필터 통과 코스 0개
+  svc -> svc : "이 지역에 지금 맞는 길이 없어요" + 다른 지역 고르기 카드
+end
+opt 폭우 · 강풍 · 폭염 특보
+  svc -> svc : 맨 위에 "오늘은 쉬어 가요" 안내, 추천은 그 아래
+end
+
+== 6. 측정 기록 ==
+svc -> obp : 측정 사건 적재(가명 번호, 카드별 순위 · 문장 종류 · 까닭)
+activate obp
+obp -> db : 아웃박스 표에 측정 사건 추가
+deactivate obp
+note right of obp : NFR-COMM-080a · 080b.\n작업자가 측정 저장소로 보냄(이름 · 전화번호 없음)
+
+svc --> router : 추천 카드 응답 DTO\n(카드: 코스명 · 사진 · 이유 문장 · 좋아요 수, 날씨 안내, 기본 추천 여부)
+deactivate svc
+[<-- router : 200 추천 카드(누가 약한지 드러내는 말 0건)
+deactivate router
+
+@enduml

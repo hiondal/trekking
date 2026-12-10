@@ -1,0 +1,2 @@
+/* 단추 모양은 styles/app.css(.btn · .btn-primary ...)를 씀. 여기는 누르는 중 표시만 */
+.btn[aria-busy='true'] { pointer-events: none; opacity: 0.85; }

@@ -1,0 +1,108 @@
+@startuml
+!theme mono
+
+title outing - 쉬어가자 알림 접수 · 확인 (UFR-WALK-050a)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(alert_router)" as router
+participant "RestAlertService" as svc
+participant "domain\n(알림 규칙)" as dom
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "AlertRepositoryPort\n(MariaDbAlertRepository)" as alertp
+participant "SchedulePort\n(MariaDbScheduleTable)" as sched
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  '10분 전' 판정은 각 휴대폰이 내려받은 묶음으로 약한 쪽 걸음 기준 남은 시간을 셈해서 함(Edge).
+  판정한 휴대폰은 전파와 상관없이 1초 안에 로컬 알림 · 진동을 바로 울림(NFR-P03 · NFR-O01).
+  서버는 판정 사건을 받아 ① 알림 기록 ② 5분 미확인 예약 ③ 상대 휴대폰 푸시 사건을
+  한 트랜잭션으로 저장만 함(RestAlertRaised, 서비스 안 사건). 푸시 문구 · 화면에 누구 기준인지 싣지 않음(NFR-E04)
+end note
+
+== 1. 쉬어가자 판정 사건 받기 ==
+
+-> gw : POST 쉬어가자 판정 사건\n(나들이 번호, 알림 번호, 쉼터 ID, 판정 시각, 받을 대상 구분)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> router : 형식 검사(알림 번호 필수)
+router -> svc : 판정 사건 DTO
+activate svc
+svc -> alertp : 알림 번호로 기존 알림 조회
+alertp -> db : 알림 번호로 알림 조회
+db --> alertp : 결과
+alertp --> svc : 기존 알림(있으면)
+
+alt 같은 알림 번호가 이미 있음(다시 보냄 · 두 휴대폰이 같은 쉼터를 판정)
+  svc --> router : 이미 접수됨
+  router --> gw : 200 접수(중복, 추가 처리 없음)
+  note right of svc
+    같은 알림 두 번 간 건수 0건(NFR-A04).
+    알림 번호 = (나들이 번호, 쉼터 ID, 알림 종류)로 두 휴대폰이 같게 만듦
+  end note
+else 새 알림
+  svc -> repo : 나들이 · 참여자(고정된 알림 주소 · 설정 판) 조회
+  repo -> db : 나들이 · 참여자 조회
+  db --> repo : 결과
+  repo --> svc : 나들이 엔티티
+  svc -> dom : 알림 대상 · 예약 시각 정하기
+  note right of dom
+    - 받을 대상 구분(센 쪽 먼저 · 두 분 모두 · 동시)은 휴대폰 판정 결과를 따름
+      (남은 5분 미만 · 체력 같음 · 처음부터 10분 이하 규칙은 휴대폰에서 셈)
+    - 먼저 받은 쪽이 판정한 휴대폰이면 서버 푸시는 상대 휴대폰에만 감
+    - 5분 미확인 예약 시각 = 판정 시각 + 5분(설정 판 값)
+    - 늦게 도착한 사건(전파 복구 뒤)은 판정 시각을 그대로 써
+      "N분 전 알림" 표시용 지연 분을 실음(NFR-O04)
+  end note
+  dom --> svc : 알림 · 예약 · 푸시 대상
+
+  group 한 트랜잭션
+    svc -> alertp : 알림 저장(상태: 보냄, 판정 시각)
+    alertp -> db : 알림 행 추가(알림 번호 고유 키)
+    svc -> sched : 5분 미확인 예약 저장
+    sched -> db : 예약 표 행 추가(예약 시각, 종류: 미확인 재알림)
+    svc -> outbox : 상대 휴대폰 푸시 사건 기록(RestAlertRaised)
+    outbox -> db : 아웃박스 행 추가
+  end
+  svc --> router : 접수됨
+  router --> gw : 202 접수
+end
+deactivate svc
+deactivate router
+
+note over outbox
+  푸시 실제 발송 · 실패 대체는 outing-미확인재알림의 '푸시 발송 작업자' 흐름을 따름.
+  컴퓨터를 다시 켜도 예약 · 보낼 일 사라짐 0건(DB 표에 먼저 저장, NFR-V03)
+end note
+
+== 2. 확인했어요(알림을 눌러 앱을 열거나 [확인했어요]) ==
+
+-> gw : POST 알림 확인(나들이 번호, 알림 번호, 확인 시각)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> svc : 확인 DTO
+activate svc
+svc -> alertp : 알림 조회
+alertp -> db : 알림 번호로 알림 조회
+db --> alertp : 알림
+alertp --> svc : 알림 엔티티
+svc -> dom : 확인 처리(이미 확인 · 이미 재알림이면 상태만 유지)
+dom --> svc : 확인된 알림
+group 한 트랜잭션
+  svc -> alertp : 알림 상태 '확인' 저장
+  alertp -> db : 알림 상태 · 확인 시각 수정
+  svc -> sched : 5분 미확인 예약 취소
+  sched -> db : 예약 표 행 상태 '취소'로 수정(아직 가져가지 않은 것만)
+end
+svc --> router : 확인 기록됨
+deactivate svc
+router --> gw : 200 확인됨
+deactivate router
+note right of svc
+  센 쪽이 확인해도 약한 쪽에는 기본으로 따로 보내지 않음(U6).
+  4분 59초 확인 → 재알림 없음, 5분 1초 → 재알림(경계 시험)
+end note
+
+@enduml

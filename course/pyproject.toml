@@ -1,0 +1,58 @@
+[project]
+name = "course-service"
+version = "0.1.0"
+description = "같이걷길 코스 서비스(FastAPI, 동기 모델)"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.167.0",
+    "uvicorn[standard]>=0.56.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
+    "alembic>=1.20.1",
+    "pymysql>=1.2.4",
+    "cryptography>=51.0.1",
+    "httpx>=0.29.0",
+    "boto3>=1.44.22",
+    "PyJWT>=2.15.1",
+    "tenacity>=9.2.1",
+    "structlog>=26.1.0",
+    "python-multipart>=0.0.34",
+    "gpxpy>=1.6.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "mypy>=2.4.1",
+    "ruff>=0.17.7",
+    "import-linter>=2.17",
+    "moto[server]>=5.2.7",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "D1"]
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D101", "D102", "D103"]
+
+[tool.mypy]
+files = ["app"]
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true

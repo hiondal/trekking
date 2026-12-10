@@ -1,0 +1,97 @@
+@startuml 07-우리쉼신호
+!theme mono
+
+title 07. '우리 쉼' 신호 - 외부 시퀀스 다이어그램\n(UFR-WALK-160 · UFR-WALK-170)
+
+actor "부모님\n(누른 사람)" as presser
+participant "부모님 앱\n(누른 사람 휴대폰)" as appA
+participant "API Gateway" as gw
+participant "나들이 서비스" as outing
+participant "앱 푸시" as push <<외부 시스템>>
+participant "부모님 앱\n(함께 걷는 사람 휴대폰)" as appB
+actor "부모님\n(함께 걷는 사람)" as partner
+
+note over appA, outing
+  논리 아키텍처 ES-07: 앱 → GW → 나들이(신호 번호로 멱등) ⇢ 상대 푸시.
+  실패 시 휴대폰 진동 · 재전송. AI · LLM 쓰지 않음. '우리 쉼' 신호는 늘 무료
+end note
+
+== 신호 보내기 (UFR-WALK-160) ==
+presser -> appA : '쉬고 싶어요' 큰 버튼 누름\n(필요하면 '화장실이 급해요' 고름)
+activate appA
+appA -> appA : 바로 진동 + "알렸어요" 표시(1초 안)\n3초 동안 [되돌리기] 보임
+appA --> presser : "알렸어요" · [되돌리기]
+
+opt 3초 안에 [되돌리기] 누름
+  presser -> appA : [되돌리기]
+  appA -> appA : 신호 취소(서버로 보내지 않음)
+  appA --> presser : 취소됨, 상대에게 가지 않음
+end
+
+alt 1분 안에 다시 누름 (UFR-WALK-170 시나리오 1)
+  appA --> presser : "이미 보냈어요"(한 번으로 묶음, 새 신호 없음)
+else 새 신호
+  appA -> appA : 신호 번호 만들기\n위치 동의가 있으면 코스 묶음으로 쉴 곳까지 거리 계산(휴대폰 안)\n위치 동의 없으면 거리 없는 기본 신호
+  note right of appA
+    누른 사람 · 까닭 · 화장실 여부는 신호에 싣지 않음(NFR-C05)
+    쉴 곳 거리는 서버 · 지도 호출 없이 내려받은 코스 묶음으로 계산
+  end note
+
+  alt 전파 있음
+    appA -> gw : '우리 쉼' 신호 보내기\n{나들이 ID, 신호 번호, 쉴 곳까지 거리(선택)}
+    activate gw
+    gw -> gw : 부모님 토큰 검증 · 요청 횟수 제한
+    gw -> outing : 신호 전달
+    activate outing
+    outing -> outing : 신호 번호로 한 번만 저장(멱등)\n+ 상대 알림을 아웃박스에 적음(한 트랜잭션)
+    outing --> gw : 202 접수
+    deactivate outing
+    gw --> appA : 접수됨
+    deactivate gw
+
+    outing -->> push : 함께 걷는 사람 휴대폰에 '우리 쉼' 알림 요청\n(작업자, 시작 때 고정한 기기 알림 주소)
+    push -->> appB : 알림 도착
+    appB --> partner : "우리 잠깐 쉬어 가요, 쉴 곳까지 120m"\n(누가 · 왜 눌렀는지 없음, 10초 안 p95)
+    appA --> presser : 같은 문구 표시
+  else 전파 없음 · 전송 실패 (UFR-WALK-170 시나리오 2)
+    appA --> presser : "알리지 못했어요, 이 휴대폰만 진동으로 알려요"
+    appA -> appA : 신호를 휴대폰 대기열에 보관
+    ... 전파가 돌아옴 ...
+    appA -> gw : 보관한 신호 다시 보내기(같은 신호 번호)
+    activate gw
+    gw -> outing : 신호 전달
+    activate outing
+    outing -> outing : 같은 신호 번호면 한 번만 반영(두 번 0건)
+    outing --> gw : 202 접수
+    deactivate outing
+    gw --> appA : 접수됨
+    deactivate gw
+    outing -->> push : 상대 알림 요청(너무 늦은 신호는 "N분 전 알림")
+    push -->> appB : 알림 도착
+    appB --> partner : '우리 쉼' 문구 표시
+    appA --> presser : 다시 보내기 성공 표시
+  end
+end
+
+opt '화장실이 급해요'를 골랐을 때 (UFR-WALK-170 시나리오 3)
+  appA -> appA : 누른 사람 화면만 06 가까운 화장실 찾기로 넘어감(휴대폰 안)
+  appA --> presser : 화장실 안내 → 06
+  note right of appB
+    상대에게는 같은 '우리 쉼' 문구만 감.
+    상대 화면에 '화장실' 글자 0건
+  end note
+end
+deactivate appA
+
+note over appA, outing
+  나들이 서비스 안에서는 '쉼 시작'만 다음 묶음으로 넘김(누른 사람 · 까닭 저장 0건).
+  쉼이 시작되면 05 함께 걷기의 '쉴 때 자녀 응원 열림'(UFR-WALK-090)으로 이어짐.
+  앱 푸시 실패 때 재시도 · 차단기 · 대체 동작은 나들이 서비스 어댑터가 맡음(NFR-COMM-030a)
+end note
+
+legend right
+  실선 화살표(->, -->): 동기 호출과 응답
+  점선 열린 화살표(-->>): 비동기 사건 · 대기열 · 작업자 발송
+endlegend
+
+@enduml

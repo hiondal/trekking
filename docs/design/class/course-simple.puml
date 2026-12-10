@@ -1,0 +1,419 @@
+@startuml
+!theme mono
+
+title 코스 서비스(course) - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 프로퍼티 · 메서드는 생략. 상세는 docs/design/class/course.puml
+' 의존 방향: presentation · infrastructure → application → domain, 구현체 생성 · 주입은 bootstrap만
+
+package "course.app.domain" {
+    class Course <<dataclass>>
+    class CourseSegment <<dataclass>>
+    class Checkpoint <<dataclass>>
+    class Shelter <<dataclass>>
+    class AccessPath <<dataclass>>
+    class CourseControl <<dataclass>>
+    class ControlSource <<dataclass>>
+    class ManualControlCheck <<dataclass>>
+    class SourceFetchResult <<dataclass>>
+    class LicenseInfo <<dataclass>>
+    class PublicTrailInfo <<dataclass>>
+    class RouteInfo <<dataclass>>
+    class Deficiency <<dataclass>>
+    class SafetyPolicy <<dataclass>>
+    class WalkingCondition <<dataclass>>
+    class WeatherGrid <<dataclass>>
+    class WeatherObservation <<dataclass>>
+    class WeatherSnapshot <<dataclass>>
+    class RecommendationView <<dataclass>>
+    class RankedEntry <<dataclass>>
+    class SentenceComboKey <<dataclass>>
+    class ReasonSentence <<dataclass>>
+    class SentenceChoice <<dataclass>>
+    class SavedCourse <<dataclass>>
+    class PassInterest <<dataclass>>
+    class ShelterReportGroup <<dataclass>>
+    class DailyShelterCheck <<dataclass>>
+    class DepartureDecision <<dataclass>>
+    class OperationLog <<dataclass>>
+    class CourseBundle <<dataclass>>
+    class ConfigBundle <<dataclass>>
+    class safety_rules <<module>>
+    class ranking_rules <<module>>
+    class sentence_rules <<module>>
+    class walk_time_rules <<module>>
+    class shelter_rules <<module>>
+    class control_rules <<module>>
+    class registration_rules <<module>>
+    class weather_rules <<module>>
+    class sun_rules <<module>>
+    class saved_course_rules <<module>>
+}
+
+package "course.app.application" {
+    package "models" {
+        class CourseError
+        class ErrorResponse <<pydantic>>
+        class EventEnvelope <<pydantic>>
+        class OutboxRecord <<dataclass>>
+        class ConfigSnapshot <<dataclass>>
+        class RetentionPolicy <<dataclass>>
+        class "요청 · 응답 DTO 44종" as Dtos <<pydantic>>
+        class "받는 사건 DTO(E-2 · E-6 · E-7 · E-8 · E-9)" as InEvents <<pydantic>>
+        class "보내는 사건 DTO(E-3 · E-4)" as OutEvents <<pydantic>>
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>>
+        interface MemberQueryPort <<Protocol>>
+        interface CourseRepositoryPort <<Protocol>>
+        interface WeatherCachePort <<Protocol>>
+        interface WeatherApiPort <<Protocol>>
+        interface RecommendationViewPort <<Protocol>>
+        interface SavedCourseRepositoryPort <<Protocol>>
+        interface InterestRepositoryPort <<Protocol>>
+        interface ShelterReportRepositoryPort <<Protocol>>
+        interface PhotoKeyPort <<Protocol>>
+        interface GpxParserPort <<Protocol>>
+        interface OperationLogPort <<Protocol>>
+        interface RetentionPort <<Protocol>>
+        interface PublicDataPort <<Protocol>>
+        interface NationalParkPort <<Protocol>>
+        interface BundleStoragePort <<Protocol>>
+        interface OutboxPort <<Protocol>>
+        interface ProcessedEventPort <<Protocol>>
+        interface EventPublisherPort <<Protocol>>
+        interface ConfigPort <<Protocol>>
+    }
+
+    package "services" {
+        class RecommendationService
+        class CourseDetailService
+        class SavedCourseService
+        class InterestService
+        class ShelterReportService
+        class ShelterCheckService
+        class CourseRegistrationService
+        class DepartureCheckService
+        class WeatherRefreshService
+        class ControlStatusService
+        class BundlePublishService
+        class RecommendationViewService
+        class CourseLikeService
+        class CoupleDataCleanupService
+        class EventRelayService
+        class RetentionCleanupService
+    }
+}
+
+package "course.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class MariaDbUnitOfWork
+    class MemberHttpClient
+    class MariaDbCourseRepository
+    class MariaDbWeatherGridRepository
+    class KmaWeatherGateway
+    class MariaDbRecommendationViewRepository
+    class MariaDbSavedCourseRepository
+    class MariaDbInterestRepository
+    class MariaDbShelterReportRepository
+    class PhotoStorageGateway
+    class GpxFileParser
+    class MariaDbOperationLogRepository
+    class MariaDbRetentionRepository
+    class PublicDataPortalGateway
+    class NationalParkGateway
+    class CdnBundleStorage
+    class MariaDbOutboxRepository
+    class MariaDbProcessedEventRepository
+    class BrokerEventPublisher
+    class ConfigStoreReader
+}
+
+package "course.app.presentation" {
+    class api <<module>>
+    class CourseRouter <<module>>
+    class AdminCourseRouter <<module>>
+    class InternalCourseRouter <<module>>
+    class error_handlers <<module>>
+    class CourseEventConsumer <<module>>
+    class ScheduledJobs <<module>>
+    class OutboxRelayWorker <<module>>
+}
+
+package "course.app" {
+    class CourseServices <<dataclass>>
+    class bootstrap <<module>>
+}
+
+note as N_API_MAP
+  <b>경로 함수(Router) ↔ API 매핑 (12개, course-service-api.yaml)</b>
+  <b>CourseRouter</b>
+  get_main_recommendations: GET /courses/recommendations 메인 추천 카드 조회
+  get_saved_courses: GET /courses/saved 메인 예정 코스 조회
+  record_pass_interest: POST /courses/interests 이용권 기능 관심 기록
+  get_course_detail: GET /courses/{course_id} 코스 상세 조회
+  save_course: PUT /courses/{course_id}/saved 다음에 갈 길로 담기
+  report_shelter: POST /courses/{course_id}/shelters/{shelter_id}/reports 쉼터 · 화장실 현장 제보
+  <b>AdminCourseRouter</b>
+  issue_photo_upload_keys: POST /admin/photos/upload-keys 사진 올리기 열쇠 발급(Valet Key)
+  register_course: POST /admin/courses 시범 코스 등록
+  register_control_check: POST /admin/courses/{course_id}/control-checks 통제 정보 수기 확인 등록
+  get_shelter_recheck_list: GET /admin/shelters/recheck-list 쉼터 재확인 목록 조회
+  register_shelter_recheck: POST /admin/shelters/{shelter_id}/rechecks 쉼터 현장 재확인 등록
+  <b>InternalCourseRouter</b>
+  check_departure: GET /internal/courses/{course_id}/departure-check 함께 걷기 출발 가능 여부 확인(S-2)
+end note
+
+note as N_NO_API
+  <b>API 없는 진입점</b>
+  CourseEventConsumer: E-2 → CoupleDataCleanupService, E-6 → CourseLikeService,
+  E-7 · E-8 · E-9 → RecommendationViewService
+  ScheduledJobs: 날씨 갱신 → WeatherRefreshService, 통제 갱신 → ControlStatusService,
+  쉼터 기한 점검 → ShelterCheckService, 보관 기간 정리 → RetentionCleanupService
+  OutboxRelayWorker: 안쪽 사건 → BundlePublishService, 서비스 간 사건 → EventRelayService
+end note
+
+N_API_MAP .. CourseRouter
+N_NO_API .. CourseEventConsumer
+
+' domain 안
+Course *-- CourseSegment
+Course *-- Shelter
+Course *-- CourseControl
+Course o-- LicenseInfo
+CourseSegment *-- Checkpoint
+Shelter *-- AccessPath
+CourseControl *-- ControlSource
+RecommendationView *-- RankedEntry
+RankedEntry --> SentenceComboKey
+ReasonSentence --> SentenceComboKey
+SourceFetchResult --> LicenseInfo
+PublicTrailInfo --> LicenseInfo
+safety_rules ..> Course
+safety_rules ..> SafetyPolicy
+safety_rules ..> DepartureDecision
+ranking_rules ..> RecommendationView
+sentence_rules ..> ReasonSentence
+sentence_rules ..> SentenceChoice
+shelter_rules ..> Shelter
+control_rules ..> ControlSource
+control_rules ..> ManualControlCheck
+registration_rules ..> Deficiency
+registration_rules ..> RouteInfo
+weather_rules ..> WeatherSnapshot
+weather_rules ..> WeatherObservation
+walk_time_rules ..> Course
+saved_course_rules ..> SavedCourse
+
+' application models
+OutboxRecord ..> EventEnvelope
+InEvents --|> EventEnvelope
+OutEvents --|> EventEnvelope
+ErrorResponse ..> CourseError
+
+' 포트 → domain
+MemberQueryPort ..> WalkingCondition
+CourseRepositoryPort ..> Course
+CourseRepositoryPort ..> DailyShelterCheck
+CourseRepositoryPort ..> WeatherGrid
+WeatherCachePort ..> WeatherSnapshot
+WeatherApiPort ..> WeatherObservation
+RecommendationViewPort ..> RecommendationView
+RecommendationViewPort ..> ReasonSentence
+SavedCourseRepositoryPort ..> SavedCourse
+InterestRepositoryPort ..> PassInterest
+ShelterReportRepositoryPort ..> ShelterReportGroup
+GpxParserPort ..> RouteInfo
+OperationLogPort ..> OperationLog
+PublicDataPort ..> SourceFetchResult
+NationalParkPort ..> SourceFetchResult
+BundleStoragePort ..> CourseBundle
+BundleStoragePort ..> ConfigBundle
+OutboxPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+
+' 서비스 → 포트
+RecommendationService --> MemberQueryPort
+RecommendationService --> CourseRepositoryPort
+RecommendationService --> WeatherCachePort
+RecommendationService --> WeatherApiPort
+RecommendationService --> RecommendationViewPort
+RecommendationService --> OutboxPort
+RecommendationService --> ConfigPort
+RecommendationService --> UnitOfWorkPort
+CourseDetailService --> MemberQueryPort
+CourseDetailService --> CourseRepositoryPort
+CourseDetailService --> RecommendationViewPort
+CourseDetailService --> WeatherCachePort
+CourseDetailService --> ConfigPort
+CourseDetailService --> OutboxPort
+CourseDetailService --> UnitOfWorkPort
+SavedCourseService --> SavedCourseRepositoryPort
+SavedCourseService --> CourseRepositoryPort
+SavedCourseService --> MemberQueryPort
+SavedCourseService --> RecommendationViewPort
+SavedCourseService --> WeatherCachePort
+InterestService --> InterestRepositoryPort
+InterestService --> ConfigPort
+ShelterReportService --> CourseRepositoryPort
+ShelterReportService --> ShelterReportRepositoryPort
+ShelterCheckService --> CourseRepositoryPort
+ShelterCheckService --> ShelterReportRepositoryPort
+ShelterCheckService --> PhotoKeyPort
+ShelterCheckService --> OutboxPort
+ShelterCheckService --> OperationLogPort
+ShelterCheckService --> ConfigPort
+ShelterCheckService --> UnitOfWorkPort
+CourseRegistrationService --> PhotoKeyPort
+CourseRegistrationService --> GpxParserPort
+CourseRegistrationService --> CourseRepositoryPort
+CourseRegistrationService --> OutboxPort
+CourseRegistrationService --> OperationLogPort
+CourseRegistrationService --> ConfigPort
+CourseRegistrationService --> UnitOfWorkPort
+DepartureCheckService --> CourseRepositoryPort
+DepartureCheckService --> WeatherCachePort
+DepartureCheckService --> ConfigPort
+WeatherRefreshService --> CourseRepositoryPort
+WeatherRefreshService --> WeatherApiPort
+WeatherRefreshService --> WeatherCachePort
+WeatherRefreshService --> OutboxPort
+WeatherRefreshService --> ConfigPort
+WeatherRefreshService --> UnitOfWorkPort
+ControlStatusService --> ConfigPort
+ControlStatusService --> PublicDataPort
+ControlStatusService --> NationalParkPort
+ControlStatusService --> CourseRepositoryPort
+ControlStatusService --> OutboxPort
+ControlStatusService --> OperationLogPort
+ControlStatusService --> UnitOfWorkPort
+BundlePublishService --> CourseRepositoryPort
+BundlePublishService --> ConfigPort
+BundlePublishService --> BundleStoragePort
+BundlePublishService --> OutboxPort
+BundlePublishService --> UnitOfWorkPort
+RecommendationViewService --> ProcessedEventPort
+RecommendationViewService --> RecommendationViewPort
+RecommendationViewService --> UnitOfWorkPort
+CourseLikeService --> ProcessedEventPort
+CourseLikeService --> CourseRepositoryPort
+CourseLikeService --> UnitOfWorkPort
+CoupleDataCleanupService --> ProcessedEventPort
+CoupleDataCleanupService --> RecommendationViewPort
+CoupleDataCleanupService --> SavedCourseRepositoryPort
+CoupleDataCleanupService --> InterestRepositoryPort
+CoupleDataCleanupService --> UnitOfWorkPort
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+
+' 서비스 → domain 규칙
+RecommendationService ..> safety_rules
+RecommendationService ..> ranking_rules
+RecommendationService ..> sentence_rules
+RecommendationService ..> weather_rules
+CourseDetailService ..> walk_time_rules
+CourseDetailService ..> shelter_rules
+CourseDetailService ..> control_rules
+CourseDetailService ..> sentence_rules
+SavedCourseService ..> saved_course_rules
+SavedCourseService ..> safety_rules
+SavedCourseService ..> sentence_rules
+ShelterCheckService ..> shelter_rules
+CourseRegistrationService ..> registration_rules
+DepartureCheckService ..> safety_rules
+WeatherRefreshService ..> weather_rules
+ControlStatusService ..> control_rules
+BundlePublishService ..> safety_rules
+BundlePublishService ..> sun_rules
+RecommendationViewService ..> ranking_rules
+RecommendationViewService ..> sentence_rules
+RecommendationViewService ..> InEvents
+CourseLikeService ..> InEvents
+CoupleDataCleanupService ..> InEvents
+BundlePublishService ..> OutEvents
+WeatherRefreshService ..> OutEvents
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MemberHttpClient ..|> MemberQueryPort
+MariaDbCourseRepository ..|> CourseRepositoryPort
+MariaDbWeatherGridRepository ..|> WeatherCachePort
+KmaWeatherGateway ..|> WeatherApiPort
+MariaDbRecommendationViewRepository ..|> RecommendationViewPort
+MariaDbSavedCourseRepository ..|> SavedCourseRepositoryPort
+MariaDbInterestRepository ..|> InterestRepositoryPort
+MariaDbShelterReportRepository ..|> ShelterReportRepositoryPort
+PhotoStorageGateway ..|> PhotoKeyPort
+GpxFileParser ..|> GpxParserPort
+MariaDbOperationLogRepository ..|> OperationLogPort
+PublicDataPortalGateway ..|> PublicDataPort
+NationalParkGateway ..|> NationalParkPort
+CdnBundleStorage ..|> BundleStoragePort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+settings_loader ..> Settings
+
+' presentation → application
+api ..> CourseRouter
+api ..> AdminCourseRouter
+api ..> InternalCourseRouter
+api ..> error_handlers
+error_handlers ..> CourseError
+error_handlers ..> ErrorResponse
+CourseRouter --> RecommendationService
+CourseRouter --> SavedCourseService
+CourseRouter --> InterestService
+CourseRouter --> CourseDetailService
+CourseRouter --> ShelterReportService
+CourseRouter ..> Dtos
+AdminCourseRouter --> CourseRegistrationService
+AdminCourseRouter --> ControlStatusService
+AdminCourseRouter --> ShelterCheckService
+InternalCourseRouter --> DepartureCheckService
+CourseEventConsumer --> RecommendationViewService
+CourseEventConsumer --> CourseLikeService
+CourseEventConsumer --> CoupleDataCleanupService
+ScheduledJobs --> WeatherRefreshService
+ScheduledJobs --> ControlStatusService
+ScheduledJobs --> ShelterCheckService
+ScheduledJobs --> RetentionCleanupService
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionPort ..> RetentionPolicy
+MariaDbRetentionRepository ..|> RetentionPort
+OutboxRelayWorker --> BundlePublishService
+OutboxRelayWorker --> EventRelayService
+
+' 조립 지점
+bootstrap ..> CourseServices : 생성
+bootstrap ..> settings_loader
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MemberHttpClient : 생성
+bootstrap ..> MariaDbCourseRepository : 생성
+bootstrap ..> MariaDbWeatherGridRepository : 생성
+bootstrap ..> KmaWeatherGateway : 생성
+bootstrap ..> MariaDbRecommendationViewRepository : 생성
+bootstrap ..> MariaDbSavedCourseRepository : 생성
+bootstrap ..> MariaDbInterestRepository : 생성
+bootstrap ..> MariaDbShelterReportRepository : 생성
+bootstrap ..> PhotoStorageGateway : 생성
+bootstrap ..> GpxFileParser : 생성
+bootstrap ..> MariaDbOperationLogRepository : 생성
+bootstrap ..> PublicDataPortalGateway : 생성
+bootstrap ..> NationalParkGateway : 생성
+bootstrap ..> CdnBundleStorage : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> ConfigStoreReader : 생성
+api ..> bootstrap : 미주입 시에만
+CourseEventConsumer ..> bootstrap : 미주입 시에만
+ScheduledJobs ..> bootstrap : 미주입 시에만
+OutboxRelayWorker ..> bootstrap : 미주입 시에만
+
+@enduml

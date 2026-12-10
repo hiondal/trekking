@@ -1,0 +1,99 @@
+@startuml
+!theme mono
+
+title outing - 사진 남기기 (UFR-WALK-210)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 기록 묶음" #DDDDDD
+participant "Router\n(photo_router)" as router
+participant "PhotoService" as svc
+participant "domain\n(사진 규칙)" as dom
+participant "RecordRepositoryPort\n(MariaDbRecordRepository)" as recp
+participant "PhotoStoragePort\n(S3PhotoStorage)" as storagep
+participant "ConfigPort\n(ConfigStoreReader)" as configp
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+participant "사진 저장소(E)" as photo
+
+note over gw, photo
+  크기 줄이기(1MB 이하 · 긴 변 약 2,000px, NFR-P10) · 위치 정보(EXIF) 지우기(NFR-S09) ·
+  휴대폰 먼저 저장 · 7일 올리기 대기열(NFR-O03)은 휴대폰 몫.
+  사진 파일은 서버를 거치지 않고 짧은 기한 올리기 열쇠로 사진 저장소에 직접 올림(Valet Key).
+  서버는 열쇠 발급과 '사진 키' 등록만 함. 두 휴대폰 사진은 같은 나들이 번호로 모임
+end note
+
+== 1. 올리기 열쇠 받기 ==
+
+-> gw : POST 사진 올리기 열쇠(나들이 번호, 사진 번호, 파일 크기)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> svc : 열쇠 요청 DTO
+activate svc
+svc -> recp : 나들이 기록 · 등록된 사진 수 조회
+recp -> db : 나들이 번호로 기록 · 사진 키 수 조회
+db --> recp : 결과
+recp --> svc : 기록 · 사진 수
+svc -> configp : 나들이당 최대 장수 · 파일 크기 한도 조회
+configp --> svc : 설정값
+svc -> dom : 올리기 가능 판정
+note right of dom
+  - 최대 장수 −1 · 딱 → 가능, +1 → "사진은 N장까지 남길 수 있어요"
+  - 1MB 넘는 파일 → 거절(휴대폰 줄이기 누락 방지)
+  - 내 부부의 나들이만
+end note
+dom --> svc : 가능 여부 · 저장 위치 키(나들이 번호/사진 번호)
+alt 불가
+  svc --> router : 한도 초과 · 크기 초과
+  router --> gw : 409 안내 문구
+else 가능
+  svc -> storagep : 파일 하나 범위 · 수 분 기한 올리기 열쇠 발급
+  activate storagep
+  storagep -> photo : 미리 서명된 올리기 주소 만들기(제한 3초, 차단기)
+  photo --> storagep : 올리기 주소 · 기한
+  storagep --> svc : 올리기 열쇠
+  deactivate storagep
+  svc --> router : 열쇠 DTO
+  router --> gw : 200 올리기 주소 · 기한
+end
+deactivate svc
+deactivate router
+
+note over photo
+  휴대폰이 사진 저장소로 직접 올림(서버 경유 0).
+  실패하면 휴대폰 대기열에서 전파가 돌아올 때 새 열쇠로 다시
+end note
+
+== 2. 올린 사진 등록 ==
+
+-> gw : POST 사진 등록(나들이 번호, 사진 번호, 사진 키)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> svc : 등록 DTO
+activate svc
+svc -> storagep : 사진 키에 파일이 실제로 있는지 · 크기 확인
+storagep -> photo : 파일 정보 조회
+photo --> storagep : 있음 · 크기
+storagep --> svc : 확인 결과
+alt 파일 없음
+  svc --> router : 등록 불가
+  router --> gw : 409 "사진을 다시 올려 주세요"
+else 파일 있음
+  group 한 트랜잭션
+    svc -> recp : 사진 키 저장(올린 사람 · 나들이 · 사진 번호)
+    recp -> db : 사진 키 행 추가((나들이, 사진 번호) 고유 키, 다시 등록은 건너뜀)
+    svc -> outbox : 서비스 안 사건 PhotoPosted 기록(나들이 · 사유: 사진 등록)
+    outbox -> db : 아웃박스 행 추가
+  end
+  svc --> router : 등록됨
+  router --> gw : 201 '사진이 등록됨'
+end
+deactivate svc
+deactivate router
+
+note over outbox
+  PhotoPosted → 포인트 적립은 outing-포인트적립 흐름((나들이, 사유) 고유 키로 1회).
+  월 사진 저장 용량은 측정 보고에 잡힘(NFR-X06)
+end note
+
+@enduml

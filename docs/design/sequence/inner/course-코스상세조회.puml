@@ -1,0 +1,119 @@
+@startuml
+!theme mono
+
+title course - 코스 상세 조회 (UFR-CRSE-060 · 070 · 080, NFR-COMM-080b)
+
+participant "CourseRouter\n(presentation)" as router
+participant "CourseDetailService\n(application)" as svc
+participant "안전 규칙 · 예상 시간 · 확인 기한 · 문장 틀\n(domain 규칙 함수)" as dom
+participant "MemberQueryPort\n(MemberHttpClient)" as memp
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "RecommendationViewPort\n(MariaDbRecommendationViewRepository)" as rvp
+participant "WeatherCachePort\n(MariaDbWeatherGridRepository)" as wcp
+participant "ConfigPort\n(ConfigStoreClient)" as cfgp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "회원 서비스(E)" as member
+database "course_db(E)" as db
+participant "설정 저장소(E)" as cfg
+
+note over router, cfg
+  메인의 추천 · 예정 코스, 추억의 '이 길 다시 가기'에서 들어옴. LLM 호출 0회(UFR-CRSE-030b 시나리오 3).
+  지도 그림은 휴대폰의 네이버 지도 SDK가 그림(서버 거치지 않음). 지도 멈춤 → 휴대폰이 단순 그림 + 쉼터 목록
+end note
+
+[-> router : GET /courses/{코스ID}\n(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> router : 요청 검증(코스ID 형식)
+router -> svc : 코스 상세 요청(부부 번호, 사람 번호, 코스ID)
+activate svc
+
+svc -> memp : 부부 걷기 조건 조회(S-1, 제한 1초)
+activate memp
+memp -> member : 동기 S-1: 약한 쪽 체력 단계 · 가명 번호
+alt 응답 성공
+  member --> memp : 걷기 조건
+  memp --> svc : 걷기 조건 DTO
+else 실패 · 차단기 열림
+  memp --> svc : 조회 실패
+  svc -> svc : 가장 보수적 체력 단계로 계산
+end
+deactivate memp
+
+svc -> crsp : 코스 상세 조회(코스ID)
+activate crsp
+crsp -> db : 코스 · 경로 요약 · 쉼터(종류 · 이름 · 순서 · 마지막 확인 날짜 · 이용 상태) 읽기
+crsp -> db : 구간 표준 이동시간 · 오르막 · 계단 정도 · 값별 확인 여부 읽기
+crsp -> db : 통제 상태 · 출처별(산림청 계열 · 국립공원 계열 · 지자체) 마지막 성공 시각 · 공식 사이트 · 공공누리 유형 읽기
+db --> crsp : 코스 상세 원자료
+crsp --> svc : 코스 상세(코스 모델)
+deactivate crsp
+
+svc -> cfgp : 설정값 조회(체력 단계 가중치 · 쉼터 확인 기한 6개월 · 산불조심기간 날짜)
+activate cfgp
+cfgp -> cfgp : 프로세스 안 설정 캐시 확인
+opt 캐시 만료
+  cfgp -> cfg : 설정값 읽기
+  cfg --> cfgp : 설정값
+end
+cfgp --> svc : 설정값
+deactivate cfgp
+
+== 1. 판단 요약(UFR-CRSE-060) ==
+svc -> dom : 예상 걷는 시간 계산(구간 표준 이동시간, 약한 쪽 가중치)
+activate dom
+note right of dom
+  표준 이동시간 x (1 + 가중치), UFR-WALK-040과 같은 식.
+  부부 단위 조건이라 두 휴대폰에 같은 값.
+  화면에 누구 기준인지 적지 않음
+end note
+dom --> svc : 예상 시간
+deactivate dom
+svc -> svc : 확인 안 된 수치는 '미확인'으로 표시(지어낸 값 0건, NFR-D05)
+
+svc -> wcp : 오늘 날씨 구간 조회(저장값만)
+wcp --> svc : 날씨 구간 또는 없음
+svc -> rvp : 문장 사본 조회(코스 · 날씨 구간 · 단계 · 계절)
+activate rvp
+rvp -> db : 조합 키 저장 문장 읽기
+db --> rvp : 문장 · 종류
+rvp --> svc : 문장 사본
+deactivate rvp
+alt 저장 문장 없음 · 틀 종류
+  svc -> dom : 문장 틀 만들기(확인된 쉼터 수 · 평균 간격)
+  dom --> svc : 문장 틀
+end
+svc -> svc : 추천 이유 요약 = 저장 문장 + 확인된 수치 표(거리 · 쉼터 수 · 간격 · 확인 날짜)
+
+== 2. 쉼터 목록 · 확인 날짜(UFR-CRSE-070) ==
+loop 쉼터마다
+  svc -> dom : 확인 기한 판정(마지막 확인 날짜, 오늘, 기한 6개월)
+  dom --> svc : '확인됨' 또는 '다시 확인 중'(6개월 +1일부터)
+  svc -> svc : 이용 상태 미확인이면 '미확인' 구분
+end
+note right of svc : 쉼터마다 종류(화장실 · 벤치 · 그늘 · 찻집) 모양 + 글자 이름을\n휴대폰이 그리도록 종류 코드와 순서를 응답(NFR-U05)
+
+== 3. 통제 안내 · 출처 표시(UFR-CRSE-080) ==
+svc -> dom : 통제 안내 결정(통제 상태, 출처별 마지막 성공 시각, 산불조심기간)
+activate dom
+note right of dom
+  통제 기간 → 출처마다 각자의 마지막 확인 시각 · 공식 사이트 연결 · "최종 확인은 이용자 몫"
+  '확인 불가' → "공식 사이트에서 확인해 주세요"
+  출처 한 곳만 갱신 성공 → 출처별로 다른 시각 그대로
+end note
+dom --> svc : 통제 안내 블록
+deactivate dom
+svc -> svc : 출처 · 이용 조건 고정 자리 구성\n(공공누리 유형 번호 + 출처 기관명 + 가공했으면 '가공함', NFR-D01)
+
+== 4. 측정 기록 ==
+svc -> obp : 측정 사건 적재(가명 번호, 사람 구분, 코스 상세 본 날짜)
+activate obp
+obp -> db : 아웃박스 표에 측정 사건 추가
+deactivate obp
+note right of obp : NFR-COMM-080b 지표 ④\n(두 분 모두 코스 상세를 본 날짜)
+
+svc --> router : 코스 상세 응답 DTO\n(판단 요약 · 쉼터 목록 · 통제 안내 · 출처 · 이용권 안내 블록)
+deactivate svc
+[<-- router : 200 코스 상세
+deactivate router
+
+@enduml

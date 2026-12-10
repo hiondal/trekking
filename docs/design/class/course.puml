@@ -1,0 +1,2284 @@
+@startuml
+!theme mono
+
+title 코스 서비스(course) - 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 근거
+' - API: docs/design/api/course-service-api.yaml (12개 API, 사건 스키마 E-3 · E-4)
+' - 내부 시퀀스: docs/design/sequence/inner/course-*.puml (14개)
+' - 공통 규약: docs/design/class/common-base.puml (import 없이 이 파일에 직접 정의)
+' - 받는 사건 DTO: member(E-2) · outing(E-6) · ai-recommend(E-7 · E-8 · E-9) yaml의 스키마 이름 그대로
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 값 객체 · 엔티티: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+
+' ════════════════════════════ domain ════════════════════════════
+package "course.app.domain" {
+
+    enum CourseStatus {
+        REGISTERED
+    }
+
+    enum ControlStatus {
+        CONTROLLED
+        NOT_CONTROLLED
+        UNVERIFIABLE
+    }
+
+    enum ControlSourceType {
+        FOREST_FIRE_RESTRICTION
+        NATIONAL_PARK_TRAIL
+        LOCAL_TRAIL_CLOSURE
+    }
+
+    enum CheckMethod {
+        AUTO
+        MANUAL
+    }
+
+    enum ShelterType {
+        TOILET
+        BENCH
+        SHADE
+        TEAHOUSE
+    }
+
+    enum ShelterAvailability {
+        AVAILABLE
+        UNAVAILABLE
+        UNCONFIRMED
+    }
+
+    enum ShelterCheckStatus {
+        CONFIRMED
+        RECHECKING
+        RECHECKED
+    }
+
+    enum ReportType {
+        LOCKED
+        GONE
+    }
+
+    enum SentenceType {
+        AI
+        TEMPLATE
+        COMPARISON_TEMPLATE
+    }
+
+    enum TemplateReason {
+        VALIDATION_LENGTH
+        VALIDATION_NUMBER
+        VALIDATION_FORBIDDEN_WORD
+        VALIDATION_FACILITY_NAME
+        GENERATION_FAILED
+        CIRCUIT_OPEN
+        COST_LIMIT
+        NO_EVIDENCE
+        CITATION_FAILED
+    }
+
+    enum VerificationStatus {
+        CONFIRMED
+        UNCONFIRMED
+    }
+
+    enum SlopeLevel {
+        LOW
+        MEDIUM
+        HIGH
+        UNCONFIRMED
+    }
+
+    enum Season {
+        SPRING
+        SUMMER
+        AUTUMN
+        WINTER
+    }
+
+    enum WeatherBand {
+        MILD
+        HOT
+        COLD
+        RAINY
+        WINDY
+    }
+
+    enum WarningType {
+        HEAVY_RAIN
+        STRONG_WIND
+        HEAT_WAVE
+    }
+
+    enum WeatherStatus {
+        FRESH
+        CACHED
+        UNAVAILABLE
+        EXPIRED
+    }
+
+    enum FitnessLevel {
+        LOW
+        MEDIUM
+        HIGH
+    }
+
+    enum FallbackReason {
+        VIEW_MISSING
+        VIEW_STALE
+        CANDIDATE_VERSION_OLD
+        MEMBER_UNAVAILABLE
+    }
+
+    enum DepartureBlockReason {
+        CONTROLLED
+        CONTROL_UNVERIFIABLE
+        CONTROL_INFO_STALE
+    }
+
+    enum CourseChangeReason {
+        REGISTERED
+        SHELTER_RECHECKED
+        SHELTER_OVERDUE
+        CONTROL_CHANGED
+    }
+
+    enum DeficiencyReason {
+        REST_INTERVAL_OVER_40
+        STANDARD_TIME_MISSING
+        ACCESS_PATH_MISSING
+        CHECKER_OR_DATE_MISSING
+        DUPLICATE_NAME_NEEDS_DISTINCTION
+        CONTROL_SOURCES_EMPTY
+        GPX_INVALID
+        PHOTO_NOT_UPLOADED
+    }
+
+    enum WithdrawalType {
+        WITHDRAWAL
+        DELETION
+        PROCESSING_SUSPENSION
+        FITNESS_CONSENT_WITHDRAWAL
+        OPTIONAL_CONSENT_WITHDRAWAL
+        LOCATION_CONSENT_WITHDRAWAL
+    }
+
+    class GeoLocation <<dataclass>> {
+        + lat: float
+        + lng: float
+    }
+
+    class MeasuredValue <<dataclass>> {
+        + value: float | None
+        + verification_status: VerificationStatus
+        + is_confirmed(): bool
+    }
+
+    class Course <<dataclass>> {
+        + course_id: UUID
+        + course_name: str
+        + distinguishing_name: str | None
+        + region_code: str
+        + status: CourseStatus
+        + route_polyline: str
+        + start_point: GeoLocation
+        + distance_km: MeasuredValue
+        + ascent_level: SlopeLevel
+        + stair_level: SlopeLevel
+        + segments: list[CourseSegment]
+        + shelters: list[Shelter]
+        + photo_keys: list[str]
+        + control: CourseControl
+        + licenses: list[LicenseInfo]
+        + like_count: int
+        + bundle_version: int
+        + checked_by: str
+        + checked_date: date
+        + measured_season: Season
+        + standard_walk_minutes(): int | None
+        + confirmed_shelters(): list[Shelter]
+        + average_shelter_interval(): MeasuredValue
+        + max_shelter_interval(): MeasuredValue
+        + facility_names(): list[str]
+        + find_shelter(shelter_id: UUID): Shelter | None
+        + has_overdue_shelter(): bool
+    }
+
+    class CourseSegment <<dataclass>> {
+        + order: int
+        + from_point_ref: str
+        + to_point_ref: str
+        + standard_minutes: int | None
+        + checkpoints: list[Checkpoint]
+        + measured_by: str | None
+        + measured_date: date | None
+    }
+
+    class Checkpoint <<dataclass>> {
+        + name: str
+        + cumulative_standard_minutes: int
+        + location: GeoLocation
+    }
+
+    class Shelter <<dataclass>> {
+        + shelter_id: UUID
+        + course_id: UUID
+        + client_ref: str
+        + shelter_type: ShelterType
+        + name: str
+        + order: int
+        + location: GeoLocation
+        + is_off_course: bool
+        + access_path: AccessPath | None
+        + availability: ShelterAvailability
+        + check_status: ShelterCheckStatus
+        + last_checked_date: date | None
+        + photo_keys: list[str]
+        + checked_by: str | None
+        + is_toilet_candidate(): bool
+    }
+
+    class AccessPath <<dataclass>> {
+        + walk_minutes: int
+        + distance_m: int | None
+        + description: str | None
+        + measured_by: str
+        + measured_date: date
+    }
+
+    class CourseControl <<dataclass>> {
+        + control_status: ControlStatus
+        + status_checked_at: datetime | None
+        + status_changed_at: datetime | None
+        + sources: list[ControlSource]
+        + find_source(source_type: ControlSourceType): ControlSource | None
+    }
+
+    class ControlSource <<dataclass>> {
+        + source_type: ControlSourceType
+        + agency_name: str
+        + source_ref: str | None
+        + official_site_url: str | None
+        + check_method: CheckMethod
+        + is_controlled: bool | None
+        + last_success_at: datetime | None
+    }
+
+    class ManualControlCheck <<dataclass>> {
+        + course_id: UUID
+        + source_type: ControlSourceType
+        + is_controlled: bool
+        + checked_at: datetime
+        + official_notice_url: str
+        + operator_id: str
+    }
+
+    class SourceFetchResult <<dataclass>> {
+        + source_type: ControlSourceType
+        + agency_name: str
+        + license: LicenseInfo
+        + controlled_refs: list[str]
+        + fetched_at: datetime
+    }
+
+    class LicenseInfo <<dataclass>> {
+        + kogl_type: int
+        + agency_name: str
+        + dataset_name: str | None
+        + is_modified: bool
+    }
+
+    class PublicTrailInfo <<dataclass>> {
+        + trail_ref: str
+        + trail_name: str
+        + region_code: str
+        + license: LicenseInfo
+    }
+
+    class RouteInfo <<dataclass>> {
+        + route_polyline: str
+        + start_point: GeoLocation
+        + distance_km: float
+        + ascent_level: SlopeLevel
+    }
+
+    class Deficiency <<dataclass>> {
+        + segment_order: int | None
+        + field: str
+        + reason: DeficiencyReason
+        + detail: str
+    }
+
+    class SafetyPolicy <<dataclass>> {
+        + control_stale_days: int
+        + fire_caution_periods: list[tuple[date, date]]
+        + max_distance_km: dict[FitnessLevel, float]
+        + max_ascent_level: dict[FitnessLevel, SlopeLevel]
+    }
+
+    class WalkingCondition <<dataclass>> {
+        + pseudonym_id: str
+        + consent_status: str
+        + weaker_fitness_level: FitnessLevel | None
+        + age_band: str | None
+        + region_code: str | None
+        + profile_version: int
+        + fitness_or_conservative(): FitnessLevel
+    }
+
+    class WeatherGrid <<dataclass>> {
+        + region_code: str
+        + grid_x: int
+        + grid_y: int
+    }
+
+    class WeatherObservation <<dataclass>> {
+        + temperature_c: float
+        + precipitation_mm: float
+        + wind_speed_ms: float
+        + warning_types: list[WarningType]
+        + base_time: datetime
+    }
+
+    class WeatherSnapshot <<dataclass>> {
+        + region_code: str
+        + weather_band: WeatherBand
+        + season: Season
+        + has_severe_warning: bool
+        + warning_types: list[WarningType]
+        + base_time: datetime
+    }
+
+    class SentenceComboKey <<dataclass>> {
+        + course_id: UUID
+        + weather_band: WeatherBand
+        + stage: int
+        + season: Season
+    }
+
+    class ReasonSentence <<dataclass>> {
+        + key: SentenceComboKey
+        + sentence: str | None
+        + sentence_type: SentenceType
+        + template_reason: TemplateReason | None
+        + generated_at: datetime
+    }
+
+    class SentenceChoice <<dataclass>> {
+        + text: str
+        + sentence_type: SentenceType
+        + cause: str | None
+    }
+
+    class RankedEntry <<dataclass>> {
+        + rank: int
+        + course_id: UUID
+        + score: float
+        + sentence_key: SentenceComboKey
+        + sentence_type: SentenceType
+    }
+
+    class RecommendationView <<dataclass>> {
+        + pseudonym_id: str
+        + region_code: str
+        + rankings: list[RankedEntry]
+        + computed_at: datetime
+        + candidate_version: int
+        + weight_version: str
+    }
+
+    class SavedCourse <<dataclass>> {
+        + couple_id: UUID
+        + course_id: UUID
+        + planned_date: date | None
+        + saved_at: datetime
+    }
+
+    class PassInterest <<dataclass>> {
+        + couple_id: UUID
+        + feature_code: str
+        + recorded_at: datetime
+    }
+
+    class ShelterReportGroup <<dataclass>> {
+        + report_group_id: UUID
+        + shelter_id: UUID
+        + report_type: ReportType
+        + report_count: int
+        + first_reported_at: datetime
+        + last_reported_at: datetime
+        + resolved_by: str | None
+        + resolved_at: datetime | None
+    }
+
+    class DailyShelterCheck <<dataclass>> {
+        + run_id: str
+        + checked_on: date
+        + recent_check_ratio: float
+        + overdue_shelter_ids: list[UUID]
+    }
+
+    class DepartureDecision <<dataclass>> {
+        + allowed: bool
+        + block_reason: DepartureBlockReason | None
+    }
+
+    class OperationLog <<dataclass>> {
+        + operator_id: str
+        + action: str
+        + target_id: str
+        + detail: dict[str, object]
+        + occurred_at: datetime
+    }
+
+    class CourseBundle <<dataclass>> {
+        + course_id: UUID
+        + version: int
+        + content: dict[str, object]
+        + created_at: datetime
+    }
+
+    class ConfigBundle <<dataclass>> {
+        + config_version: int
+        + content: dict[str, object]
+        + created_at: datetime
+    }
+
+    class safety_rules <<module>> {
+        + filter_safe_courses(courses: list[Course], fitness_level: FitnessLevel, now: datetime, policy: SafetyPolicy): list[Course]
+        + filter_region_candidates(courses: list[Course], now: datetime, policy: SafetyPolicy): list[Course]
+        + is_control_info_stale(control: CourseControl, now: datetime, stale_days: int): bool
+        + is_fire_caution_period(today: date, policy: SafetyPolicy): bool
+        + decide_departure(control: CourseControl, now: datetime, policy: SafetyPolicy): DepartureDecision
+        + has_control_alert(saved: SavedCourse, control: CourseControl): bool
+    }
+
+    class ranking_rules <<module>> {
+        + order_by_rules(courses: list[Course], fitness_level: FitnessLevel, weather: WeatherSnapshot | None, season: Season, age_band: str | None): list[Course]
+        + find_view_fallback(view: RecommendationView | None, now: datetime, current_candidate_version: int, stale_minutes: int): FallbackReason | None
+        + apply_view_order(view: RecommendationView, safe_courses: list[Course]): list[Course]
+        + is_newer_view(current: RecommendationView | None, incoming: RecommendationView): bool
+    }
+
+    class sentence_rules <<module>> {
+        + make_sentence_key(course_id: UUID, weather_band: WeatherBand, fitness_level: FitnessLevel, season: Season): SentenceComboKey
+        + build_template_sentence(course: Course): str
+        + choose_sentence(course: Course, stored: ReasonSentence | None, ranked_type: SentenceType | None): SentenceChoice
+        + is_newer_sentence(current: ReasonSentence | None, incoming: ReasonSentence): bool
+    }
+
+    class walk_time_rules <<module>> {
+        + expected_walk_minutes(course: Course, fitness_weight: float): MeasuredValue
+    }
+
+    class shelter_rules <<module>> {
+        + decide_check_status(last_checked_date: date | None, today: date, deadline_months: int): ShelterCheckStatus
+        + overdue_days(last_checked_date: date | None, today: date, deadline_months: int): int
+        + recent_check_ratio(shelters: list[Shelter], today: date, recent_months: int): float
+    }
+
+    class control_rules <<module>> {
+        + is_allowed_license(license: LicenseInfo): bool
+        + apply_fetch_result(source: ControlSource, result: SourceFetchResult): ControlSource
+        + apply_manual_check(source: ControlSource, check: ManualControlCheck): ControlSource
+        + decide_control_status(control: CourseControl, now: datetime, stale_days: int): ControlStatus
+        + build_notice_message(status: ControlStatus, is_fire_period: bool): str
+    }
+
+    class registration_rules <<module>> {
+        + validate_course(draft: Course, route: RouteInfo | None, same_name_courses: list[Course], max_rest_minutes: int): list[Deficiency]
+        + merge_course_model(draft: Course, route: RouteInfo, public_infos: list[PublicTrailInfo]): Course
+    }
+
+    class weather_rules <<module>> {
+        + decide_weather_band(observation: WeatherObservation): WeatherBand
+        + decide_season(day: date): Season
+        + is_weather_valid(snapshot: WeatherSnapshot, now: datetime, valid_hours: int): bool
+        + decide_weather_status(snapshot: WeatherSnapshot | None, now: datetime, valid_hours: int, fetched_now: bool): WeatherStatus
+    }
+
+    class sun_rules <<module>> {
+        + calculate_sunset_table(location: GeoLocation, start_date: date, days: int): dict[date, time]
+    }
+
+    class saved_course_rules <<module>> {
+        + is_past_date(planned_date: date | None, today: date): bool
+    }
+}
+
+' ════════════════════════════ application ════════════════════════════
+package "course.app.application" {
+    package "models" {
+        class Exception <<builtin>> {
+        }
+
+        class CourseError {
+            + code: str
+            + message: str
+            + status_code: int
+            + details: list[ErrorDetail]
+            + extra: dict[str, object]
+            + <<create>> CourseError(code: str, message: str, status_code: int, details: list[ErrorDetail] | None, extra: dict[str, object] | None)
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail] | None
+            + trace_id: str | None
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class EventEnvelope <<pydantic>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+        }
+
+        enum OutboxChannel {
+            SERVICE_EVENT
+            INNER_EVENT
+            DELIVERY_JOB
+        }
+
+        enum OutboxStatus {
+            PENDING
+            SENT
+            FAILED
+        }
+
+        class OutboxRecord <<dataclass>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+            + channel: OutboxChannel
+            + payload: dict[str, object]
+            + status: OutboxStatus
+            + attempt_count: int
+            + to_envelope(): EventEnvelope
+        }
+
+        class ConfigSnapshot <<dataclass>> {
+            + version: int
+            + values: dict[str, object]
+            + loaded_at: datetime
+            + value(key: str): object
+        }
+
+        class RetentionPolicy <<dataclass>> {
+            + shelter_report_days: int
+            + daily_check_days: int
+            + manual_check_days: int
+            + operation_log_days: int
+            + outbox_sent_days: int
+            + outbox_failed_days: int
+            + processed_event_days: int
+        }
+
+        class MeasuredNumber <<pydantic>> {
+            + value: float | None
+            + verification_status: VerificationStatus
+        }
+
+        class GeoPoint <<pydantic>> {
+            + lat: float
+            + lng: float
+        }
+
+        ' ── 메인 추천 ──
+        class RecommendationResponse <<pydantic>> {
+            + status: str
+            + region_code: str | None
+            + region_name: str | None
+            + order_source: str | None
+            + fallback_reason: FallbackReason | None
+            + is_default_recommendation: bool
+            + message: str | None
+            + weather: WeatherNotice | None
+            + cards: list[RecommendationCard]
+        }
+
+        class RecommendationCard <<pydantic>> {
+            + rank: int
+            + course_id: UUID
+            + course_name: str
+            + distinguishing_name: str | None
+            + photo_url: str | None
+            + reason_sentence: str
+            + sentence_type: SentenceType
+            + like_count: int
+        }
+
+        class WeatherNotice <<pydantic>> {
+            + weather_status: WeatherStatus
+            + weather_band: WeatherBand | None
+            + season: Season
+            + base_time: datetime | None
+            + has_severe_warning: bool
+            + warning_types: list[WarningType]
+            + message: str | None
+        }
+
+        ' ── 코스 상세 ──
+        class CourseDetailResponse <<pydantic>> {
+            + course_id: UUID
+            + course_name: str
+            + distinguishing_name: str | None
+            + region_code: str
+            + photo_urls: list[str]
+            + route_polyline: str
+            + summary: CourseSummary
+            + shelters: list[ShelterItem]
+            + control_notice: ControlNotice
+            + attributions: list[DataAttribution]
+            + pass_feature_guide: PassFeatureGuide
+        }
+
+        class CourseSummary <<pydantic>> {
+            + distance_km: MeasuredNumber
+            + expected_walk_minutes: MeasuredNumber
+            + ascent_level: SlopeLevel
+            + stair_level: SlopeLevel
+            + reason_sentence: str
+            + sentence_type: SentenceType
+            + confirmed_facts: ConfirmedFacts
+        }
+
+        class ConfirmedFacts <<pydantic>> {
+            + shelter_count: int
+            + average_shelter_interval_minutes: MeasuredNumber
+            + max_shelter_interval_minutes: MeasuredNumber
+            + toilet_count: int
+            + last_checked_date: date | None
+        }
+
+        class ShelterItem <<pydantic>> {
+            + shelter_id: UUID
+            + shelter_type: ShelterType
+            + name: str
+            + order: int
+            + location: GeoPoint
+            + is_off_course: bool
+            + access_walk_minutes: int | None
+            + last_checked_date: date | None
+            + check_status: ShelterCheckStatus
+            + availability: ShelterAvailability
+        }
+
+        class ControlNotice <<pydantic>> {
+            + control_status: ControlStatus
+            + status_checked_at: datetime | None
+            + is_fire_caution_period: bool
+            + sources: list[ControlSourceStatus]
+            + message: str
+        }
+
+        class ControlSourceStatus <<pydantic>> {
+            + source_type: ControlSourceType
+            + agency_name: str
+            + last_success_at: datetime | None
+            + official_site_url: str | None
+            + check_method: CheckMethod
+        }
+
+        class DataAttribution <<pydantic>> {
+            + kogl_type: int
+            + agency_name: str
+            + dataset_name: str | None
+            + is_modified: bool
+        }
+
+        class PassFeatureGuide <<pydantic>> {
+            + message: str
+            + features: list[PassFeature]
+        }
+
+        class PassFeature <<pydantic>> {
+            + feature_code: str
+            + display_name: str
+        }
+
+        ' ── 예정 코스 · 이용권 관심 · 제보 ──
+        class SaveCourseRequest <<pydantic>> {
+            + planned_date: date | None
+        }
+
+        class SaveCourseResponse <<pydantic>> {
+            + course_id: UUID
+            + planned_date: date | None
+            + saved_at: datetime
+        }
+
+        class SavedCourseListResponse <<pydantic>> {
+            + items: list[SavedCourseItem]
+        }
+
+        class SavedCourseItem <<pydantic>> {
+            + course_id: UUID
+            + course_name: str
+            + distinguishing_name: str | None
+            + photo_url: str | None
+            + planned_date: date | None
+            + saved_at: datetime
+            + reason_sentence: str
+            + sentence_type: SentenceType
+            + like_count: int
+            + control_alert: ControlAlert
+        }
+
+        class ControlAlert <<pydantic>> {
+            + has_alert: bool
+            + control_status: ControlStatus
+            + status_changed_at: datetime | None
+        }
+
+        class PassInterestRequest <<pydantic>> {
+            + feature_code: str
+        }
+
+        class PassInterestResponse <<pydantic>> {
+            + feature_code: str
+            + message: str
+        }
+
+        class ShelterReportRequest <<pydantic>> {
+            + report_type: ReportType
+            + report_id: UUID
+        }
+
+        class ShelterReportResponse <<pydantic>> {
+            + report_id: UUID
+            + message: str
+        }
+
+        ' ── 운영자: 사진 · 코스 등록 ──
+        class PhotoUploadKeyRequest <<pydantic>> {
+            + file_count: int
+            + content_type: str
+        }
+
+        class PhotoUploadKeyResponse <<pydantic>> {
+            + keys: list[PhotoUploadKey]
+        }
+
+        class PhotoUploadKey <<pydantic>> {
+            + photo_key: str
+            + upload_url: str
+            + expires_at: datetime
+        }
+
+        class CourseRegistrationRequest <<pydantic>> {
+            + course_name: str
+            + distinguishing_name: str | None
+            + region_code: str
+            + segments: list[CourseSegmentInput]
+            + shelters: list[ShelterInput]
+            + photo_keys: list[str]
+            + checked_by: str
+            + checked_date: date
+            + measured_season: Season
+            + control_sources: list[ControlSourceInput]
+        }
+
+        class CourseSegmentInput <<pydantic>> {
+            + order: int
+            + from_point_ref: str
+            + to_point_ref: str
+            + standard_minutes: int
+            + checkpoints: list[CheckpointInput]
+            + measured_by: str
+            + measured_date: date
+        }
+
+        class CheckpointInput <<pydantic>> {
+            + name: str
+            + cumulative_standard_minutes: int
+            + location: GeoPoint
+        }
+
+        class ShelterInput <<pydantic>> {
+            + client_ref: str
+            + shelter_type: ShelterType
+            + name: str
+            + location: GeoPoint
+            + is_off_course: bool
+            + access_path: AccessPathInput | None
+            + availability: ShelterAvailability
+            + photo_keys: list[str]
+            + checked_by: str
+            + checked_date: date
+        }
+
+        class AccessPathInput <<pydantic>> {
+            + walk_minutes: int
+            + distance_m: int | None
+            + description: str | None
+            + measured_by: str
+            + measured_date: date
+        }
+
+        class ControlSourceInput <<pydantic>> {
+            + source_type: ControlSourceType
+            + source_ref: str | None
+            + official_site_url: str | None
+        }
+
+        class CourseRegistrationResponse <<pydantic>> {
+            + course_id: UUID
+            + status: CourseStatus
+        }
+
+        class CourseValidationErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail]
+            + trace_id: str
+            + deficiencies: list[CourseDeficiency]
+        }
+
+        class CourseDeficiency <<pydantic>> {
+            + segment_order: int | None
+            + field: str
+            + reason: DeficiencyReason
+            + detail: str
+        }
+
+        ' ── 운영자: 통제 수기 확인 · 쉼터 재확인 ──
+        class ControlCheckRequest <<pydantic>> {
+            + source_type: ControlSourceType
+            + is_controlled: bool
+            + checked_at: datetime
+            + official_notice_url: str
+        }
+
+        class ControlCheckResponse <<pydantic>> {
+            + course_id: UUID
+            + control_status: ControlStatus
+            + status_changed: bool
+            + status_changed_at: datetime | None
+        }
+
+        class ShelterRecheckListResponse <<pydantic>> {
+            + recent_check_ratio: float
+            + target_ratio: float
+            + checked_on: date | None
+            + items: list[ShelterRecheckItem]
+        }
+
+        class ShelterRecheckItem <<pydantic>> {
+            + shelter_id: UUID
+            + course_id: UUID
+            + course_name: str
+            + shelter_name: str
+            + shelter_type: ShelterType
+            + last_checked_date: date | None
+            + check_status: ShelterCheckStatus
+            + overdue_days: int
+            + pending_reports: list[PendingShelterReport]
+        }
+
+        class PendingShelterReport <<pydantic>> {
+            + report_group_id: UUID
+            + report_type: ReportType
+            + report_count: int
+            + first_reported_at: datetime
+            + last_reported_at: datetime
+        }
+
+        class ShelterRecheckRequest <<pydantic>> {
+            + checked_date: date
+            + availability: ShelterAvailability
+            + photo_keys: list[str]
+            + resolved_report_group_ids: list[UUID]
+        }
+
+        class ShelterRecheckResponse <<pydantic>> {
+            + shelter_id: UUID
+            + check_status: ShelterCheckStatus
+            + last_checked_date: date
+            + availability: ShelterAvailability
+            + resolved_report_count: int
+        }
+
+        ' ── 내부: S-2 ──
+        class DepartureCheckResponse <<pydantic>> {
+            + course_id: UUID
+            + course_name: str
+            + distinguishing_name: str | None
+            + departure_allowed: bool
+            + block_reason: DepartureBlockReason | None
+            + control_status: ControlStatus
+            + source_check_times: list[SourceCheckTime]
+            + current_bundle_version: int
+            + redownload_recommended: bool
+            + has_severe_warning: bool
+            + warning_types: list[WarningType]
+            + weather_status: str
+            + weather_base_time: datetime | None
+            + has_overdue_shelter: bool
+        }
+
+        class SourceCheckTime <<pydantic>> {
+            + source_type: ControlSourceType
+            + last_success_at: datetime | None
+        }
+
+        ' ── 보내는 사건(E-3 · E-4) ──
+        class CourseCandidatesPublishedEvent <<pydantic>> {
+            + region_code: str
+            + candidate_version: int
+            + candidates: list[CourseCandidate]
+        }
+
+        class CourseCandidate <<pydantic>> {
+            + course_id: UUID
+            + distance_km: float | None
+            + standard_walk_minutes: int | None
+            + ascent_level: SlopeLevel
+            + stair_level: SlopeLevel
+            + shelter_count: int
+            + average_shelter_interval_minutes: float | None
+            + max_shelter_interval_minutes: int | None
+            + last_checked_date: date | None
+            + facility_names: list[str]
+        }
+
+        class WeatherBandChangedEvent <<pydantic>> {
+            + region_code: str
+            + weather_band: WeatherBand
+            + season: Season
+            + base_time: datetime
+        }
+
+        ' ── 받는 사건(E-2 · E-6 · E-7 · E-8 · E-9) ──
+        class CoupleConsentWithdrawnEvent <<pydantic>> {
+            + couple_id: UUID
+            + pseudonym_id: str
+            + target_person_id: UUID | None
+            + withdrawal_type: WithdrawalType
+            + consent_version: int
+        }
+
+        class CourseLikedEvent <<pydantic>> {
+            + outing_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+        }
+
+        class RecommendationComputedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + region_code: str
+            + rankings: list[RankedCourse]
+            + computed_at: datetime
+            + input_version: InputVersion
+            + weight_version: str
+            + metadata: dict[str, object]
+        }
+
+        class RankedCourse <<pydantic>> {
+            + rank: int
+            + course_id: str
+            + score: float
+            + sentence_key: SentenceKey
+            + sentence_type: SentenceType
+        }
+
+        class SentenceKey <<pydantic>> {
+            + course_id: str
+            + weather_band: WeatherBand
+            + stage: int
+            + season: Season
+        }
+
+        class InputVersion <<pydantic>> {
+            + profile_version: int
+            + candidate_version: int
+            + weather_band_at: datetime
+            + history_version: int
+        }
+
+        class RecommendationDeletedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + deleted_at: datetime
+            + cause_event_id: UUID | None
+        }
+
+        class ReasonSentencePublishedEvent <<pydantic>> {
+            + sentence_key: SentenceKey
+            + sentence: str | None
+            + sentence_type: SentenceType
+            + template_reason: TemplateReason | None
+            + generated_at: datetime
+            + metadata: dict[str, object]
+        }
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + transaction(): AbstractContextManager[None]
+        }
+
+        interface MemberQueryPort <<Protocol>> {
+            {abstract} + get_walking_condition(couple_id: UUID): WalkingCondition | None
+        }
+
+        interface CourseRepositoryPort <<Protocol>> {
+            {abstract} + find_region_courses(region_code: str): list[Course]
+            {abstract} + find_course(course_id: UUID): Course | None
+            {abstract} + find_courses(course_ids: list[UUID]): list[Course]
+            {abstract} + find_courses_by_name(course_name: str): list[Course]
+            {abstract} + find_control_targets(): list[Course]
+            {abstract} + find_shelter(shelter_id: UUID): Shelter | None
+            {abstract} + find_all_shelters(): list[Shelter]
+            {abstract} + find_overdue_shelters(): list[Shelter]
+            {abstract} + find_latest_daily_check(): DailyShelterCheck | None
+            {abstract} + find_public_trail_infos(region_code: str): list[PublicTrailInfo]
+            {abstract} + find_weather_grids(): list[WeatherGrid]
+            {abstract} + get_region_candidate_version(region_code: str): int
+            {abstract} + save_course(course: Course): None
+            {abstract} + save_shelter(shelter: Shelter): None
+            {abstract} + mark_shelters_rechecking(shelter_ids: list[UUID]): None
+            {abstract} + save_daily_check(result: DailyShelterCheck): None
+            {abstract} + save_source_refresh(results: list[SourceFetchResult]): None
+            {abstract} + save_control(course_id: UUID, control: CourseControl): None
+            {abstract} + add_manual_control_check(check: ManualControlCheck): None
+            {abstract} + update_bundle_version(course_id: UUID, version: int): None
+            {abstract} + increment_region_candidate_version(region_code: str): int
+            {abstract} + increment_like_count(course_id: UUID): None
+        }
+
+        interface WeatherCachePort <<Protocol>> {
+            {abstract} + get_weather(region_code: str): WeatherSnapshot | None
+            {abstract} + save_weather(snapshot: WeatherSnapshot): None
+        }
+
+        interface WeatherApiPort <<Protocol>> {
+            {abstract} + fetch_weather(grid: WeatherGrid, timeout_seconds: float, max_retries: int): WeatherObservation
+        }
+
+        interface RecommendationViewPort <<Protocol>> {
+            {abstract} + find_view(pseudonym_id: str, region_code: str): RecommendationView | None
+            {abstract} + replace_view(view: RecommendationView): None
+            {abstract} + delete_views(pseudonym_id: str): int
+            {abstract} + find_sentences(keys: list[SentenceComboKey]): list[ReasonSentence]
+            {abstract} + find_sentence(key: SentenceComboKey): ReasonSentence | None
+            {abstract} + save_sentence(sentence: ReasonSentence): None
+        }
+
+        interface SavedCourseRepositoryPort <<Protocol>> {
+            {abstract} + upsert(saved: SavedCourse): SavedCourse
+            {abstract} + find_by_couple(couple_id: UUID): list[SavedCourse]
+            {abstract} + delete_by_couple(couple_id: UUID): int
+        }
+
+        interface InterestRepositoryPort <<Protocol>> {
+            {abstract} + add_if_absent(interest: PassInterest): bool
+            {abstract} + delete_by_couple(couple_id: UUID): int
+        }
+
+        interface ShelterReportRepositoryPort <<Protocol>> {
+            {abstract} + record_report(shelter_id: UUID, report_type: ReportType, report_id: UUID, reported_at: datetime): ShelterReportGroup
+            {abstract} + find_pending_groups(): list[ShelterReportGroup]
+            {abstract} + resolve_groups(shelter_id: UUID, group_ids: list[UUID], operator_id: str, resolved_at: datetime): int
+        }
+
+        interface PhotoKeyPort <<Protocol>> {
+            {abstract} + issue_upload_keys(file_count: int, content_type: str): list[PhotoUploadKey]
+            {abstract} + find_missing(photo_keys: list[str]): list[str]
+        }
+
+        interface GpxParserPort <<Protocol>> {
+            {abstract} + parse(gpx_bytes: bytes): RouteInfo | None
+        }
+
+        interface OperationLogPort <<Protocol>> {
+            {abstract} + append(log: OperationLog): None
+        }
+
+        interface RetentionPort <<Protocol>> {
+            {abstract} + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+        }
+
+        interface PublicDataPort <<Protocol>> {
+            {abstract} + fetch_fire_restrictions(timeout_seconds: float, max_retries: int): SourceFetchResult
+        }
+
+        interface NationalParkPort <<Protocol>> {
+            {abstract} + fetch_trail_controls(timeout_seconds: float, max_retries: int): SourceFetchResult
+        }
+
+        interface BundleStoragePort <<Protocol>> {
+            {abstract} + publish_course_bundle(bundle: CourseBundle): int
+            {abstract} + publish_config_bundle(bundle: ConfigBundle): int
+        }
+
+        interface OutboxPort <<Protocol>> {
+            {abstract} + append(record: OutboxRecord): None
+            {abstract} + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+            {abstract} + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+            {abstract} + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+        }
+
+        interface ProcessedEventPort <<Protocol>> {
+            {abstract} + is_processed(event_id: UUID): bool
+            {abstract} + mark_processed(event_id: UUID, event_type: str): None
+        }
+
+        interface EventPublisherPort <<Protocol>> {
+            {abstract} + publish(record: OutboxRecord): None
+        }
+
+        interface ConfigPort <<Protocol>> {
+            {abstract} + get_snapshot(keys: list[str]): ConfigSnapshot
+        }
+    }
+
+    package "services" {
+        class RecommendationService {
+            - member: MemberQueryPort
+            - courses: CourseRepositoryPort
+            - weather_cache: WeatherCachePort
+            - weather_api: WeatherApiPort
+            - views: RecommendationViewPort
+            - outbox: OutboxPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> RecommendationService(member: MemberQueryPort, courses: CourseRepositoryPort, weather_cache: WeatherCachePort, weather_api: WeatherApiPort, views: RecommendationViewPort, outbox: OutboxPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + get_main_recommendations(couple_id: UUID): RecommendationResponse
+            - _resolve_weather(region_code: str, remaining_seconds: float, now: datetime, valid_hours: int): tuple[WeatherSnapshot | None, WeatherStatus]
+            - _decide_order(condition: WalkingCondition | None, safe_courses: list[Course], region_code: str, weather: WeatherSnapshot | None, now: datetime, settings: ConfigSnapshot): tuple[list[Course], FallbackReason | None, RecommendationView | None]
+            - _build_cards(ordered: list[Course], view: RecommendationView | None, weather: WeatherSnapshot | None, fitness_level: FitnessLevel, season: Season): tuple[list[RecommendationCard], list[SentenceChoice]]
+            - _build_weather_notice(weather: WeatherSnapshot | None, status: WeatherStatus, season: Season): WeatherNotice
+            - _measurement_record(pseudonym_id: str | None, cards: list[RecommendationCard], choices: list[SentenceChoice], fallback: FallbackReason | None): OutboxRecord
+            - _policy(settings: ConfigSnapshot): SafetyPolicy
+        }
+
+        class CourseDetailService {
+            - member: MemberQueryPort
+            - courses: CourseRepositoryPort
+            - views: RecommendationViewPort
+            - weather_cache: WeatherCachePort
+            - config: ConfigPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> CourseDetailService(member: MemberQueryPort, courses: CourseRepositoryPort, views: RecommendationViewPort, weather_cache: WeatherCachePort, config: ConfigPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + get_course_detail(couple_id: UUID, person_id: str, course_id: UUID): CourseDetailResponse
+            - _build_summary(course: Course, fitness_level: FitnessLevel, weather: WeatherSnapshot | None, settings: ConfigSnapshot): CourseSummary
+            - _build_shelters(course: Course, today: date, deadline_months: int): list[ShelterItem]
+            - _build_control_notice(course: Course, today: date, policy: SafetyPolicy): ControlNotice
+            - _build_attributions(course: Course): list[DataAttribution]
+            - _build_pass_feature_guide(settings: ConfigSnapshot): PassFeatureGuide
+            - _measurement_record(pseudonym_id: str | None, person_id: str, course_id: UUID, viewed_on: date): OutboxRecord
+        }
+
+        class SavedCourseService {
+            - saved: SavedCourseRepositoryPort
+            - courses: CourseRepositoryPort
+            - member: MemberQueryPort
+            - views: RecommendationViewPort
+            - weather_cache: WeatherCachePort
+            + <<create>> SavedCourseService(saved: SavedCourseRepositoryPort, courses: CourseRepositoryPort, member: MemberQueryPort, views: RecommendationViewPort, weather_cache: WeatherCachePort)
+            + save_course(couple_id: UUID, course_id: UUID, request: SaveCourseRequest): SaveCourseResponse
+            + get_saved_courses(couple_id: UUID): SavedCourseListResponse
+            - _to_item(saved: SavedCourse, course: Course, choice: SentenceChoice): SavedCourseItem
+            - _sort_items(items: list[SavedCourseItem]): list[SavedCourseItem]
+        }
+
+        class InterestService {
+            - interests: InterestRepositoryPort
+            - config: ConfigPort
+            + <<create>> InterestService(interests: InterestRepositoryPort, config: ConfigPort)
+            + record_pass_interest(couple_id: UUID, request: PassInterestRequest): PassInterestResponse
+            - _ensure_allowed(feature_code: str, settings: ConfigSnapshot): None
+        }
+
+        class ShelterReportService {
+            - courses: CourseRepositoryPort
+            - reports: ShelterReportRepositoryPort
+            + <<create>> ShelterReportService(courses: CourseRepositoryPort, reports: ShelterReportRepositoryPort)
+            + report_shelter(course_id: UUID, shelter_id: UUID, request: ShelterReportRequest): ShelterReportResponse
+        }
+
+        class ShelterCheckService {
+            - courses: CourseRepositoryPort
+            - reports: ShelterReportRepositoryPort
+            - photos: PhotoKeyPort
+            - outbox: OutboxPort
+            - operation_logs: OperationLogPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> ShelterCheckService(courses: CourseRepositoryPort, reports: ShelterReportRepositoryPort, photos: PhotoKeyPort, outbox: OutboxPort, operation_logs: OperationLogPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + run_deadline_check(run_id: str): int
+            + get_recheck_list(): ShelterRecheckListResponse
+            + register_recheck(shelter_id: UUID, request: ShelterRecheckRequest, operator_id: str): ShelterRecheckResponse
+            - _sort_items(items: list[ShelterRecheckItem]): list[ShelterRecheckItem]
+            - _course_changed_record(course_id: UUID, region_code: str, reason: CourseChangeReason): OutboxRecord
+            - _measurement_record(shelter: Shelter): OutboxRecord
+        }
+
+        class CourseRegistrationService {
+            - photos: PhotoKeyPort
+            - gpx: GpxParserPort
+            - courses: CourseRepositoryPort
+            - outbox: OutboxPort
+            - operation_logs: OperationLogPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> CourseRegistrationService(photos: PhotoKeyPort, gpx: GpxParserPort, courses: CourseRepositoryPort, outbox: OutboxPort, operation_logs: OperationLogPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + issue_photo_upload_keys(request: PhotoUploadKeyRequest, operator_id: str): PhotoUploadKeyResponse
+            + register_course(gpx_bytes: bytes, request: CourseRegistrationRequest, operator_id: str): CourseRegistrationResponse
+            - _to_draft(request: CourseRegistrationRequest): Course
+            - _to_deficiency(item: Deficiency): CourseDeficiency
+            - _course_changed_record(course: Course): OutboxRecord
+        }
+
+        class DepartureCheckService {
+            - courses: CourseRepositoryPort
+            - weather_cache: WeatherCachePort
+            - config: ConfigPort
+            + <<create>> DepartureCheckService(courses: CourseRepositoryPort, weather_cache: WeatherCachePort, config: ConfigPort)
+            + check_departure(course_id: UUID, bundle_version: int): DepartureCheckResponse
+        }
+
+        class WeatherRefreshService {
+            - courses: CourseRepositoryPort
+            - weather_api: WeatherApiPort
+            - weather_cache: WeatherCachePort
+            - outbox: OutboxPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> WeatherRefreshService(courses: CourseRepositoryPort, weather_api: WeatherApiPort, weather_cache: WeatherCachePort, outbox: OutboxPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + refresh_all(run_id: str): dict[str, int]
+            - _band_changed_record(snapshot: WeatherSnapshot): OutboxRecord
+        }
+
+        class ControlStatusService {
+            - config: ConfigPort
+            - public_data: PublicDataPort
+            - national_park: NationalParkPort
+            - courses: CourseRepositoryPort
+            - outbox: OutboxPort
+            - operation_logs: OperationLogPort
+            - uow: UnitOfWorkPort
+            + <<create>> ControlStatusService(config: ConfigPort, public_data: PublicDataPort, national_park: NationalParkPort, courses: CourseRepositoryPort, outbox: OutboxPort, operation_logs: OperationLogPort, uow: UnitOfWorkPort)
+            + refresh_all(run_id: str): dict[str, int]
+            + register_control_check(course_id: UUID, request: ControlCheckRequest, operator_id: str): ControlCheckResponse
+            - _fetch_sources(settings: ConfigSnapshot): list[SourceFetchResult]
+            - _course_changed_record(course: Course): OutboxRecord
+        }
+
+        class BundlePublishService {
+            - courses: CourseRepositoryPort
+            - config: ConfigPort
+            - bundles: BundleStoragePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> BundlePublishService(courses: CourseRepositoryPort, config: ConfigPort, bundles: BundleStoragePort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + process_inner_events(limit: int): int
+            + publish_course_bundle(record: OutboxRecord): int
+            + publish_config_bundle(record: OutboxRecord): int
+            - _build_course_bundle(course: Course, sunset_table: dict[date, time], version: int): CourseBundle
+            - _candidates_record(region_code: str, candidate_version: int, candidates: list[Course]): OutboxRecord
+        }
+
+        class RecommendationViewService {
+            - processed: ProcessedEventPort
+            - views: RecommendationViewPort
+            - uow: UnitOfWorkPort
+            + <<create>> RecommendationViewService(processed: ProcessedEventPort, views: RecommendationViewPort, uow: UnitOfWorkPort)
+            + handle_recommendation_computed(event: RecommendationComputedEvent): bool
+            + handle_recommendation_deleted(event: RecommendationDeletedEvent): bool
+            + handle_reason_sentence_published(event: ReasonSentencePublishedEvent): bool
+            - _to_view(event: RecommendationComputedEvent): RecommendationView
+            - _to_sentence(event: ReasonSentencePublishedEvent): ReasonSentence
+        }
+
+        class CourseLikeService {
+            - processed: ProcessedEventPort
+            - courses: CourseRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> CourseLikeService(processed: ProcessedEventPort, courses: CourseRepositoryPort, uow: UnitOfWorkPort)
+            + handle_course_liked(event: CourseLikedEvent): bool
+        }
+
+        class CoupleDataCleanupService {
+            - processed: ProcessedEventPort
+            - views: RecommendationViewPort
+            - saved: SavedCourseRepositoryPort
+            - interests: InterestRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> CoupleDataCleanupService(processed: ProcessedEventPort, views: RecommendationViewPort, saved: SavedCourseRepositoryPort, interests: InterestRepositoryPort, uow: UnitOfWorkPort)
+            + handle_consent_withdrawn(event: CoupleConsentWithdrawnEvent): bool
+            - _should_delete_interests(withdrawal_type: WithdrawalType): bool
+        }
+
+        class RetentionCleanupService {
+            - retention: RetentionPort
+            - config: ConfigPort
+            + <<create>> RetentionCleanupService(retention: RetentionPort, config: ConfigPort)
+            + purge(now: datetime): dict[str, int]
+            - _load_policy(): RetentionPolicy
+        }
+
+        class EventRelayService {
+            - outbox: OutboxPort
+            - publisher: EventPublisherPort
+            - config: ConfigPort
+            + <<create>> EventRelayService(outbox: OutboxPort, publisher: EventPublisherPort, config: ConfigPort)
+            + relay_pending(limit: int): int
+            - _max_attempts(): int
+        }
+    }
+}
+
+' ════════════════════════════ infrastructure ════════════════════════════
+package "course.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + db_dsn: str
+        + db_password: str
+        + member_base_url: str
+        + member_timeout_seconds: float
+        + kma_base_url: str
+        + kma_service_key: str
+        + public_data_base_url: str
+        + public_data_service_key: str
+        + national_park_base_url: str
+        + photo_bucket: str
+        + photo_key_ttl_seconds: int
+        + bundle_bucket: str
+        + cdn_distribution_id: str
+        + broker_topic: str
+        + config_store_url: str
+        + config_cache_ttl_seconds: int
+        + breaker_failure_threshold: int
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class MariaDbUnitOfWork {
+        - session_factory: Callable
+        - current: ContextVar
+        + <<create>> MariaDbUnitOfWork(session_factory: Callable)
+        + transaction(): AbstractContextManager[None]
+        + current_session(): object
+    }
+
+    class MemberHttpClient {
+        - base_url: str
+        - timeout_seconds: float
+        - client_factory: Callable
+        - breaker: object
+        + <<create>> MemberHttpClient(base_url: str, timeout_seconds: float, client_factory: Callable)
+        + get_walking_condition(couple_id: UUID): WalkingCondition | None
+    }
+
+    class MariaDbCourseRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbCourseRepository(session_factory: Callable)
+        + find_region_courses(region_code: str): list[Course]
+        + find_course(course_id: UUID): Course | None
+        + find_courses(course_ids: list[UUID]): list[Course]
+        + find_courses_by_name(course_name: str): list[Course]
+        + find_control_targets(): list[Course]
+        + find_shelter(shelter_id: UUID): Shelter | None
+        + find_all_shelters(): list[Shelter]
+        + find_overdue_shelters(): list[Shelter]
+        + find_latest_daily_check(): DailyShelterCheck | None
+        + find_public_trail_infos(region_code: str): list[PublicTrailInfo]
+        + find_weather_grids(): list[WeatherGrid]
+        + get_region_candidate_version(region_code: str): int
+        + save_course(course: Course): None
+        + save_shelter(shelter: Shelter): None
+        + mark_shelters_rechecking(shelter_ids: list[UUID]): None
+        + save_daily_check(result: DailyShelterCheck): None
+        + save_source_refresh(results: list[SourceFetchResult]): None
+        + save_control(course_id: UUID, control: CourseControl): None
+        + add_manual_control_check(check: ManualControlCheck): None
+        + update_bundle_version(course_id: UUID, version: int): None
+        + increment_region_candidate_version(region_code: str): int
+        + increment_like_count(course_id: UUID): None
+    }
+
+    class MariaDbWeatherGridRepository {
+        - session_factory: Callable
+        - local_cache: dict[str, WeatherSnapshot]
+        - local_ttl_seconds: int
+        + <<create>> MariaDbWeatherGridRepository(session_factory: Callable, local_ttl_seconds: int)
+        + get_weather(region_code: str): WeatherSnapshot | None
+        + save_weather(snapshot: WeatherSnapshot): None
+    }
+
+    class KmaWeatherGateway {
+        - base_url: str
+        - service_key: str
+        - client_factory: Callable
+        - breaker: object
+        + <<create>> KmaWeatherGateway(base_url: str, service_key: str, client_factory: Callable)
+        + fetch_weather(grid: WeatherGrid, timeout_seconds: float, max_retries: int): WeatherObservation
+        - _to_observation(raw: dict[str, object]): WeatherObservation
+    }
+
+    class MariaDbRecommendationViewRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRecommendationViewRepository(session_factory: Callable)
+        + find_view(pseudonym_id: str, region_code: str): RecommendationView | None
+        + replace_view(view: RecommendationView): None
+        + delete_views(pseudonym_id: str): int
+        + find_sentences(keys: list[SentenceComboKey]): list[ReasonSentence]
+        + find_sentence(key: SentenceComboKey): ReasonSentence | None
+        + save_sentence(sentence: ReasonSentence): None
+    }
+
+    class MariaDbSavedCourseRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbSavedCourseRepository(session_factory: Callable)
+        + upsert(saved: SavedCourse): SavedCourse
+        + find_by_couple(couple_id: UUID): list[SavedCourse]
+        + delete_by_couple(couple_id: UUID): int
+    }
+
+    class MariaDbInterestRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbInterestRepository(session_factory: Callable)
+        + add_if_absent(interest: PassInterest): bool
+        + delete_by_couple(couple_id: UUID): int
+    }
+
+    class MariaDbShelterReportRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbShelterReportRepository(session_factory: Callable)
+        + record_report(shelter_id: UUID, report_type: ReportType, report_id: UUID, reported_at: datetime): ShelterReportGroup
+        + find_pending_groups(): list[ShelterReportGroup]
+        + resolve_groups(shelter_id: UUID, group_ids: list[UUID], operator_id: str, resolved_at: datetime): int
+    }
+
+    class PhotoStorageGateway {
+        - bucket: str
+        - key_ttl_seconds: int
+        - client_factory: Callable
+        + <<create>> PhotoStorageGateway(bucket: str, key_ttl_seconds: int, client_factory: Callable)
+        + issue_upload_keys(file_count: int, content_type: str): list[PhotoUploadKey]
+        + find_missing(photo_keys: list[str]): list[str]
+    }
+
+    class GpxFileParser {
+        - parser_factory: Callable
+        + <<create>> GpxFileParser(parser_factory: Callable)
+        + parse(gpx_bytes: bytes): RouteInfo | None
+    }
+
+    class MariaDbOperationLogRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbOperationLogRepository(session_factory: Callable)
+        + append(log: OperationLog): None
+    }
+
+    class MariaDbRetentionRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRetentionRepository(session_factory: Callable)
+        + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+    }
+
+    class PublicDataPortalGateway {
+        - base_url: str
+        - service_key: str
+        - client_factory: Callable
+        - breaker: object
+        + <<create>> PublicDataPortalGateway(base_url: str, service_key: str, client_factory: Callable)
+        + fetch_fire_restrictions(timeout_seconds: float, max_retries: int): SourceFetchResult
+        - _to_result(raw: dict[str, object]): SourceFetchResult
+    }
+
+    class NationalParkGateway {
+        - base_url: str
+        - client_factory: Callable
+        - breaker: object
+        + <<create>> NationalParkGateway(base_url: str, client_factory: Callable)
+        + fetch_trail_controls(timeout_seconds: float, max_retries: int): SourceFetchResult
+        - _to_result(raw: dict[str, object]): SourceFetchResult
+    }
+
+    class CdnBundleStorage {
+        - bucket: str
+        - distribution_id: str
+        - client_factory: Callable
+        - max_bundle_bytes: int
+        + <<create>> CdnBundleStorage(bucket: str, distribution_id: str, client_factory: Callable, max_bundle_bytes: int)
+        + publish_course_bundle(bundle: CourseBundle): int
+        + publish_config_bundle(bundle: ConfigBundle): int
+        - _update_manifest(entry: dict[str, object]): None
+    }
+
+    class MariaDbOutboxRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbOutboxRepository(session_factory: Callable)
+        + append(record: OutboxRecord): None
+        + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+        + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+        + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+    }
+
+    class MariaDbProcessedEventRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbProcessedEventRepository(session_factory: Callable)
+        + is_processed(event_id: UUID): bool
+        + mark_processed(event_id: UUID, event_type: str): None
+    }
+
+    class BrokerEventPublisher {
+        - topic: str
+        - client_factory: Callable
+        + <<create>> BrokerEventPublisher(topic: str, client_factory: Callable)
+        + publish(record: OutboxRecord): None
+    }
+
+    class ConfigStoreReader {
+        - client_factory: Callable
+        - cache_ttl_seconds: int
+        - last_snapshot: ConfigSnapshot | None
+        + <<create>> ConfigStoreReader(client_factory: Callable, cache_ttl_seconds: int)
+        + get_snapshot(keys: list[str]): ConfigSnapshot
+    }
+}
+
+' ════════════════════════════ presentation ════════════════════════════
+package "course.app.presentation" {
+    class api <<module>> {
+        + create_app(services: CourseServices | None): FastAPI
+        - _get_services(): CourseServices
+    }
+
+    class CourseRouter <<module>> {
+        + get_main_recommendations(request: Request): RecommendationResponse
+        + get_saved_courses(request: Request): SavedCourseListResponse
+        + record_pass_interest(request: Request, body: PassInterestRequest): PassInterestResponse
+        + get_course_detail(request: Request, course_id: UUID): CourseDetailResponse
+        + save_course(request: Request, course_id: UUID, body: SaveCourseRequest): SaveCourseResponse
+        + report_shelter(request: Request, course_id: UUID, shelter_id: UUID, body: ShelterReportRequest): ShelterReportResponse
+        - _read_couple_id(request: Request): UUID
+        - _read_person_id(request: Request): str
+    }
+
+    class AdminCourseRouter <<module>> {
+        + issue_photo_upload_keys(request: Request, body: PhotoUploadKeyRequest): PhotoUploadKeyResponse
+        + register_course(request: Request, gpx_file: UploadFile, payload: str): CourseRegistrationResponse
+        + register_control_check(request: Request, course_id: UUID, body: ControlCheckRequest): ControlCheckResponse
+        + get_shelter_recheck_list(request: Request): ShelterRecheckListResponse
+        + register_shelter_recheck(request: Request, shelter_id: UUID, body: ShelterRecheckRequest): ShelterRecheckResponse
+        - _read_operator_id(request: Request): str
+        - _read_gpx_bytes(gpx_file: UploadFile, max_bytes: int): bytes
+    }
+
+    class InternalCourseRouter <<module>> {
+        + check_departure(request: Request, course_id: UUID, bundle_version: int): DepartureCheckResponse
+        - _verify_caller_service(request: Request): None
+    }
+
+    class error_handlers <<module>> {
+        + resolve_trace_id(request: Request): str
+        + add_request_id_header(request: Request, call_next: Callable): Response
+        + handle_course_error(request: Request, exc: CourseError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+        + register_error_handlers(app: FastAPI): None
+    }
+
+    class CourseEventConsumer <<module>> {
+        + handle_message(message: dict[str, object], services: CourseServices | None): None
+        - _parse_event(message: dict[str, object]): EventEnvelope
+    }
+
+    class ScheduledJobs <<module>> {
+        + run_weather_refresh(run_id: str, services: CourseServices | None): dict[str, int]
+        + run_control_refresh(run_id: str, services: CourseServices | None): dict[str, int]
+        + run_shelter_deadline_check(run_id: str, services: CourseServices | None): int
+        + run_retention_cleanup(run_id: str, services: CourseServices | None): dict[str, int]
+    }
+
+    class OutboxRelayWorker <<module>> {
+        + run_once(services: CourseServices | None): int
+    }
+}
+
+' ════════════════════════════ bootstrap ════════════════════════════
+package "course.app" {
+    class CourseServices <<dataclass>> {
+        + recommendation: RecommendationService
+        + course_detail: CourseDetailService
+        + saved_course: SavedCourseService
+        + interest: InterestService
+        + shelter_report: ShelterReportService
+        + shelter_check: ShelterCheckService
+        + registration: CourseRegistrationService
+        + departure_check: DepartureCheckService
+        + weather_refresh: WeatherRefreshService
+        + control_status: ControlStatusService
+        + bundle_publish: BundlePublishService
+        + recommendation_view: RecommendationViewService
+        + course_like: CourseLikeService
+        + couple_cleanup: CoupleDataCleanupService
+        + event_relay: EventRelayService
+        + retention_cleanup: RetentionCleanupService
+    }
+
+    class bootstrap <<module>> {
+        + create_services(): CourseServices
+    }
+}
+
+' ════════════════════════════ Note ════════════════════════════
+
+note top of CourseError
+  계층 공통 오류(common-base ServiceError 모양). presentation이 ErrorResponse로 바꿈
+  - code · status_code는 course yaml 값만: INVALID_REQUEST 400 · PAST_DATE_NOT_ALLOWED 400 ·
+    SOURCE_NOT_IN_COURSE 400 · UNAUTHORIZED 401 · FORBIDDEN 403 · COURSE_NOT_FOUND 404 ·
+    SHELTER_NOT_FOUND 404 · FILE_TOO_LARGE 413 · PHOTO_REQUIRED 422 · COURSE_VALIDATION_FAILED 422 ·
+    INTERNAL_ERROR 500 · DEPENDENCY_UNAVAILABLE 503
+  - extra["deficiencies"]: COURSE_VALIDATION_FAILED일 때 list[CourseDeficiency]
+end note
+
+note bottom of ErrorResponse
+  오류 응답 통일(클로니 결정 ②): code · message · details · trace_id 모두 필수
+  - details: 칸별 오류(없으면 빈 목록), trace_id = X-Request-Id 값
+  - CourseValidationErrorResponse = ErrorResponse 4필드 + deficiencies(yaml allOf)
+  - 모든 응답(성공 포함)에 X-Request-Id 헤더(error_handlers.add_request_id_header)
+end note
+
+note bottom of OutboxRecord
+  course가 쓰는 channel
+  - SERVICE_EVENT: E-3 CourseCandidatesPublished · E-4 WeatherBandChanged ·
+    측정 사건(NFR-COMM-080a · 080b) → EventRelayService가 발행
+  - INNER_EVENT: CourseChanged(course_id · region_code · reason: CourseChangeReason) ·
+    ConfigChanged → BundlePublishService가 처리
+  - DELIVERY_JOB: 쓰지 않음
+end note
+
+note right of UnitOfWorkPort
+  업무 저장 + 아웃박스 append(+ 구독 시 mark_processed)를 한 DB 트랜잭션으로 묶는 계약(클로니 결정 ①)
+  transaction
+  - 입력 전제: with 블록 안에서 부른 DB 포트(CourseRepositoryPort · RecommendationViewPort ·
+    SavedCourseRepositoryPort · InterestRepositoryPort · ShelterReportRepositoryPort ·
+    OperationLogPort · OutboxPort · ProcessedEventPort · WeatherCachePort 저장)만 묶임
+  - 반환값: 컨텍스트 관리자(값 없음)
+  - 부수효과: 정상 종료면 커밋, 예외면 롤백 후 예외를 그대로 다시 던짐. 중첩 호출은 바깥 트랜잭션에 합류
+  - 예외: DB 연결 실패는 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+  - 바깥 호출(기상청 · 사진 저장소 · CDN · 브로커)은 블록 밖에서 함
+end note
+
+note right of MemberQueryPort
+  부부 걷기 조건을 회원 서비스(동기 S-1)에서 읽는 계약(읽기 전용, 코스 DB에 복제 안 함)
+  get_walking_condition
+  - 입력 전제: couple_id는 Gateway 클레임 값
+  - 반환값: WalkingCondition. 제한 1초 초과 · 차단기 열림 · 5xx면 None(재시도 없음)
+  - 예외: 내지 않음(호출 쪽이 None으로 기본 조건 · 가장 보수적 단계 적용)
+  - 부수효과: 차단기 상태 갱신
+end note
+
+note right of CourseRepositoryPort
+  코스 모델(공공 정보 + 운영자 확인 값)을 course_db에서 읽고 쓰는 계약
+  - find_*: 없으면 None · 빈 목록. find_region_courses는 status=REGISTERED만, 쉼터 · 통제 · 좋아요 수 포함
+  - find_control_targets: 통제 정보 출처 목록이 있는 등록 코스 전체(출처별 마지막 성공 시각 · 수기 확인 값 포함)
+  - get_region_candidate_version: 지역 후보 판 번호(없으면 0)
+  - save_* · mark_* · add_* · update_* · increment_*: UnitOfWorkPort.transaction 안에서 호출
+  - increment_region_candidate_version: 1 올린 새 판 번호 반환(행 잠금)
+  - save_source_refresh: 성공한 출처의 마지막 성공 시각 · 이용 조건 유형만 기록
+  - 예외: DB 연결 실패는 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+end note
+
+note right of WeatherCachePort
+  지역 대표 격자의 날씨 저장값을 읽고 쓰는 계약(Cache-Aside)
+  get_weather
+  - 반환값: 마지막 저장값(유효 시간 판단은 하지 않음). 없으면 None
+  - 부수효과: 프로세스 안 짧은 캐시 확인 뒤 DB 읽기
+  save_weather
+  - 부수효과: 지역 저장값 덮어쓰기 + 프로세스 안 캐시 갱신
+end note
+
+note right of WeatherApiPort
+  기상청 단기예보 · 특보를 우리 날씨 모델로 바꿔 받는 계약(ACL)
+  fetch_weather
+  - 입력 전제: 화면 경로는 남은 마감(최대 3초) · max_retries=0, 정기 작업은 3초 · 재시도 2회
+  - 반환값: WeatherObservation(기상청 원본 필드 없음)
+  - 예외: 시간 초과 · 실패 · 차단기 열림이면 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+  - 부수효과: 차단기 상태 갱신
+end note
+
+note right of RecommendationViewPort
+  AI 추천 결과 사본(Materialized View)과 이유 문장 사본을 읽고 쓰는 계약
+  - find_view: 가명 번호 · 지역 사본(순위 · computed_at · candidate_version). 없으면 None
+  - replace_view: 그 가명 번호 · 지역 사본을 통째로 교체(트랜잭션 안)
+  - delete_views: 가명 번호의 모든 지역 사본 삭제, 지운 수 반환(없어도 0, 오류 없음)
+  - find_sentences · find_sentence: 조합 키 문장. 없는 키는 결과에서 빠짐 · None
+  - save_sentence: 같은 키면 덮어쓰기, 없으면 추가. 새것 판단은 호출 쪽(sentence_rules)
+  - 사본에는 안전 판단을 맡기지 않음(읽는 쪽이 안전 필터 재적용)
+end note
+
+note right of SavedCourseRepositoryPort
+  부부 단위로 담은 길을 저장하는 계약
+  - upsert: (couple_id, course_id) 고유 키. 있으면 planned_date · saved_at만 바꿈(멱등), 저장된 값 반환
+  - find_by_couple: 없으면 빈 목록
+  - delete_by_couple: 지운 수 반환(트랜잭션 안)
+end note
+
+note right of InterestRepositoryPort
+  이용권 기능 관심 기록 계약
+  - add_if_absent: (couple_id, feature_code) 고유 키. 새로 넣으면 True, 이미 있으면 False(오류 없음)
+  - delete_by_couple: 지운 수 반환(트랜잭션 안)
+end note
+
+note right of ShelterReportRepositoryPort
+  쉼터 현장 제보 계약(부부 번호를 남기지 않음)
+  record_report
+  - 부수효과: report_id를 이미 받았으면 아무것도 안 함(재전송 멱등). 같은 쉼터 · 같은 종류
+    처리 전 묶음이 있으면 report_count + 1, 없으면 새 묶음 추가
+  - 반환값: 반영된 제보 묶음
+  find_pending_groups: 처리 전 묶음 전체(없으면 빈 목록)
+  resolve_groups: 그 쉼터의 묶음만 처리 완료 표시, 바꾼 수 반환(트랜잭션 안)
+end note
+
+note right of PhotoKeyPort
+  사진 저장소 올리기 열쇠(Valet Key) 계약
+  - issue_upload_keys: 파일 하나 범위 · 짧은 기한 서명 주소를 file_count개 반환
+  - find_missing: 저장소에 없는 사진 키 목록(모두 있으면 빈 목록)
+  - 예외: 저장소 멈춤 · 차단기 열림이면 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+end note
+
+note right of GpxParserPort
+  걸은 경로 파일(GPX) 해석 계약
+  parse
+  - 입력 전제: 5MB 이하(presentation에서 413 처리)
+  - 반환값: 경로 선 · 출발점 · 거리 · 오르막 정도. 형식이 틀리면 None(호출 쪽이 GPX_INVALID로 기록)
+  - 부수효과: 없음
+end note
+
+note right of OperationLogPort
+  운영자 조작 기록 계약(AFR-COMM-010)
+  append
+  - 부수효과: 덧붙이기만(수정 · 삭제 없음). 업무 저장과 같은 트랜잭션 안에서 호출
+  - 탈락한 등록 시도도 기록(단독 트랜잭션)
+end note
+
+note right of PublicDataPort
+  공공데이터 포털(산림청 계열 산불 입산통제) 조회 계약(ACL)
+  fetch_fire_restrictions
+  - 반환값: 통제 중인 구역 코드 목록 + 공공누리 유형 · 기관명(원본 필드 없음)
+  - 예외: 실패 · 재시도 소진 · 차단기 열림이면 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+  - 부수효과: 차단기 상태 갱신
+end note
+
+note right of NationalParkPort
+  국립공원 탐방로 통제 조회 계약(ACL)
+  fetch_trail_controls
+  - 반환값 · 예외 · 부수효과: PublicDataPort와 같은 모양(출처만 NATIONAL_PARK_TRAIL)
+  - 한 출처 실패가 다른 출처 갱신을 막지 않음(호출 쪽이 출처별로 따로 잡음)
+end note
+
+note right of BundleStoragePort
+  휴대폰이 CDN에서 받는 코스 · 설정 묶음 발행 계약
+  publish_course_bundle · publish_config_bundle
+  - 입력 전제: version은 현재 판 + 1
+  - 반환값: 발행한 판 번호
+  - 부수효과: 압축 뒤 판 번호 파일 저장(같은 판 덮어써도 결과 같음) → 목록 파일 갱신 · 목록 캐시만 비움
+  - 예외: 압축본 5MB 초과(NFR-P08) · 저장 실패면 CourseError(503 계열). 호출 쪽은 보냄 표시를 하지 않음
+end note
+
+note right of OutboxPort
+  common-base 표준 계약 그대로
+  - append: 업무 저장과 같은 트랜잭션 안. event_id 중복이면 추가 안 함
+  - fetch_pending: channel별 PENDING을 occurred_at 순 최대 limit건, 꺼낸 행 잠금
+  - mark_sent / mark_failed(give_up): 보냄 · 재시도 · 포기 기록
+end note
+
+note right of ProcessedEventPort
+  common-base 표준 계약 그대로(최소 한 번 전달 · 순서 보장 없음 전제)
+  - is_processed: 읽기 전용
+  - mark_processed: 사건 반영과 같은 트랜잭션 안, 중복이면 무시
+  - 새것 판단(computed_at · generated_at 비교)은 domain 규칙이 맡음
+end note
+
+note right of EventPublisherPort
+  common-base 표준 계약 그대로
+  - publish: SERVICE_EVENT만, 봉투 + payload snake_case JSON 1건(최소 한 번)
+  - 예외: 실패면 CourseError(503 계열), 호출 쪽은 mark_sent 안 함
+end note
+
+note right of ConfigPort
+  common-base 표준 계약 그대로(읽기 전용, 프로세스 안 짧은 캐시)
+  - course 설정 키: 체력 단계 가중치 · 체력별 거리 · 경사 한도 · 통제 정보 기준 3일 ·
+    산불조심기간 · 날씨 유효 시간 3시간 · 사본 오래됨 기준(A-12) · 쉼터 확인 기한 6개월 ·
+    쉴곳 사이 최대 40분 · 이용권 기능 허용 목록 · 통제 갱신 주기 · 휴대폰용 설정값 · 중계 최대 시도 횟수
+  - 예외: 한 번도 못 읽었으면 CourseError(503)
+end note
+
+note bottom of RecommendationService
+  메인 추천 흐름(course-메인추천조회, LLM · AI 서비스 호출 0회, 마감 3초)
+  1. member.get_walking_condition → None이면 기본 조건 + fallback MEMBER_UNAVAILABLE(사본 조회 생략)
+  2. 지역 없음 → status REGION_REQUIRED
+  3. courses.find_region_courses → safety_rules.filter_safe_courses(약한 쪽 기준)
+  4. weather_cache → 없거나 유효 시간 지남이면 weather_api(남은 마감, 재시도 0) → save_weather
+  5. views.find_view → ranking_rules.find_view_fallback(오래됨 · 판 번호 낮음)
+     → 사용 가능하면 apply_view_order(필터 통과분에만), 아니면 order_by_rules
+  6. 카드별 sentence_rules.choose_sentence(사본 순위의 sentence_type=TEMPLATE은 비교 묶음 틀)
+  7. 통과 0개 → NO_MATCHING_COURSE, 특보 → weather.has_severe_warning
+  8. uow.transaction 안 outbox.append(측정 사건: 가명 번호 · 순위 · 문장 종류 · 까닭)
+end note
+
+note bottom of RecommendationViewService
+  사본 저장(course-추천결과사본저장). 사건마다 processed.is_processed 먼저 확인
+  - E-7: ranking_rules.is_newer_view = computed_at이 늦은 쪽이 이김(클로니 결정 ③).
+    candidate_version은 여기서 비교하지 않고 메인 조회 때 '오래됨' 판정(find_view_fallback)에만 씀.
+    새것이면 replace_view + mark_processed, 아니면 mark_processed만(한 트랜잭션)
+  - E-8: delete_views + mark_processed
+  - E-9: sentence_rules.is_newer_sentence(generated_at) 일 때만 save_sentence, 늘 mark_processed
+  - 반환값: 반영했으면 True, 이미 처리 · 옛것이면 False
+end note
+
+note bottom of BundlePublishService
+  안쪽 사건 처리(course-코스묶음발행)
+  - process_inner_events: outbox.fetch_pending(INNER_EVENT) → event_type별
+    CourseChanged → publish_course_bundle, ConfigChanged → publish_config_bundle. 처리 건수 반환
+  - publish_course_bundle: find_course → sun_rules.calculate_sunset_table → _build_course_bundle
+    (이용 불가 화장실 제외) → bundles.publish_course_bundle → 트랜잭션 안
+    update_bundle_version · 지역 후보(safety_rules.filter_region_candidates) · increment_region_candidate_version ·
+    outbox.append(E-3) · outbox.mark_sent(안쪽 사건)
+  - 발행 실패면 mark_sent를 하지 않아 다음 주기에 다시 함
+end note
+
+note bottom of ControlStatusService
+  통제 정보(course-통제정보정기갱신)
+  - refresh_all: 출처별 따로 조회(한 출처 실패 → 그 출처 마지막 성공값 유지) →
+    control_rules.is_allowed_license(상업 금지 · 변경 금지 유형 제외) → apply_fetch_result →
+    decide_control_status → 한 트랜잭션: save_source_refresh · save_control · 바뀐 코스마다 CourseChanged
+  - register_control_check: 출처가 코스 출처 목록 밖이면 CourseError(SOURCE_NOT_IN_COURSE, 400) →
+    apply_manual_check · decide_control_status → 한 트랜잭션: add_manual_control_check · save_control ·
+    (바뀌면) CourseChanged · operation_logs.append
+end note
+
+note bottom of CoupleDataCleanupService
+  E-2 반영(course-부부정보삭제), 한 트랜잭션
+  - views.delete_views(가명 번호) · saved.delete_by_couple(부부 번호)
+  - _should_delete_interests: WITHDRAWAL · DELETION이면 이용권 관심도 삭제,
+    OPTIONAL_CONSENT_WITHDRAWAL 등 철회는 동의 항목 기준(가정: 위치 · 체력 철회는 유지)
+  - processed.mark_processed
+end note
+
+note right of MariaDbUnitOfWork
+  ContextVar에 현재 세션을 둠. DB 어댑터의 session_factory는
+  bootstrap이 current_session으로 묶어 같은 트랜잭션을 공유함
+end note
+
+note bottom of CourseRouter
+  경로 함수 ↔ API(공개, Gateway 클레임 부부 번호 · 사람 번호)
+  get_main_recommendations: GET /courses/recommendations
+  get_saved_courses: GET /courses/saved
+  record_pass_interest: POST /courses/interests
+  get_course_detail: GET /courses/{course_id}
+  save_course: PUT /courses/{course_id}/saved
+  report_shelter: POST /courses/{course_id}/shelters/{shelter_id}/reports
+  - 클레임 누락 → UNAUTHORIZED 401. 업무 판단 없음
+end note
+
+note bottom of AdminCourseRouter
+  경로 함수 ↔ API(운영자, 역할 '코스 관리')
+  issue_photo_upload_keys: POST /admin/photos/upload-keys
+  register_course: POST /admin/courses (multipart: gpx_file + payload JSON → CourseRegistrationRequest 검증)
+  register_control_check: POST /admin/courses/{course_id}/control-checks
+  get_shelter_recheck_list: GET /admin/shelters/recheck-list
+  register_shelter_recheck: POST /admin/shelters/{shelter_id}/rechecks
+  - 5MB 초과 경로 파일 → FILE_TOO_LARGE 413
+end note
+
+note bottom of InternalCourseRouter
+  check_departure: GET /internal/courses/{course_id}/departure-check (S-2, 나들이만 허용, 다른 호출 서비스 403)
+end note
+
+note bottom of CourseEventConsumer
+  구독 작업자(API 프로세스와 따로). 봉투 검증(모르는 schema_version → 예외 → 대기열 재전달)
+  - CoupleConsentWithdrawn(E-2) → couple_cleanup.handle_consent_withdrawn
+  - CourseLiked(E-6) → course_like.handle_course_liked
+  - RecommendationComputed(E-7) · RecommendationDeleted(E-8) · ReasonSentencePublished(E-9)
+    → recommendation_view.handle_*
+  - 정상 종료 = 확인 응답, 예외 = 확인 응답 안 함(정해진 횟수 넘으면 실패 대기열 · 경보, NFR-V06)
+end note
+
+note bottom of ScheduledJobs
+  스케줄 진입점(Scheduler Agent Supervisor, 같은 run_id 재실행 결과 같음)
+  - run_weather_refresh → weather_refresh.refresh_all(새벽 첫 실행 포함)
+  - run_control_refresh → control_status.refresh_all(평소 하루 1번, 산불조심기간 · 특보일 2 ~ 4번)
+  - run_shelter_deadline_check → shelter_check.run_deadline_check(매일)
+  - run_retention_cleanup → retention_cleanup.purge(매일 밤, 보관 기간 정리, common-base 표준)
+end note
+
+note right of RetentionPort
+  보관 기간 정리 계약(common-base 표준 포트, 클로니 결정 E)
+  purge_expired
+  - 입력 전제: policy는 설정값(제보 묶음 처리 뒤 1년 · 일일 점검 2년 · 수기 통제 확인 2년 · 조작 기록 2년 이상 ·
+    아웃박스 SENT 7일 · FAILED 처리 뒤 7일 · 처리한 사건 30일, 데이터 설계 CD-6). now는 UTC
+  - 반환값: 표별 삭제 건수
+  - 대상: shelter_report_group(처리된 것) · daily_shelter_check · manual_control_check · operation_log ·
+    outbox · processed_event. 사본 표 · 코스 모델은 대상 아님(사건 · 상태 값으로 관리)
+  - operation_log는 추가 전용: 기간 지난 행 DELETE만, UPDATE 없음(계정 권한은 물리 설계)
+  - 부수효과: 표별 짧은 트랜잭션으로 묶음 삭제. 같은 now로 다시 실행해도 결과 같음(멱등)
+  - 예외: DB 연결 실패는 CourseError(DEPENDENCY_UNAVAILABLE, 503)
+end note
+
+note bottom of OutboxRelayWorker
+  중계 진입점: bundle_publish.process_inner_events(INNER_EVENT) → event_relay.relay_pending(SERVICE_EVENT)
+end note
+
+' ════════════════════════════ 관계 ════════════════════════════
+
+' domain 안
+Course *-- CourseSegment
+Course *-- Shelter
+Course *-- CourseControl
+Course o-- LicenseInfo
+Course --> CourseStatus
+Course --> MeasuredValue
+Course --> GeoLocation
+CourseSegment *-- Checkpoint
+Shelter *-- AccessPath
+Shelter --> ShelterType
+Shelter --> ShelterAvailability
+Shelter --> ShelterCheckStatus
+CourseControl *-- ControlSource
+CourseControl --> ControlStatus
+ControlSource --> ControlSourceType
+ControlSource --> CheckMethod
+MeasuredValue --> VerificationStatus
+SourceFetchResult --> LicenseInfo
+PublicTrailInfo --> LicenseInfo
+Deficiency --> DeficiencyReason
+WalkingCondition --> FitnessLevel
+WeatherSnapshot --> WeatherBand
+WeatherSnapshot --> WarningType
+RecommendationView *-- RankedEntry
+RankedEntry --> SentenceComboKey
+ReasonSentence --> SentenceComboKey
+ReasonSentence --> SentenceType
+ReasonSentence --> TemplateReason
+ShelterReportGroup --> ReportType
+DepartureDecision --> DepartureBlockReason
+safety_rules ..> SafetyPolicy
+safety_rules ..> DepartureDecision
+ranking_rules ..> RecommendationView
+ranking_rules ..> FallbackReason
+sentence_rules ..> ReasonSentence
+sentence_rules ..> SentenceChoice
+shelter_rules ..> Shelter
+control_rules ..> SourceFetchResult
+control_rules ..> ManualControlCheck
+registration_rules ..> Deficiency
+registration_rules ..> RouteInfo
+registration_rules ..> PublicTrailInfo
+weather_rules ..> WeatherObservation
+weather_rules ..> WeatherSnapshot
+weather_rules ..> WeatherStatus
+sun_rules ..> GeoLocation
+walk_time_rules ..> Course
+saved_course_rules ..> SavedCourse
+
+' application models 안
+CourseError --|> Exception
+CourseError o-- ErrorDetail
+ErrorResponse o-- ErrorDetail
+CourseValidationErrorResponse o-- CourseDeficiency
+CourseValidationErrorResponse ..> ErrorResponse : 같은 4필드 + deficiencies
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope : to_envelope
+RecommendationResponse *-- RecommendationCard
+RecommendationResponse *-- WeatherNotice
+CourseDetailResponse *-- CourseSummary
+CourseDetailResponse *-- ShelterItem
+CourseDetailResponse *-- ControlNotice
+CourseDetailResponse *-- DataAttribution
+CourseDetailResponse *-- PassFeatureGuide
+CourseSummary *-- ConfirmedFacts
+CourseSummary --> MeasuredNumber
+ShelterItem --> GeoPoint
+ControlNotice *-- ControlSourceStatus
+PassFeatureGuide *-- PassFeature
+SavedCourseListResponse *-- SavedCourseItem
+SavedCourseItem *-- ControlAlert
+PhotoUploadKeyResponse *-- PhotoUploadKey
+CourseRegistrationRequest *-- CourseSegmentInput
+CourseRegistrationRequest *-- ShelterInput
+CourseRegistrationRequest *-- ControlSourceInput
+CourseSegmentInput *-- CheckpointInput
+ShelterInput *-- AccessPathInput
+ShelterRecheckListResponse *-- ShelterRecheckItem
+ShelterRecheckItem *-- PendingShelterReport
+DepartureCheckResponse *-- SourceCheckTime
+CourseCandidatesPublishedEvent --|> EventEnvelope
+CourseCandidatesPublishedEvent *-- CourseCandidate
+WeatherBandChangedEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+CourseLikedEvent --|> EventEnvelope
+RecommendationComputedEvent --|> EventEnvelope
+RecommendationComputedEvent *-- RankedCourse
+RecommendationComputedEvent *-- InputVersion
+RankedCourse *-- SentenceKey
+RecommendationDeletedEvent --|> EventEnvelope
+ReasonSentencePublishedEvent --|> EventEnvelope
+ReasonSentencePublishedEvent *-- SentenceKey
+ReasonSentencePublishedEvent --> TemplateReason
+CoupleConsentWithdrawnEvent --> WithdrawalType
+
+' 포트 → 타입
+MemberQueryPort ..> WalkingCondition
+CourseRepositoryPort ..> Course
+CourseRepositoryPort ..> DailyShelterCheck
+CourseRepositoryPort ..> ManualControlCheck
+WeatherCachePort ..> WeatherSnapshot
+WeatherApiPort ..> WeatherObservation
+WeatherApiPort ..> WeatherGrid
+RecommendationViewPort ..> RecommendationView
+RecommendationViewPort ..> ReasonSentence
+SavedCourseRepositoryPort ..> SavedCourse
+InterestRepositoryPort ..> PassInterest
+ShelterReportRepositoryPort ..> ShelterReportGroup
+PhotoKeyPort ..> PhotoUploadKey
+GpxParserPort ..> RouteInfo
+OperationLogPort ..> OperationLog
+PublicDataPort ..> SourceFetchResult
+NationalParkPort ..> SourceFetchResult
+BundleStoragePort ..> CourseBundle
+BundleStoragePort ..> ConfigBundle
+OutboxPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+UnitOfWorkPort ..> CourseError
+OutboxPort ..> CourseError
+EventPublisherPort ..> OutboxRecord
+
+' 서비스 → 포트
+RecommendationService --> MemberQueryPort
+RecommendationService --> CourseRepositoryPort
+RecommendationService --> WeatherCachePort
+RecommendationService --> WeatherApiPort
+RecommendationService --> RecommendationViewPort
+RecommendationService --> OutboxPort
+RecommendationService --> ConfigPort
+RecommendationService --> UnitOfWorkPort
+CourseDetailService --> MemberQueryPort
+CourseDetailService --> CourseRepositoryPort
+CourseDetailService --> RecommendationViewPort
+CourseDetailService --> WeatherCachePort
+CourseDetailService --> ConfigPort
+CourseDetailService --> OutboxPort
+CourseDetailService --> UnitOfWorkPort
+SavedCourseService --> SavedCourseRepositoryPort
+SavedCourseService --> CourseRepositoryPort
+SavedCourseService --> MemberQueryPort
+SavedCourseService --> RecommendationViewPort
+SavedCourseService --> WeatherCachePort
+InterestService --> InterestRepositoryPort
+InterestService --> ConfigPort
+ShelterReportService --> CourseRepositoryPort
+ShelterReportService --> ShelterReportRepositoryPort
+ShelterCheckService --> CourseRepositoryPort
+ShelterCheckService --> ShelterReportRepositoryPort
+ShelterCheckService --> PhotoKeyPort
+ShelterCheckService --> OutboxPort
+ShelterCheckService --> OperationLogPort
+ShelterCheckService --> ConfigPort
+ShelterCheckService --> UnitOfWorkPort
+CourseRegistrationService --> PhotoKeyPort
+CourseRegistrationService --> GpxParserPort
+CourseRegistrationService --> CourseRepositoryPort
+CourseRegistrationService --> OutboxPort
+CourseRegistrationService --> OperationLogPort
+CourseRegistrationService --> ConfigPort
+CourseRegistrationService --> UnitOfWorkPort
+DepartureCheckService --> CourseRepositoryPort
+DepartureCheckService --> WeatherCachePort
+DepartureCheckService --> ConfigPort
+WeatherRefreshService --> CourseRepositoryPort
+WeatherRefreshService --> WeatherApiPort
+WeatherRefreshService --> WeatherCachePort
+WeatherRefreshService --> OutboxPort
+WeatherRefreshService --> ConfigPort
+WeatherRefreshService --> UnitOfWorkPort
+ControlStatusService --> ConfigPort
+ControlStatusService --> PublicDataPort
+ControlStatusService --> NationalParkPort
+ControlStatusService --> CourseRepositoryPort
+ControlStatusService --> OutboxPort
+ControlStatusService --> OperationLogPort
+ControlStatusService --> UnitOfWorkPort
+BundlePublishService --> CourseRepositoryPort
+BundlePublishService --> ConfigPort
+BundlePublishService --> BundleStoragePort
+BundlePublishService --> OutboxPort
+BundlePublishService --> UnitOfWorkPort
+RecommendationViewService --> ProcessedEventPort
+RecommendationViewService --> RecommendationViewPort
+RecommendationViewService --> UnitOfWorkPort
+CourseLikeService --> ProcessedEventPort
+CourseLikeService --> CourseRepositoryPort
+CourseLikeService --> UnitOfWorkPort
+CoupleDataCleanupService --> ProcessedEventPort
+CoupleDataCleanupService --> RecommendationViewPort
+CoupleDataCleanupService --> SavedCourseRepositoryPort
+CoupleDataCleanupService --> InterestRepositoryPort
+CoupleDataCleanupService --> UnitOfWorkPort
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+
+' 서비스 → domain 규칙 · DTO
+RecommendationService ..> safety_rules
+RecommendationService ..> ranking_rules
+RecommendationService ..> sentence_rules
+RecommendationService ..> weather_rules
+RecommendationService ..> RecommendationResponse
+RecommendationService ..> CourseError
+CourseDetailService ..> walk_time_rules
+CourseDetailService ..> shelter_rules
+CourseDetailService ..> control_rules
+CourseDetailService ..> sentence_rules
+CourseDetailService ..> safety_rules
+CourseDetailService ..> CourseDetailResponse
+SavedCourseService ..> saved_course_rules
+SavedCourseService ..> safety_rules
+SavedCourseService ..> sentence_rules
+SavedCourseService ..> SaveCourseRequest
+SavedCourseService ..> SaveCourseResponse
+SavedCourseService ..> SavedCourseListResponse
+InterestService ..> PassInterestRequest
+InterestService ..> PassInterestResponse
+ShelterReportService ..> ShelterReportRequest
+ShelterReportService ..> ShelterReportResponse
+ShelterCheckService ..> shelter_rules
+ShelterCheckService ..> ShelterRecheckListResponse
+ShelterCheckService ..> ShelterRecheckRequest
+ShelterCheckService ..> ShelterRecheckResponse
+CourseRegistrationService ..> registration_rules
+CourseRegistrationService ..> CourseRegistrationRequest
+CourseRegistrationService ..> CourseRegistrationResponse
+CourseRegistrationService ..> PhotoUploadKeyRequest
+CourseRegistrationService ..> PhotoUploadKeyResponse
+CourseRegistrationService ..> CourseDeficiency
+DepartureCheckService ..> safety_rules
+DepartureCheckService ..> weather_rules
+DepartureCheckService ..> DepartureCheckResponse
+WeatherRefreshService ..> weather_rules
+WeatherRefreshService ..> WeatherBandChangedEvent
+ControlStatusService ..> control_rules
+ControlStatusService ..> ControlCheckRequest
+ControlStatusService ..> ControlCheckResponse
+BundlePublishService ..> safety_rules
+BundlePublishService ..> sun_rules
+BundlePublishService ..> CourseCandidatesPublishedEvent
+RecommendationViewService ..> ranking_rules
+RecommendationViewService ..> sentence_rules
+RecommendationViewService ..> RecommendationComputedEvent
+RecommendationViewService ..> RecommendationDeletedEvent
+RecommendationViewService ..> ReasonSentencePublishedEvent
+CourseLikeService ..> CourseLikedEvent
+CoupleDataCleanupService ..> CoupleConsentWithdrawnEvent
+EventRelayService ..> OutboxRecord
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MemberHttpClient ..|> MemberQueryPort
+MariaDbCourseRepository ..|> CourseRepositoryPort
+MariaDbWeatherGridRepository ..|> WeatherCachePort
+KmaWeatherGateway ..|> WeatherApiPort
+MariaDbRecommendationViewRepository ..|> RecommendationViewPort
+MariaDbSavedCourseRepository ..|> SavedCourseRepositoryPort
+MariaDbInterestRepository ..|> InterestRepositoryPort
+MariaDbShelterReportRepository ..|> ShelterReportRepositoryPort
+PhotoStorageGateway ..|> PhotoKeyPort
+GpxFileParser ..|> GpxParserPort
+MariaDbOperationLogRepository ..|> OperationLogPort
+PublicDataPortalGateway ..|> PublicDataPort
+NationalParkGateway ..|> NationalParkPort
+CdnBundleStorage ..|> BundleStoragePort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+settings_loader ..> Settings
+
+' presentation → application
+api ..> error_handlers : register_error_handlers
+api ..> CourseRouter
+api ..> AdminCourseRouter
+api ..> InternalCourseRouter
+CourseRouter --> RecommendationService
+CourseRouter --> SavedCourseService
+CourseRouter --> InterestService
+CourseRouter --> CourseDetailService
+CourseRouter --> ShelterReportService
+AdminCourseRouter --> CourseRegistrationService
+AdminCourseRouter --> ControlStatusService
+AdminCourseRouter --> ShelterCheckService
+InternalCourseRouter --> DepartureCheckService
+CourseEventConsumer --> RecommendationViewService
+CourseEventConsumer --> CourseLikeService
+CourseEventConsumer --> CoupleDataCleanupService
+ScheduledJobs --> WeatherRefreshService
+ScheduledJobs --> ControlStatusService
+ScheduledJobs --> ShelterCheckService
+ScheduledJobs --> RetentionCleanupService
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService ..> RetentionPolicy
+RetentionPort ..> RetentionPolicy
+MariaDbRetentionRepository ..|> RetentionPort
+OutboxRelayWorker --> BundlePublishService
+OutboxRelayWorker --> EventRelayService
+error_handlers ..> CourseError
+error_handlers ..> ErrorResponse
+error_handlers ..> CourseValidationErrorResponse
+
+' 조립 지점: 구현체 생성 · 주입은 bootstrap에서만 수행
+CourseServices o-- RecommendationService
+CourseServices o-- EventRelayService
+bootstrap ..> CourseServices : 생성
+bootstrap ..> settings_loader : 설정 로딩
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MemberHttpClient : 생성
+bootstrap ..> MariaDbCourseRepository : 생성
+bootstrap ..> MariaDbWeatherGridRepository : 생성
+bootstrap ..> KmaWeatherGateway : 생성
+bootstrap ..> MariaDbRecommendationViewRepository : 생성
+bootstrap ..> MariaDbSavedCourseRepository : 생성
+bootstrap ..> MariaDbInterestRepository : 생성
+bootstrap ..> MariaDbShelterReportRepository : 생성
+bootstrap ..> PhotoStorageGateway : 생성
+bootstrap ..> GpxFileParser : 생성
+bootstrap ..> MariaDbOperationLogRepository : 생성
+bootstrap ..> MariaDbRetentionRepository : 생성
+bootstrap ..> PublicDataPortalGateway : 생성
+bootstrap ..> NationalParkGateway : 생성
+bootstrap ..> CdnBundleStorage : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> ConfigStoreReader : 생성
+api ..> bootstrap : services 미주입 시에만 조립 요청
+CourseEventConsumer ..> bootstrap : services 미주입 시에만
+ScheduledJobs ..> bootstrap : services 미주입 시에만
+OutboxRelayWorker ..> bootstrap : services 미주입 시에만
+
+note right of TemplateReason
+  이유 문장 틀 사유(E-9 수신 값, AI 추천 TemplateReason과 같은 9값)
+  - RAG 2종(사용자 결정으로 변경(2026-12-11)): NO_EVIDENCE 근거 0건 · '근거 없음' 응답,
+    CITATION_FAILED 인용 검증 끝내 실패
+  - 코스는 사본으로만 저장(reason_sentence.template_reason CHECK), 화면 응답에는 싣지 않음
+end note
+
+@enduml

@@ -1,0 +1,53 @@
+@startuml
+!theme mono
+
+title member - 부부 걷기 조건 조회 (S-1, UFR-CRSE-010 · 020 · 040 · 050 · 060 지원)
+
+participant "코스 서비스(E)" as course
+participant "Router\n(internal_router)" as router
+participant "CoupleQueryService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "ConsentRepositoryPort\n(MariaDbConsentRepository)" as consent
+database "member_db(E)" as db
+
+note over course, router
+  서비스 간 동기 호출 S-1. API Gateway에 노출하지 않는 내부 창구이고
+  내부 서비스 인증으로만 부름. 제한 시간 1초(설정값, 가정 L-1) · 차단기 · 기본 추천은 코스 쪽 몫.
+  회원 쪽은 자기 DB만 읽고 바깥 호출을 하지 않아 짧게 응답함
+end note
+
+course -> router : 부부 걷기 조건 조회(부부 번호)
+activate router
+router -> router : 내부 서비스 인증 확인
+router -> svc : 걷기 조건 조회(부부 번호)
+activate svc
+svc -> couple : 부부 · 두 사람 정보 조회(가명 번호, 연령대, 걸음 빠르기, 추천 지역)
+activate couple
+couple -> db : 부부 표 · 사람 표 조회
+db --> couple : 부부 정보
+couple --> svc : 부부 정보
+deactivate couple
+svc -> consent : 두 사람 동의 상태 조회
+activate consent
+consent -> db : 동의 기록 표에서 최신 판 동의 조회
+db --> consent : 사람별 동의 상태
+consent --> svc : 사람별 동의 상태
+deactivate consent
+alt 동의한 사람 없음
+  svc --> router : 동의 상태 '동의 전'(가명 번호, 추천 지역만)
+  router --> course : 200 동의 전
+  note right of course : 코스는 지역 기본 · 가장 보수적인 체력 단계로 기본 추천(FR-017)
+else 동의한 사람 있음
+  svc -> svc : 걷기 조건 계산(domain 규칙, E-1과 같은 규칙)\n- 미동의 배우자 정보는 쓰지 않음(NFR-C07)\n- 배우자 미동의면 약한 쪽 = 가장 보수적인 단계(S-1 기본 추천과 같은 값)\n- 두 분 모두 동의면 두 분 중 낮은 단계\n- 연령대는 약한 쪽 기준
+  svc --> router : 걷기 조건\n(가명 번호, 동의 상태, 약한 쪽 체력 단계, 연령대, 추천 지역, 프로필 판 번호)
+  router --> course : 200 걷기 조건
+end
+note right of svc
+  가명 번호는 코스 쪽 추천 사본 조회 키.
+  이름 · 전화번호 · 사람별 체력은 내보내지 않음.
+  응답을 코스 DB에 복제하지 않음(논리 아키텍처 S-1 트레이드오프)
+end note
+deactivate svc
+deactivate router
+
+@enduml

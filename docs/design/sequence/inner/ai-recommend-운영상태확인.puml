@@ -1,0 +1,97 @@
+@startuml
+!theme mono
+
+title ai-recommend - 운영 상태 확인(내부 창구)
+
+' 관련 스토리: NFR-COMM-040(장애 감지 · 빠른 복구, NFR-V05), NFR-COMM-030b(LLM 연결 · 비용 경보), NFR-X07
+' 근거: docs/design/logical-architecture.md 'AI 서비스 아키텍처' API 경계 · 확장성 '상태 확인'
+' 화살표: 동기 호출 ->, 응답 -->
+' 내부용 창구만 있음. API Gateway에 노출하지 않고 내부 서비스 인증으로만 부름
+
+participant "Router\n(presentation /health · /ready · /internal)" as router
+participant "AIService\n(application)" as svc
+participant "RecommendRepositoryPort\n(SqlRecommendRepository)" as repo
+participant "RecomputeQueuePort\n(BrokerRecomputeQueue)" as rqp
+participant "LlmUsagePort\n(SqlLlmUsageRepository)" as usage
+participant "LanguageModelPort\n(GroqGateway)" as llm
+participant "SentenceRepositoryPort\n(SqlSentenceRepository)" as srepo
+database "ai_recommend_db(E)" as db
+queue "재계산 대기열(E)" as rq
+
+== 살아 있음 확인 ==
+
+[-> router : GET /health
+activate router
+router -> router : 프로세스 응답 가능 확인(바깥 확인 없음)
+[<-- router : 200 살아 있음
+deactivate router
+
+== 준비 확인(자기 DB · 대기열만) ==
+
+[-> router : GET /ready
+activate router
+router -> svc : 준비 상태 확인
+activate svc
+svc -> repo : DB 연결 확인
+activate repo
+repo -> db : 가벼운 연결 확인
+db --> repo : 응답
+repo --> svc : 정상 / 실패
+deactivate repo
+svc -> rqp : 대기열 연결 확인
+activate rqp
+rqp -> rq : 연결 · 대기 건수 확인
+rq --> rqp : 응답
+rqp --> svc : 정상 / 실패
+deactivate rqp
+svc --> router : 준비 결과
+deactivate svc
+alt 둘 다 정상
+  [<-- router : 200 준비됨
+else 하나라도 실패
+  [<-- router : 503 준비 안 됨
+end
+deactivate router
+note right of router
+  LLM 상태는 준비 확인에 넣지 않음.
+  LLM이 멈춰도 순위 계산 · 문장 틀은 정상이라 서비스를 빼면 안 됨(오판 방지)
+end note
+
+== 운영 지표(LLM 사용량 · 비용 비율 · 차단기 · 폴백 비율) ==
+
+[-> router : GET /internal/metrics
+activate router
+router -> svc : 운영 지표 요청
+activate svc
+svc -> usage : 이번 달 LLM 사용량 · 비용 비율 조회
+activate usage
+usage -> db : 월 사용량 표 조회
+db --> usage : 누적 토큰 · 비용
+usage --> svc : 사용량 DTO(비용 / 상한 비율)
+deactivate usage
+svc -> llm : 차단기 상태 조회(LLM 호출 없음)
+activate llm
+llm --> svc : 닫힘 · 열림 · 반쯤 열림, 최근 실패 수
+deactivate llm
+svc -> srepo : 문장 종류 비율 조회
+activate srepo
+srepo -> db : 이유 문장 표에서 종류(AI · 틀) · 틀 사유별 건수 집계
+db --> srepo : 집계 결과
+srepo --> svc : 폴백 비율 DTO(검사 탈락 · 만들기 실패 · 차단기 · 비용 한도별)
+deactivate srepo
+svc -> rqp : 대기 작업 수 · 가장 오래된 작업 나이 조회
+activate rqp
+rqp -> rq : 대기 건수 조회
+rq --> rqp : 대기 건수 · 나이
+rqp --> svc : 대기열 지표
+deactivate rqp
+svc --> router : 운영 지표 DTO
+deactivate svc
+[<-- router : 200 운영 지표
+deactivate router
+note right of router
+  감시 도구가 이 지표로 경보함: 비용 80%(NFR-X07), 차단기 열림, 대기열 밀림(새벽 E-4 몰림).
+  부부 가명 번호 · 문장 본문은 지표에 싣지 않음
+end note
+
+@enduml

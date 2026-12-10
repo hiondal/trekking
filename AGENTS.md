@@ -302,15 +302,91 @@ status
 
 ## 워크플로우 진행상황
 - create: Done
+### develop
+- 진행 모드: 자동 진행 (2026-12-11 03:11 사용자 지시 '설계 끝나면 바로 개발 시작해 끝까지'. 사용자 취침 중이라 Phase 0 값은  
+  클로니가 설계서 권장값으로 결정)
+- 개발 범위: HLA 14.1 Phase 1-0(앱 부분: 운영자 로그인 · 역할, 설정 표) · 1-1(바깥 연결 · 폴백 · 규칙 추천) ·  
+  1-2(AI 추천 · RAG · 묶음 · 사진 · 자녀 링크) · 1-3(위치 · 예약 · 아웃박스). 제외: 클라우드 기반 시설(IaC · EKS · ArgoCD는  
+  /npd:deploy · 물리 설계 몫), 1-4 안정화 · 앱 장터 심사, 1-5 C 스토리, Phase 2 · 3
+- 화면 범위 결정: 부모님 앱(ADR-013 React Native)은 이번 개발에서 React(Vite) 모바일 웹으로 구현(develop 가이드 플랫폼이  
+  REACT · VUE · FLUTTER뿐, 자동 브라우저 시험 가능). 배경 위치 · 앱 푸시 · 네이버 지도 SDK는 웹 대체로 구현하고 Final Report에 기록
+- 마지막 완료 Phase/Step: Phase 1/Step 5 (Step 1-2 행위 계약 spec 66개 · it() 658개, tsc 오류 0 · 분기 누락 0.  
+  Step 2 member · course · outing 골격 pytest 통과, Step 3 compose(trekking-dev-*: MariaDB · moto · Prism v4) 기동 · moto SNS 필터 PASS,  
+  Step 4 frontend build · lint · dev 3000 통과, Step 5 ai-recommend pytest · docker build 통과. 클로니 재검증 완료)
+- 이전 Phase 1/Step 1-1 (dev-plan 통합 — 아키. 엔드포인트 74 → 88, swagger-cli 4개 valid,  
+  포트 화면 3000 · 회원 8081 · 코스 8082 · 나들이 8083 · AI 8084 · MariaDB 3306 · moto 5000 · Prism 4011 ~ 4014)
+- 지원 변수:
+  - BACKEND_STACK: PYTHON
+  - PLATFORM: REACT
+  - FRONTEND_PORT: 3000
+  - TEST_MODE: AUTO
+- 기술스택: Python 3.14 · FastAPI 0.167(동기) · SQLAlchemy 2.1 + Alembic · uv / MariaDB 11.4 · moto 5.2(SNS · SQS · S3) /  
+  React 19.3 + Vite 8.4 + TS · Node 22 / Groq gpt-oss-20b · OpenAI text-embedding-3-small · chromadb 1.5.9 · bm25s 0.3.17 ·  
+  kiwipiepy 0.25.1
+- 외부 연동: EXT-01(Groq): 설정, EXT-02(OpenAI): 설정, EXT-03(네이버클라우드 SENS): 미설정, EXT-04(FCM): 미설정,  
+  EXT-05(네이버 지도): 미설정, EXT-06(기상청): 설정(03:45 실호출 SERVICE_KEY_IS_NOT_REGISTERED — 활용신청 · 키 동기화 대기, 재시험 예정), EXT-07(산림청): 설정(동일),  
+  EXT-08(국립공원 공지): 해당 없음(기본 꺼짐 · 수기), EXT-09(두루누비): 설정(03:45 실호출 같은 오류, 재시험 예정), EXT-10(Cognito): 미설정(로컬 대체),  
+  EXT-11 ~ 17(AWS): 로컬 대체(LocalStack 등)
+- OAuth2: 운영자 Cognito(OIDC)는 '나중에 설정' — 로컬 대체 인증으로 구현, 통합 시험은 생략 기록
+- GEMINI_API_KEY: 나중에 설정(이미지는 전역 지침대로 codex로 생성)
+- RAG 원본 문서: 공개 문서 수집(두루누비 코스 · 길 소개, 공공누리 1유형 안전 안내 1건) + 가상 문서 합성(운영자 메모 ·  
+  안전 수칙 1건): 미확보(Phase 2 / Step 4에서 test-data/rag/ · rag-source/에 준비)
 ### design
+- 상태: Done (2026-12-11 03:37 설계 완료 보고)
 - 진행 모드: 자동 진행 (2026-12-11 사용자 선택)
+- 다음 단계: 설계 완료 즉시 `/npd:develop` 자동 진행, 끝까지 (2026-12-11 03:11 사용자 지시).  
+  완료 시 설계 · 개발 소요 시간 각각 보고(기록 .temp/timelog.md)  
 - BACKEND_STACK: Python/FastAPI (Phase 0 / Step 1에서 기록)
 - ORG: unicorn, ROOT: trekking (Phase 0 / Step 2에서 기록. 컨테이너 이미지·배포 리소스 이름용, 예: unicorn/trekking-member)
 - CLOUD: AWS (Phase 0 / Step 3에서 기록)
 - 설계 아키텍처 패턴: 전 서비스 Layered Architecture (DIP) 고정 (Python 스택 규칙)
 - 서비스 구성: 회원 · 코스 · 나들이 + AI 추천 서비스(사용자 결정 2026-12-11: 추천 코스는 별도 AI 서비스).  
-  MVP 순위는 규칙 점수, LLM은 추천 이유 문장만(마법사 권고, 기본값). 미리 계산 + 결과 사본, 실패 시 규칙 순서 폴백  
-- 마지막 완료 Phase/Step: Phase 1/Step 3 (논리 아키텍처 — 아키 + 마법사 AI 절 병렬. 서비스 간 동기 호출 3개(S-1 ~ S-3),  
+  MVP 순위는 규칙 점수, LLM은 추천 이유 문장만(마법사 권고, 기본값, 문장은 RAG 근거 사용). 미리 계산 + 결과 사본, 실패 시 규칙 순서 폴백  
+- RAG: 이유 문장에 RAG 적용(사용자 결정 2026-12-11). 근거 = 두루누비 코스 · 길 소개(공개 수집) · 안전 수칙 ·  
+  운영자 메모, 기본선(hybrid 0.6:0.4 · Top-K 5 · 인용 검증), 임베딩 OpenAI text-embedding-3-small(추천),  
+  색인 Chroma · BM25를 S3 세대 게시 + 파드 로컬 복사(HLA 리뷰 후 클로니 결정, EFS는 대안). 상세 ai-service-design.md 6장  
+- 외부 연동 제공자: EXT-01→Groq openai/gpt-oss-20b, EXT-02→OpenAI text-embedding-3-small, EXT-03→네이버클라우드 SENS,  
+  EXT-04→FCM HTTP v1(+APNs), EXT-05→네이버 지도 SDK, EXT-06→기상청(공공데이터포털), EXT-07→산림청(공공데이터포털),  
+  EXT-08→국립공원공단 공지(기본 꺼짐 · 수기), EXT-09→두루누비(공공데이터포털), EXT-10→Cognito,  
+  EXT-11 ~ 17→AWS SNS · SQS / S3 / S3 + CloudFront / API Gateway + Lambda / CloudWatch · X-Ray / Secrets Manager · KMS /  
+  S3 색인 세대. 키: GROQ_API_KEY · OPENAI_API_KEY · DATA_GO_KR_SERVICE_KEY 보유, SENS · 지도 · FCM · AWS는 미발급  
+- 마지막 완료 Phase/Step: Phase 4/Step 1 (설계 완료 보고. 검증 프로토콜: 산출물 존재, PlantUML 78개 fail 0,  
+  swagger-cli 4개 valid, Mermaid 11개(HLA 6 · AI 4 · 논리 1) + 외부 연동 1개 통과, 120자 초과 0, 외부 연동 17개 환경변수 ·  
+  발급처 빈칸 0 · 시퀀스 외부 참여자 대조 누락 0, 클로니 재실행 확인)  
+- 이전 Phase 3/Step 3 (외부 연동 — 아키. 17개(필수 7 · 선택 10), 동기 호출 포트 이름 `{대상}ClientPort` · `Http{대상}Client` 확정,  
+  Q-1 · Q-7 닫음. 산불 · 국립공원 통제는 공식 API 없어 운영자 수기. 산출물: docs/design/external-integrations.md)  
+- 이전 Phase 3/Step 2 (AI 서비스 설계 — 마법사. 1,101줄, LLM Groq openai/gpt-oss-20b(llama-3.1-8b-instant는 엔터프라이즈 전용),  
+  월 비용 추정 3년차 약 3.7 ~ 11.1달러, RAG 6장. 클로니가 DA-13 위치 철회 3분류를 클래스 · 시퀀스 · DB에 실제 반영,  
+  API 예시 model_used · prompt_version(reason-rag-v1) 통일. 산출물: docs/design/ai-service-design.md)  
+- 이전 Phase 3/Step 1 (HighLevel — 아키 초안(ADR 15) → 5명 리뷰 101건 → 반영 97 · 부분 4. 클로니 결정: 동기 모델,  
+  Python 3.14 유지(onnxruntime 3.15 바퀴 없음), EKS 조건부 제안, CloudFront 비밀 헤더, RAG S3 세대 + 로컬 복사.  
+  NFR 추적 96행 누락 0. 확인 필요 H-2 ~ H-16(부록 B). 산출물: docs/design/high-level-architecture.md v1.1)  
+- 이전 Phase 2/Step 4 (데이터 — 아키 4명 병렬 → RAG 반영 · 서비스 간 통일 → 마법사 AI 캐시 검토.  
+  MariaDB 11.4(로컬 infra와 같음), 표 68개(회원 15 · 코스 21 · 나들이 20 · AI 추천 12), Redis는 MVP 없음 · 2단계 예약  
+  (DB 0 공통 · 1 회원 · 2 코스 · 3 나들이 · 4 AI · 15 예비). 클로니 결정: UUID CHAR(36) ascii, outbox last_error,  
+  표준 보관 기간 정리(RetentionPort) 전 서비스, 나들이 expires_on NOT NULL, 위치 동의 철회 시 AI 걷기 이력만 삭제  
+  (인사이트 법률 검토). 클로니 재검증: 스키마 4개 2회 실행 오류 0, PlantUML 78개 · Mermaid · swagger 4개 통과.  
+  확인 필요: R-8 LLM 허용 입력에 근거 조각 추가, R-9 근거 화면 표시, R-10은 추억 기록 유지로 결정(사용자, 약관 별도 명시 · 출시 전 법률 자문),  
+  보관 일수 가정값, 두루누비 인증키 · OpenAI 키(개발 전 사용자 발급). 모음: .temp/design/sequence-assumptions.md 6 ~ 8절.  
+  산출물: docs/design/database/{member,course,outing,ai-recommend}{.md,-erd.puml,-schema.md}, cache-db-design.md)  
+- 이전 Phase 2/Step 3 (클래스 — 아키 공통(common-base) → 아키 3명 + 마법사 병렬 → 아키 통합 검증.  
+  puml 9개 · 패키지 구조도(클래스 739개, 누락 0). 서비스 간 대조 39항목 · 불일치 19건 중 18건 수정, 남은 1건은  
+  동기 호출 포트 이름(Phase 3/Step 3 외부 연동 목록에서 확정). 클로니 결정: UnitOfWorkPort, ErrorResponse(code · message ·  
+  details · trace_id) + X-Request-Id, ID는 UUID(pseudonym_id만 'ps_' 문자열), 확인 필요 C-1 ~ C-7 결정 반영.  
+  클로니 재검사: PlantUML 73개(클래스 9 · 시퀀스 64) 통과, swagger-cli 4개 valid.  
+  산출물: docs/design/class/*.puml, docs/design/class/package-structure.md)  
+- 이전 Phase 2/Step 2 (API — 아키 3명 + 마법사 병렬. 엔드포인트 74개(회원 30 · 코스 12 · 나들이 28 ·  
+  AI 추천 4), swagger-cli 4개 모두 valid(클로니 재검증). 클로니 결정: JSON 필드 snake_case, 사건 EventEnvelope 공통 봉투,  
+  AI 재계산 멱등 키 = 입력 판 묶음, 날씨 구간 값은 코스 WeatherBand 기준. 확인 필요: UFR-MEMB-050 '시작 알림 공개'  
+  항목 불일치(핀 설정 시점엔 수락 자녀 없음), 토큰 갱신 API는 시퀀스에 없어 미포함.  
+  산출물: docs/design/api/{member,course,outing,ai-recommend}-service-api.yaml)  
+- 이전 Phase 2/Step 1 (시퀀스 — 외부 11개(아키 2명) · 내부 53개(회원 17 · 코스 14 · 나들이 17 ·  
+  AI 추천 5, 아키 3명 + 마법사) 병렬. 마법사 외부 시퀀스 AI 검토(높음 2 · 중간 5 · 낮음 6) 반영 수정 완료.  
+  PlantUML 64개 모두 통과(클로니 재검사). 클로니 결정: E-1 프로필 판 번호, 배우자 미동의 시 가장 보수적 체력 단계,  
+  동의 철회 · 탈퇴 모두 E-2, 시작 전 특보는 S-2 응답, 가명 번호는 S-3 응답. 팀 가정은 logical-architecture.md  
+  '시퀀스 설계에서 정한 사항' 절과 .temp/design/sequence-assumptions.md에 모음.  
+  산출물: docs/design/sequence/outer/*.puml, docs/design/sequence/inner/*.puml)  
+- 이전 Phase 1/Step 3 (논리 아키텍처 — 아키 + 마법사 AI 절 병렬. 서비스 간 동기 호출 3개(S-1 ~ S-3),  
   사건 9종(E-1 ~ E-9), 유저스토리 84개 배정 누락 0, Mermaid 4개 통과(클로니 재검사). 가정 L-1 ~ L-6.  
   산출물: docs/design/logical-architecture.md, docs/design/logical-architecture.mmd)  
 - 이전 Phase 1/Step 1 (아키텍처 패턴 선정 — 아키 + 마법사 병렬. Mermaid 5개 통과(클로니 재검사).  

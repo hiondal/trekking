@@ -1,0 +1,1778 @@
+@startuml
+!theme mono
+
+title AI 추천 서비스(ai-recommend) - 클래스 다이어그램 (Python Layered Architecture + DIP, AI Pipeline)
+
+' 설계: 마법사(AI 엔지니어). 디렉토리 ai-recommend-service/app/{domain, application, infrastructure, presentation}, app/bootstrap.py
+' 근거: docs/design/api/ai-recommend-service-api.yaml(경로 4개 · 스키마 이름 = DTO 이름),
+'       docs/design/sequence/inner/ai-recommend-*.puml(5개), docs/design/logical-architecture.md 'AI 서비스 아키텍처',
+'       docs/design/class/common-base.puml(공통 규약, import 없이 직접 정의),
+'       .temp/design/rag-design-draft.md · rag-indexing-retrieval.md 6장(RAG 구조 매핑, 사용자 결정으로 변경(2026-12-11))
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>, 값 객체 · 엔티티: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+
+' ════════════════════════ domain ════════════════════════
+package "ai_recommend.app.domain" {
+    enum WeatherBand {
+        MILD
+        HOT
+        COLD
+        RAINY
+        WINDY
+    }
+
+    enum Season {
+        SPRING
+        SUMMER
+        AUTUMN
+        WINTER
+    }
+
+    enum SentenceType {
+        AI
+        TEMPLATE
+        COMPARISON_TEMPLATE
+    }
+
+    enum TemplateReason {
+        VALIDATION_LENGTH
+        VALIDATION_NUMBER
+        VALIDATION_FORBIDDEN_WORD
+        VALIDATION_FACILITY_NAME
+        GENERATION_FAILED
+        CIRCUIT_OPEN
+        COST_LIMIT
+        NO_EVIDENCE
+        CITATION_FAILED
+    }
+
+    enum SentenceStatus {
+        AI_READY
+        TEMPLATE_MARKED
+        MISSING
+    }
+
+    enum DocType {
+        COURSE_INTRO
+        ROUTE_INTRO
+        SAFETY_GUIDE
+        OPERATOR_NOTE
+    }
+
+    class SentenceKey <<dataclass>> {
+        + course_id: str
+        + weather_band: WeatherBand
+        + stage: int
+        + season: Season
+    }
+
+    class InputVersion <<dataclass>> {
+        + profile_version: int
+        + candidate_version: int
+        + weather_band_at: datetime
+        + history_version: int
+    }
+
+    class CoupleInput <<dataclass>> {
+        + pseudonym_id: str
+        + weaker_fitness_level: int
+        + age_band: str
+        + region_code: str | None
+        + consent_version: int
+        + profile_version: int
+        + history_version: int
+    }
+
+    class CourseCandidate <<dataclass>> {
+        + course_id: str
+        + distance_km: float | None
+        + standard_walk_minutes: int | None
+        + ascent_level: str | None
+        + stair_level: str | None
+        + shelter_count: int
+        + average_shelter_interval_minutes: float | None
+        + max_shelter_interval_minutes: int | None
+        + last_checked_date: date | None
+        + facility_names: list[str]
+    }
+
+    class WalkRecord <<dataclass>> {
+        + outing_id: str
+        + pseudonym_id: str
+        + course_id: str
+        + completed_to_end: bool | None
+        + rest_count: int | None
+        + liked: bool
+    }
+
+    class RankingInput <<dataclass>> {
+        + couple: CoupleInput
+        + region_code: str
+        + candidates: list[CourseCandidate]
+        + weather_band: WeatherBand
+        + season: Season
+        + history: list[WalkRecord]
+        + input_version: InputVersion
+    }
+
+    class ScoredCourse <<dataclass>> {
+        + course_id: str
+        + score: float
+    }
+
+    class RankedCourse <<dataclass>> {
+        + rank: int
+        + course_id: str
+        + score: float
+        + sentence_key: SentenceKey
+        + sentence_type: SentenceType
+    }
+
+    class Recommendation <<dataclass>> {
+        + pseudonym_id: str
+        + region_code: str
+        + rankings: list[RankedCourse]
+        + computed_at: datetime
+        + input_version: InputVersion
+        + weight_version: str
+    }
+
+    class SentenceMaterial <<dataclass>> {
+        + distance_km: float | None
+        + standard_walk_minutes: int | None
+        + shelter_count: int
+        + average_shelter_interval_minutes: float | None
+        + last_checked_date: date | None
+        + weather_band: WeatherBand
+        + season: Season
+        + emphasis: list[str]
+        + to_payload(): dict[str, object]
+        + numbers(): set[str]
+    }
+
+    class ReasonSentence <<dataclass>> {
+        + sentence_key: SentenceKey
+        + sentence: str | None
+        + sentence_type: SentenceType
+        + template_reason: TemplateReason | None
+        + input_fingerprint: str
+        + generated_at: datetime
+        + evidence_chunk_id: str | None
+        + evidence_quote: str | None
+        + evidence_source: str | None
+        + evidence_fingerprint: str | None
+        + rag_generation: str | None
+        + prompt_version: str | None
+    }
+
+    class SentenceCheckResult <<dataclass>> {
+        + passed: bool
+        + reason: TemplateReason | None
+    }
+
+    class RagQuery <<dataclass>> {
+        + course_id: str
+        + text: str
+        + role: str = "ai-worker"
+    }
+
+    class RetrievedChunk <<dataclass>> {
+        + chunk_id: str
+        + text: str
+        + metadata: dict[str, str | int | float | bool]
+        + score: float
+        + rank: int
+        + found_in: list[str]
+        + rag_generation: str
+        + source_label(): str
+    }
+
+    class sentence_rules <<module>> {
+        + MAX_LENGTH: int = 40
+        + NIGHTLY_RETRY_REASONS: frozenset[TemplateReason]
+        + select_material(course: CourseCandidate, weather_band: WeatherBand, season: Season, stage: int): SentenceMaterial
+        + check_sentence(sentence: str, material: SentenceMaterial, facility_names: list[str], forbidden_words: list[str], generic_facility_words: list[str]): SentenceCheckResult
+        + fingerprint(course: CourseCandidate, prompt_version: str, evidence_fingerprint: str, embedding_config: str): str
+        + is_nightly_retry_target(reason: TemplateReason | None): bool
+        - _check_length(sentence: str): bool
+        - _check_numbers(sentence: str, material: SentenceMaterial): bool
+        - _check_forbidden(sentence: str, forbidden_words: list[str]): bool
+        - _check_facility_names(sentence: str, facility_names: list[str], generic_facility_words: list[str]): bool
+    }
+
+    class recommend_rules <<module>> {
+        + should_apply_profile(received_profile_version: int, stored_profile_version: int | None, consent_version: int, withdrawn_consent_version: int | None): bool
+        + assign_comparison_group(pseudonym_id: str, ratio: float): bool
+        + make_sentence_key(course_id: str, weather_band: WeatherBand, stage: int, season: Season): SentenceKey
+        + decide_sentence_type(in_comparison_group: bool, status: SentenceStatus): SentenceType
+        + decide_withdrawal_scope(withdrawal_type: str): str
+    }
+
+    class rag_rules <<module>> {
+        + ROLE_LEVELS: dict[str, frozenset[str]]
+        + INDEXABLE_LICENSES: frozenset[str]
+        + COMMON_SCOPE: str = "common"
+        + is_license_indexable(license: str | None): bool
+        + scope_key(doc_type: DocType, course_id: str | None, route_key: str | None): str
+        + scope_keys_for_course(course_id: str, route_keys: list[str]): list[str]
+        + is_chunk_allowed(metadata: dict[str, str | int | float | bool], role: str, scope_keys: list[str]): bool
+        + build_query(material: SentenceMaterial, course_id: str): RagQuery
+        + fuse_weighted(vector_hits: list[RetrievedChunk], bm25_hits: list[RetrievedChunk], vector_weight: float, bm25_weight: float): list[RetrievedChunk]
+        + compact_text(text: str): str
+        + verify_citation(chunk_id: str, quote: str, evidence: dict[str, str]): list[str]
+        + evidence_fingerprint(chunks: list[RetrievedChunk]): str
+        - _normalize(hits: list[RetrievedChunk]): dict[str, float]
+        - _merge(lists: dict[str, list[RetrievedChunk]]): dict[str, RetrievedChunk]
+    }
+
+    class llm_call_rules <<module>> {
+        + backoff_seconds(attempt: int, base_seconds: float, jitter_ratio: float, retry_after_seconds: float | None): float
+        + should_wait(retry_after_seconds: float | None, max_wait_seconds: float): bool
+        + estimate_cost_usd(prompt_tokens: int, completion_tokens: int, prompt_price_per_1k: float, completion_price_per_1k: float): float
+        + cost_ratio(cost_usd: float, monthly_cap_usd: float): float
+        + is_throttled(ratio: float): bool
+        + crossed_alert_threshold(previous_ratio: float, new_ratio: float, threshold: float): bool
+    }
+}
+
+' ════════════════════════ application ════════════════════════
+package "ai_recommend.app.application" {
+    package "models" {
+        class Exception <<builtin>> {
+        }
+
+        class AiRecommendError {
+            + code: str
+            + message: str
+            + status_code: int
+            + details: list[ErrorDetail]
+            + extra: dict[str, object]
+            + <<create>> AiRecommendError(code: str, message: str, status_code: int, details: list[ErrorDetail] | None, extra: dict[str, object] | None)
+        }
+
+        enum LlmErrorKind {
+            CIRCUIT_OPEN
+            ALLOWLIST_VIOLATION
+            RETRYABLE
+            FAILED
+            INVALID_OUTPUT
+        }
+
+        class LanguageModelError {
+            + kind: LlmErrorKind
+            + retry_after_seconds: float | None
+            + latency_ms: int
+            + token_usage: TokenUsage | None
+            + <<create>> LanguageModelError(kind: LlmErrorKind, message: str, retry_after_seconds: float | None, latency_ms: int, token_usage: TokenUsage | None)
+            + retryable(): bool
+            + called(): bool
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail] | None
+            + trace_id: str | None
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class HealthResponse <<pydantic>> {
+            + status: str
+            + service: str
+            + version: str
+            + checked_at: datetime
+        }
+
+        class ReadinessResponse <<pydantic>> {
+            + status: str
+            + checks: ReadinessChecks
+            + checked_at: datetime
+        }
+
+        class ReadinessChecks <<pydantic>> {
+            + database: str
+            + recompute_queue: str
+        }
+
+        class RecomputeRequest <<pydantic>> {
+            + target_type: str
+            + region: str | None
+            + pseudonym_id: str | None
+            + reason: str
+            + requested_by: str
+            + check_target(): RecomputeRequest
+        }
+
+        class RecomputeAcceptedResponse <<pydantic>> {
+            + request_id: str
+            + target_type: str
+            + target_couple_count: int
+            + accepted_job_count: int
+            + accepted_at: datetime
+        }
+
+        class MetricsResponse <<pydantic>> {
+            + generated_at: datetime
+            + llm_usage: LlmUsageMetrics
+            + circuit_breaker: CircuitBreakerMetrics
+            + sentence_stats: SentenceStatsMetrics
+            + recompute_queue: QueueMetrics
+        }
+
+        class LlmUsageMetrics <<pydantic>> {
+            + month: str
+            + model_used: str
+            + call_count: int
+            + token_usage: TokenUsage
+            + cost_usd: float
+            + monthly_cap_usd: float
+            + cost_ratio: float
+            + alert_threshold_ratio: float
+            + throttled: bool
+            + latency_ms: LatencyStats
+        }
+
+        class LatencyStats <<pydantic>> {
+            + avg: int
+            + p95: int
+        }
+
+        class CircuitBreakerMetrics <<pydantic>> {
+            + state: str
+            + recent_failure_count: int
+            + opened_at: datetime | None
+        }
+
+        class SentenceStatsMetrics <<pydantic>> {
+            + total_count: int
+            + ai_count: int
+            + template_count: int
+            + fallback_ratio: float
+            + reuse_hit_ratio: float | None
+            + template_reason_counts: dict[str, int]
+        }
+
+        class QueueMetrics <<pydantic>> {
+            + pending_job_count: int
+            + oldest_job_age_seconds: int
+            + dead_letter_count: int | None
+        }
+
+        class TokenUsage <<pydantic>> {
+            + prompt_tokens: int
+            + completion_tokens: int
+            + total_tokens: int
+        }
+
+        class PipelineMetadata <<pydantic>> {
+            + source: str
+            + model_used: str | None
+            + prompt_version: str | None
+            + latency_ms: int
+            + attempt_count: int
+            + token_usage: TokenUsage | None
+        }
+
+        class EventEnvelope <<pydantic>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+        }
+
+        class RecommendationComputedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + region_code: str
+            + rankings: list[RankedCourse]
+            + computed_at: datetime
+            + input_version: InputVersion
+            + weight_version: str
+            + metadata: PipelineMetadata
+        }
+
+        class RecommendationDeletedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + deleted_at: datetime
+            + cause_event_id: UUID | None
+        }
+
+        class ReasonSentencePublishedEvent <<pydantic>> {
+            + sentence_key: SentenceKey
+            + sentence: str | None
+            + sentence_type: str
+            + template_reason: TemplateReason | None
+            + generated_at: datetime
+            + metadata: PipelineMetadata
+        }
+
+        class CoupleProfileChangedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + consent_status: str
+            + weaker_fitness_level: str
+            + age_band: str
+            + region_code: str | None
+            + consent_version: int
+            + profile_version: int
+        }
+
+        class CoupleConsentWithdrawnEvent <<pydantic>> {
+            + pseudonym_id: str
+            + withdrawal_type: str
+            + consent_version: int
+        }
+
+        class CourseCandidatesPublishedEvent <<pydantic>> {
+            + region_code: str
+            + candidate_version: int
+            + candidates: list[CourseCandidate]
+        }
+
+        class WeatherBandChangedEvent <<pydantic>> {
+            + region_code: str
+            + weather_band: WeatherBand
+            + season: Season
+            + base_time: datetime
+        }
+
+        class OutingFinishedEvent <<pydantic>> {
+            + outing_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + completed_to_end: bool
+            + rest_count: int
+        }
+
+        class CourseLikedEvent <<pydantic>> {
+            + outing_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+        }
+
+        enum OutboxChannel {
+            SERVICE_EVENT
+            INNER_EVENT
+            DELIVERY_JOB
+        }
+
+        enum OutboxStatus {
+            PENDING
+            SENT
+            FAILED
+        }
+
+        class OutboxRecord <<dataclass>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+            + channel: OutboxChannel
+            + payload: dict[str, object]
+            + status: OutboxStatus
+            + attempt_count: int
+            + to_envelope(): EventEnvelope
+            + {static} from_event(event: EventEnvelope): OutboxRecord
+        }
+
+        class ConfigSnapshot <<dataclass>> {
+            + version: int
+            + values: dict[str, object]
+            + loaded_at: datetime
+            + value(key: str): object
+        }
+
+        enum RecomputeJobType {
+            COUPLE_RECOMPUTE
+            SENTENCE_GENERATE
+        }
+
+        class RecomputeJob <<dataclass>> {
+            + job_type: RecomputeJobType
+            + pseudonym_id: str | None
+            + region_code: str | None
+            + sentence_key: SentenceKey | None
+        }
+
+        class RecomputeTarget <<dataclass>> {
+            + pseudonym_id: str
+            + region_code: str
+        }
+
+        class ProfileOrder <<dataclass>> {
+            + stored_profile_version: int | None
+            + withdrawn_consent_version: int | None
+        }
+
+        class RankingWeights <<dataclass>> {
+            + weights: dict[str, float]
+            + weight_version: str
+            + comparison_group_ratio: float
+        }
+
+        class SentenceSettings <<dataclass>> {
+            + forbidden_words: list[str]
+            + generic_facility_words: list[str]
+            + monthly_cap_usd: float
+            + alert_threshold_ratio: float
+            + max_attempts: int
+            + retry_base_seconds: float
+            + max_retry_wait_seconds: float
+            + prompt_price_per_1k: float
+            + completion_price_per_1k: float
+            + prompt_version: str
+            + max_citation_rewrites: int = 2
+            + max_llm_calls_per_key: int = 5
+            + embedding_config: str
+        }
+
+        class GenerationResult <<dataclass>> {
+            + sentence: str | None
+            + chunk_id: str | None
+            + quote: str | None
+            + missing: str
+            + model_used: str
+            + prompt_version: str
+            + latency_ms: int
+            + token_usage: TokenUsage
+        }
+
+        class SentenceLookup <<dataclass>> {
+            + status: SentenceStatus
+            + stored_fingerprint: str | None
+            + stored_prompt_version: str | None
+            + reusable(current_fingerprint: str): bool
+            + keeps_ai_sentence(): bool
+        }
+
+        class IndexSummary <<dataclass>> {
+            + changed: list[str]
+            + removed: list[str]
+            + license_skipped: list[str]
+            + chunk_count: int
+            + embedded_count: int
+            + published_generation: str | None
+            + changed_course_ids: list[str]
+            + common_changed: bool
+            + enqueued_jobs: int = 0
+        }
+
+        class RetentionPolicy <<dataclass>> {
+            + consent_withdrawal_days: int
+            + llm_usage_months: int
+            + outbox_sent_days: int
+            + outbox_failed_days: int
+            + processed_event_days: int
+        }
+
+        class LlmUsageSnapshot <<dataclass>> {
+            + month: str
+            + call_count: int
+            + prompt_tokens: int
+            + completion_tokens: int
+            + cost_usd: float
+            + latency_avg_ms: int
+            + latency_p95_ms: int
+            + request_count: int
+            + reuse_count: int
+        }
+
+        class ServiceClaims <<dataclass>> {
+            + subject: str
+            + scopes: frozenset[str]
+        }
+
+        enum HandleOutcome {
+            APPLIED
+            SKIPPED_DUPLICATE
+            SKIPPED_STALE
+            SKIPPED_NO_INPUT
+            REUSED
+        }
+    }
+
+    package "ports" {
+        interface RecommendRepositoryPort <<Protocol>> {
+            {abstract} + find_profile_order(pseudonym_id: str): ProfileOrder
+            {abstract} + save_couple_input(couple: CoupleInput): None
+            {abstract} + list_candidate_regions(): list[str]
+            {abstract} + get_candidate_version(region_code: str): int | None
+            {abstract} + replace_candidates(region_code: str, candidates: list[CourseCandidate], candidate_version: int): None
+            {abstract} + save_weather_band(region_code: str, weather_band: WeatherBand, season: Season, base_time: datetime): bool
+            {abstract} + record_walk(record: WalkRecord): bool
+            {abstract} + list_recompute_targets(region_code: str | None, pseudonym_id: str | None): list[RecomputeTarget]
+            {abstract} + load_ranking_input(pseudonym_id: str, region_code: str): RankingInput | None
+            {abstract} + exists_result(pseudonym_id: str, region_code: str, input_version: InputVersion): bool
+            {abstract} + get_or_assign_comparison_group(pseudonym_id: str, ratio: float): bool
+            {abstract} + save_result(recommendation: Recommendation): bool
+            {abstract} + delete_couple_data(pseudonym_id: str, withdrawn_consent_version: int): int
+            {abstract} + delete_walk_history(pseudonym_id: str): int
+            {abstract} + ping(): bool
+        }
+
+        interface SentenceRepositoryPort <<Protocol>> {
+            {abstract} + get_status(key: SentenceKey): SentenceLookup
+            {abstract} + find_keys_to_regenerate(region_code: str): list[SentenceKey]
+            {abstract} + find_missing_keys(region_code: str, weather_band: WeatherBand, season: Season): list[SentenceKey]
+            {abstract} + load_course_material(course_id: str): CourseCandidate | None
+            {abstract} + save(sentence: ReasonSentence): None
+            {abstract} + list_retry_keys(reasons: frozenset[TemplateReason]): list[SentenceKey]
+            {abstract} + find_keys_for_rag_refresh(course_ids: list[str], include_all: bool): list[SentenceKey]
+            {abstract} + collect_stats(): SentenceStatsMetrics
+        }
+
+        interface RetrieverPort <<Protocol>> {
+            {abstract} + retrieve(query: RagQuery): list[RetrievedChunk]
+            {abstract} + active_generation(): str | None
+        }
+
+        interface DocumentIndexerPort <<Protocol>> {
+            {abstract} + index_all(full: bool, dry_run: bool): IndexSummary
+        }
+
+        interface RetentionPort <<Protocol>> {
+            {abstract} + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+        }
+
+        interface RankingPort <<Protocol>> {
+            {abstract} + rank(ranking_input: RankingInput, weights: RankingWeights): list[ScoredCourse]
+            {abstract} + model_name(): str
+        }
+
+        interface LanguageModelPort <<Protocol>> {
+            {abstract} + generate_reason(material: SentenceMaterial, evidence: list[RetrievedChunk], feedback: str, prompt_version: str): GenerationResult
+            {abstract} + circuit_state(): CircuitBreakerMetrics
+            {abstract} + model_name(): str
+        }
+
+        interface LlmUsagePort <<Protocol>> {
+            {abstract} + get_usage(month: str): LlmUsageSnapshot
+            {abstract} + add_call(month: str, token_usage: TokenUsage | None, cost_usd: float, latency_ms: int, call_count: int): LlmUsageSnapshot
+            {abstract} + record_request(month: str, reused: bool): None
+        }
+
+        interface RecomputeQueuePort <<Protocol>> {
+            {abstract} + enqueue(job: RecomputeJob): None
+            {abstract} + ping(): bool
+            {abstract} + get_metrics(): QueueMetrics
+        }
+
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + transaction(): AbstractContextManager[None]
+        }
+
+        interface ClockPort <<Protocol>> {
+            {abstract} + now(): datetime
+            {abstract} + sleep(seconds: float): None
+        }
+
+        interface ServiceTokenVerifierPort <<Protocol>> {
+            {abstract} + verify(authorization: str | None, required_scope: str): ServiceClaims
+        }
+
+        interface OutboxPort <<Protocol>> {
+            {abstract} + append(record: OutboxRecord): None
+            {abstract} + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+            {abstract} + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+            {abstract} + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+        }
+
+        interface ProcessedEventPort <<Protocol>> {
+            {abstract} + is_processed(event_id: UUID): bool
+            {abstract} + mark_processed(event_id: UUID, event_type: str): None
+        }
+
+        interface EventPublisherPort <<Protocol>> {
+            {abstract} + publish(record: OutboxRecord): None
+        }
+
+        interface ConfigPort <<Protocol>> {
+            {abstract} + get_snapshot(keys: list[str]): ConfigSnapshot
+        }
+    }
+
+    package "services" {
+        class EventIntakeService {
+            - processed: ProcessedEventPort
+            - recommend_repo: RecommendRepositoryPort
+            - sentence_repo: SentenceRepositoryPort
+            - queue: RecomputeQueuePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            - clock: ClockPort
+            + <<create>> EventIntakeService(processed: ProcessedEventPort, recommend_repo: RecommendRepositoryPort, sentence_repo: SentenceRepositoryPort, queue: RecomputeQueuePort, outbox: OutboxPort, uow: UnitOfWorkPort, clock: ClockPort)
+            + handle_event(event: EventEnvelope): HandleOutcome
+            + request_recompute(request: RecomputeRequest, request_id: str): RecomputeAcceptedResponse
+            - _apply_profile(event: CoupleProfileChangedEvent): HandleOutcome
+            - _withdraw_couple(event: CoupleConsentWithdrawnEvent): HandleOutcome
+            - _apply_candidates(event: CourseCandidatesPublishedEvent): HandleOutcome
+            - _apply_weather_band(event: WeatherBandChangedEvent): HandleOutcome
+            - _apply_walk(record: WalkRecord): HandleOutcome
+            - _enqueue_couple_jobs(targets: list[RecomputeTarget]): int
+            - _enqueue_sentence_jobs(keys: list[SentenceKey]): int
+        }
+
+        class RankingService {
+            - recommend_repo: RecommendRepositoryPort
+            - sentence_repo: SentenceRepositoryPort
+            - ranking: RankingPort
+            - config: ConfigPort
+            - queue: RecomputeQueuePort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            - clock: ClockPort
+            + <<create>> RankingService(recommend_repo: RecommendRepositoryPort, sentence_repo: SentenceRepositoryPort, ranking: RankingPort, config: ConfigPort, queue: RecomputeQueuePort, outbox: OutboxPort, uow: UnitOfWorkPort, clock: ClockPort)
+            + compute(job: RecomputeJob): HandleOutcome
+            - _load_weights(): RankingWeights
+            - _attach_sentences(scored: list[ScoredCourse], ranking_input: RankingInput, in_comparison_group: bool): tuple[list[RankedCourse], list[SentenceKey]]
+            - _computed_event(recommendation: Recommendation, metadata: PipelineMetadata): RecommendationComputedEvent
+        }
+
+        class ReasonSentenceService {
+            - sentence_repo: SentenceRepositoryPort
+            - retriever: RetrieverPort
+            - llm: LanguageModelPort
+            - usage: LlmUsagePort
+            - config: ConfigPort
+            - outbox: OutboxPort
+            - queue: RecomputeQueuePort
+            - uow: UnitOfWorkPort
+            - clock: ClockPort
+            + <<create>> ReasonSentenceService(sentence_repo: SentenceRepositoryPort, retriever: RetrieverPort, llm: LanguageModelPort, usage: LlmUsagePort, config: ConfigPort, outbox: OutboxPort, queue: RecomputeQueuePort, uow: UnitOfWorkPort, clock: ClockPort)
+            + generate(job: RecomputeJob): HandleOutcome
+            + enqueue_nightly_retries(): int
+            - _load_settings(): SentenceSettings
+            - _find_evidence(material: SentenceMaterial, key: SentenceKey): list[RetrievedChunk]
+            - _generate_grounded(material: SentenceMaterial, evidence: list[RetrievedChunk], settings: SentenceSettings): GenerationResult
+            - _call_with_retry(material: SentenceMaterial, evidence: list[RetrievedChunk], feedback: str, settings: SentenceSettings): GenerationResult
+            - _record_usage(month: str, token_usage: TokenUsage | None, latency_ms: int, call_count: int, settings: SentenceSettings): None
+            - _template(key: SentenceKey, reason: TemplateReason, fingerprint: str): ReasonSentence
+            - _published_event(sentence: ReasonSentence, metadata: PipelineMetadata): ReasonSentencePublishedEvent
+        }
+
+        class OpsStatusService {
+            - recommend_repo: RecommendRepositoryPort
+            - sentence_repo: SentenceRepositoryPort
+            - queue: RecomputeQueuePort
+            - usage: LlmUsagePort
+            - llm: LanguageModelPort
+            - config: ConfigPort
+            - clock: ClockPort
+            + <<create>> OpsStatusService(recommend_repo: RecommendRepositoryPort, sentence_repo: SentenceRepositoryPort, queue: RecomputeQueuePort, usage: LlmUsagePort, llm: LanguageModelPort, config: ConfigPort, clock: ClockPort)
+            + check_readiness(): ReadinessResponse
+            + collect_metrics(): MetricsResponse
+        }
+
+        class RagIndexService {
+            - indexer: DocumentIndexerPort
+            - sentence_repo: SentenceRepositoryPort
+            - queue: RecomputeQueuePort
+            - clock: ClockPort
+            + <<create>> RagIndexService(indexer: DocumentIndexerPort, sentence_repo: SentenceRepositoryPort, queue: RecomputeQueuePort, clock: ClockPort)
+            + run(full: bool, dry_run: bool): IndexSummary
+            - _enqueue_refresh(summary: IndexSummary): int
+        }
+
+        class RetentionCleanupService {
+            - retention: RetentionPort
+            - config: ConfigPort
+            - clock: ClockPort
+            + <<create>> RetentionCleanupService(retention: RetentionPort, config: ConfigPort, clock: ClockPort)
+            + purge(): dict[str, int]
+            - _load_policy(): RetentionPolicy
+        }
+
+        class EventRelayService {
+            - outbox: OutboxPort
+            - publisher: EventPublisherPort
+            - config: ConfigPort
+            + <<create>> EventRelayService(outbox: OutboxPort, publisher: EventPublisherPort, config: ConfigPort)
+            + relay_pending(limit: int): int
+            - _max_attempts(): int
+        }
+    }
+}
+
+' ════════════════════════ infrastructure ════════════════════════
+package "ai_recommend.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + db_dsn: str
+        + db_password: str
+        + broker_url: str
+        + recompute_queue_name: str
+        + event_topic: str
+        + config_store_url: str
+        + config_cache_ttl_seconds: int
+        + groq_api_key: str
+        + groq_model: str
+        + llm_timeout_seconds: float = 3.0
+        + llm_max_concurrency: int
+        + llm_requests_per_minute: int
+        + llm_tokens_per_minute: int
+        + breaker_failure_threshold: int
+        + breaker_open_seconds: int
+        + token_issuer: str
+        + token_audience: str = "ai-recommend"
+        + token_public_key: str
+        + app_version: str
+        + rag_source_dir: str = "./rag-source"
+        + rag_index_dir: str = "./rag-index"
+        + embedding_model: str = "text-embedding-3-small"
+        + embedding_dimension: int = 1536
+        + embedding_api_key: str
+        + embedding_timeout_seconds: float
+        + rag_top_k: int = 5
+        + rag_search_mode: str = "hybrid"
+        + rag_vector_weight: float = 0.6
+        + rag_bm25_weight: float = 0.4
+        + rag_candidate_multiplier: int = 4
+        + rag_chunk_size: int = 512
+        + rag_chunk_overlap: int = 128
+        + rag_keep_generations: int = 3
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class MariaDbUnitOfWork {
+        - session_factory: Callable
+        - current: ContextVar
+        + <<create>> MariaDbUnitOfWork(session_factory: Callable)
+        + transaction(): AbstractContextManager[None]
+        + current_session(): object
+    }
+
+    class MariaDbRecommendRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRecommendRepository(session_factory: Callable)
+        + find_profile_order(pseudonym_id: str): ProfileOrder
+        + save_couple_input(couple: CoupleInput): None
+        + list_candidate_regions(): list[str]
+        + get_candidate_version(region_code: str): int | None
+        + replace_candidates(region_code: str, candidates: list[CourseCandidate], candidate_version: int): None
+        + save_weather_band(region_code: str, weather_band: WeatherBand, season: Season, base_time: datetime): bool
+        + record_walk(record: WalkRecord): bool
+        + list_recompute_targets(region_code: str | None, pseudonym_id: str | None): list[RecomputeTarget]
+        + load_ranking_input(pseudonym_id: str, region_code: str): RankingInput | None
+        + exists_result(pseudonym_id: str, region_code: str, input_version: InputVersion): bool
+        + get_or_assign_comparison_group(pseudonym_id: str, ratio: float): bool
+        + save_result(recommendation: Recommendation): bool
+        + delete_couple_data(pseudonym_id: str, withdrawn_consent_version: int): int
+        + delete_walk_history(pseudonym_id: str): int
+        + ping(): bool
+    }
+
+    class MariaDbSentenceRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbSentenceRepository(session_factory: Callable)
+        + get_status(key: SentenceKey): SentenceLookup
+        + find_keys_to_regenerate(region_code: str): list[SentenceKey]
+        + find_missing_keys(region_code: str, weather_band: WeatherBand, season: Season): list[SentenceKey]
+        + load_course_material(course_id: str): CourseCandidate | None
+        + save(sentence: ReasonSentence): None
+        + list_retry_keys(reasons: frozenset[TemplateReason]): list[SentenceKey]
+        + find_keys_for_rag_refresh(course_ids: list[str], include_all: bool): list[SentenceKey]
+        + collect_stats(): SentenceStatsMetrics
+    }
+
+    class MariaDbLlmUsageRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbLlmUsageRepository(session_factory: Callable)
+        + get_usage(month: str): LlmUsageSnapshot
+        + add_call(month: str, token_usage: TokenUsage | None, cost_usd: float, latency_ms: int, call_count: int): LlmUsageSnapshot
+        + record_request(month: str, reused: bool): None
+    }
+
+    class MariaDbOutboxRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbOutboxRepository(session_factory: Callable)
+        + append(record: OutboxRecord): None
+        + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+        + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+        + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+    }
+
+    class MariaDbProcessedEventRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbProcessedEventRepository(session_factory: Callable)
+        + is_processed(event_id: UUID): bool
+        + mark_processed(event_id: UUID, event_type: str): None
+    }
+
+    class BrokerEventPublisher {
+        - topic: str
+        - client_factory: Callable
+        + <<create>> BrokerEventPublisher(topic: str, client_factory: Callable)
+        + publish(record: OutboxRecord): None
+    }
+
+    class BrokerRecomputeQueue {
+        - queue_name: str
+        - client_factory: Callable
+        + <<create>> BrokerRecomputeQueue(queue_name: str, client_factory: Callable)
+        + enqueue(job: RecomputeJob): None
+        + ping(): bool
+        + get_metrics(): QueueMetrics
+    }
+
+    class BrokerQueueConsumer {
+        - queue_name: str
+        - client_factory: Callable
+        - handlers: dict[str, Callable[[dict], bool]]
+        - max_deliveries: int
+        + <<create>> BrokerQueueConsumer(queue_name: str, client_factory: Callable, handlers: dict[str, Callable[[dict], bool]], max_deliveries: int)
+        + run_forever(): None
+        - _dispatch(message: dict): bool
+        - _move_to_dead_letter(message: dict, reason: str): None
+    }
+
+    class ConfigStoreReader {
+        - client_factory: Callable
+        - cache_ttl_seconds: int
+        - last_snapshot: ConfigSnapshot | None
+        + <<create>> ConfigStoreReader(client_factory: Callable, cache_ttl_seconds: int)
+        + get_snapshot(keys: list[str]): ConfigSnapshot
+    }
+
+    class RuleScoreRanker {
+        - version: str = "rule-score-v1"
+        + <<create>> RuleScoreRanker(version: str)
+        + rank(ranking_input: RankingInput, weights: RankingWeights): list[ScoredCourse]
+        + model_name(): str
+        - _comfort_score(candidate: CourseCandidate, couple: CoupleInput): float
+        - _context_score(candidate: CourseCandidate, ranking_input: RankingInput, weights: RankingWeights): float
+        - _tie_break_key(candidate: CourseCandidate, score: float): tuple
+    }
+
+    class GroqGateway {
+        - settings: Settings
+        - model_factory: Callable
+        - breaker: CircuitBreaker
+        - limiter: RateLimiter
+        + <<create>> GroqGateway(settings: Settings, breaker: CircuitBreaker, limiter: RateLimiter, model_factory: Callable)
+        + generate_reason(material: SentenceMaterial, evidence: list[RetrievedChunk], feedback: str, prompt_version: str): GenerationResult
+        + circuit_state(): CircuitBreakerMetrics
+        + model_name(): str
+        - _guard_allowlist(payload: dict[str, object]): None
+        - _parse_grounded(text: str): GenerationResult
+        - _to_error(exc: Exception, latency_ms: int): LanguageModelError
+        - _record_request(payload: dict[str, object]): None
+    }
+
+    class CircuitBreaker {
+        - failure_threshold: int
+        - open_seconds: int
+        - state: str
+        - failure_count: int
+        - opened_at: datetime | None
+        + <<create>> CircuitBreaker(failure_threshold: int, open_seconds: int)
+        + allow(): bool
+        + record_success(): None
+        + record_failure(): None
+        + snapshot(): CircuitBreakerMetrics
+    }
+
+    class RateLimiter {
+        - max_concurrency: int
+        - requests_per_minute: int
+        - tokens_per_minute: int
+        + <<create>> RateLimiter(max_concurrency: int, requests_per_minute: int, tokens_per_minute: int)
+        + acquire(estimated_tokens: int): AbstractContextManager[None]
+    }
+
+    class prompts <<module>> {
+        + PROMPT_VERSION: str = "reason-rag-v1"
+        + ALLOWED_FIELDS: frozenset[str]
+        + GROUNDED_SCHEMA: dict[str, object]
+        + build_reason_messages(payload: dict[str, object], evidence: list[RetrievedChunk], feedback: str, prompt_version: str): list[dict[str, str]]
+    }
+
+    class RagEmbeddings {
+        - model: str
+        - dimension: int
+        - timeout_seconds: float
+        - client_factory: Callable
+        + <<create>> RagEmbeddings(model: str, dimension: int, timeout_seconds: float, client_factory: Callable)
+        + embed_documents(texts: list[str]): list[list[float]]
+        + embed_query(text: str): list[float]
+        + config_key(): str
+    }
+
+    class RagTokenizer {
+        - kiwi: object
+        - proper_nouns: list[str]
+        + <<create>> RagTokenizer(proper_nouns: list[str])
+        + normalize(text: str): str
+        + tokenize(text: str): list[str]
+    }
+
+    class rag_loader <<module>> {
+        + NARRATIVE_FIELDS: dict[str, list[str]]
+        + load_pages(path: Path, doc_type: DocType): list[tuple[int, str]]
+        + remove_headers_footers(pages: list[tuple[int, str]]): list[tuple[int, str]]
+        + mask_contacts(text: str): str
+    }
+
+    class rag_chunker <<module>> {
+        + HARD_BOUNDARIES: dict[DocType, str]
+        + build_splitter(chunk_size: int, overlap: int): object
+        + chunk_document(doc_key: str, pages: list[tuple[int, str]], base_metadata: dict[str, str | int | float | bool], doc_type: DocType, splitter: object): list[dict[str, object]]
+    }
+
+    class RagStore {
+        - index_dir: Path
+        - keep: int
+        + <<create>> RagStore(index_dir: str, keep: int)
+        + active(): Path | None
+        + new_generation(): Path
+        + collection(generation: Path): object
+        + read_chunks(generation: Path): list[dict[str, object]]
+        + read_scope_map(generation: Path): dict[str, list[str]]
+        + write(generation: Path, chunks: list[dict[str, object]], vectors: list[list[float]], tokens: list[list[str]], manifest: dict[str, object], scope_map: dict[str, list[str]]): None
+        + verify(generation: Path, expected_dim: int): list[str]
+        + publish(generation: Path): None
+    }
+
+    class RagIndexer {
+        - store: RagStore
+        - embeddings: RagEmbeddings
+        - tokenizer: RagTokenizer
+        - source_dir: str
+        - chunk_size: int
+        - chunk_overlap: int
+        + <<create>> RagIndexer(store: RagStore, embeddings: RagEmbeddings, tokenizer: RagTokenizer, source_dir: str, chunk_size: int, chunk_overlap: int)
+        + index_all(full: bool, dry_run: bool): IndexSummary
+        - _process(path: Path, entry: dict[str, object]): list[dict[str, object]]
+        - _vectors(chunks: list[dict[str, object]], active: Path | None): tuple[list[list[float]], int]
+        - _scope_map(entries: list[dict[str, object]]): dict[str, list[str]]
+    }
+
+    class RagRetriever {
+        - store: RagStore
+        - embeddings: RagEmbeddings
+        - tokenizer: RagTokenizer
+        - top_k: int
+        - multiplier: int
+        - vector_weight: float
+        - bm25_weight: float
+        - search_mode: str
+        - generation: Path | None
+        + <<create>> RagRetriever(store: RagStore, embeddings: RagEmbeddings, tokenizer: RagTokenizer, top_k: int, multiplier: int, vector_weight: float, bm25_weight: float, search_mode: str)
+        + retrieve(query: RagQuery): list[RetrievedChunk]
+        + active_generation(): str | None
+        - _open(): None
+        - _chroma_filter(role: str, scope_keys: list[str]): dict[str, object]
+        - _search_vector(query: RagQuery, scope_keys: list[str]): list[RetrievedChunk]
+        - _search_bm25(query: RagQuery, scope_keys: list[str]): list[RetrievedChunk]
+    }
+
+    class MariaDbRetentionRepository {
+        - session_factory: Callable
+        + <<create>> MariaDbRetentionRepository(session_factory: Callable)
+        + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+    }
+
+    class JwtServiceTokenVerifier {
+        - issuer: str
+        - audience: str
+        - public_key: str
+        - decoder: Callable
+        + <<create>> JwtServiceTokenVerifier(issuer: str, audience: str, public_key: str, decoder: Callable)
+        + verify(authorization: str | None, required_scope: str): ServiceClaims
+    }
+
+    class SystemClock {
+        + now(): datetime
+        + sleep(seconds: float): None
+    }
+}
+
+' ════════════════════════ presentation ════════════════════════
+package "ai_recommend.app.presentation" {
+    class api <<module>> {
+        + create_app(ops_service: OpsStatusService | None = None, intake_service: EventIntakeService | None = None, token_verifier: ServiceTokenVerifierPort | None = None, app_version: str = "1.0.0"): FastAPI
+    }
+
+    class HealthRouter <<module>> {
+        + get_health(): HealthResponse
+        + get_readiness(response: Response): ReadinessResponse
+    }
+
+    class InternalRouter <<module>> {
+        + request_recompute(body: RecomputeRequest, authorization: str | None, x_request_id: str | None): RecomputeAcceptedResponse
+        + get_metrics(authorization: str | None, x_request_id: str | None): MetricsResponse
+        - _authorize(authorization: str | None, scope: str): ServiceClaims
+    }
+
+    class error_handlers <<module>> {
+        + request_id_middleware(request: Request, call_next: Callable): Response
+        + resolve_trace_id(request: Request): str
+        + handle_service_error(request: Request, exc: AiRecommendError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+        + register_error_handlers(app: FastAPI): None
+    }
+
+    class EventConsumer <<module>> {
+        + handle_event_message(body: dict[str, object], service: EventIntakeService | None = None): bool
+        - _parse_event(body: dict[str, object]): EventEnvelope
+    }
+
+    class RecomputeWorker <<module>> {
+        + handle_job_message(body: dict[str, object], ranking_service: RankingService | None = None, sentence_service: ReasonSentenceService | None = None): bool
+        - _parse_job(body: dict[str, object]): RecomputeJob
+    }
+
+    class NightlyJob <<module>> {
+        + run_nightly_retry(service: ReasonSentenceService | None = None): int
+        + run_retention_cleanup(service: RetentionCleanupService | None = None): dict[str, int]
+    }
+
+    class rag_index_cli <<module>> {
+        + main(argv: list[str] | None = None, service: RagIndexService | None = None): int
+        - _parse_args(argv: list[str] | None): Namespace
+    }
+
+    class OutboxRelayWorker <<module>> {
+        + run_once(service: EventRelayService | None = None): int
+    }
+}
+
+package "ai_recommend.app" {
+    class bootstrap <<module>> {
+        + create_event_intake_service(): EventIntakeService
+        + create_ranking_service(): RankingService
+        + create_reason_sentence_service(): ReasonSentenceService
+        + create_ops_status_service(): OpsStatusService
+        + create_event_relay_service(): EventRelayService
+        + create_token_verifier(): ServiceTokenVerifierPort
+        + create_queue_consumer(): BrokerQueueConsumer
+        + create_rag_index_service(): RagIndexService
+        + create_retention_cleanup_service(): RetentionCleanupService
+        - _settings(): Settings
+        - _unit_of_work(settings: Settings): MariaDbUnitOfWork
+        - _language_model(settings: Settings): LanguageModelPort
+        - _rag_parts(settings: Settings): tuple[RagStore, RagEmbeddings, RagTokenizer]
+        - _retriever(settings: Settings): RetrieverPort
+    }
+}
+
+' ════════════════════════ Note: 도메인 · 결정 ════════════════════════
+note bottom of sentence_rules
+  이유 문장 출력 검사(UFR-CRSE-030a) · 재료 고르기(UFR-CRSE-030b) — 순수 함수, LLM 없이 시험(NFR-E03)
+  - select_material: 허용 목록 항목만 담음(코스 수치 · 쉼터 수 · 간격 · 확인 날짜 · 날씨 구간 · 계절, NFR-C08).
+    stage는 앞세울 수치(emphasis) 순서만 정하고 재료에 단계 숫자 · 이름을 넣지 않음
+  - check_sentence: 길이(40자 · 한 문장) → 숫자 일치(아라비아 숫자 = 재료 수치, 한글 숫자 탈락)
+    → 금칙어(목록 · 사람 가리키기 · 건강 약속) → 시설명(그 코스 시설 이름 · 일반 시설어 안). 첫 탈락 사유 반환
+  - fingerprint: SHA-256(코스 수치 · 쉼터 · 시설 이름 + 지시문 판 + 근거 지문 + 임베딩 설정) 16진 64자.
+    지문이 바뀌면 문장을 다시 만듦. 색인 세대 번호는 넣지 않음(근거가 실제로 바뀐 경우만 다시 만듦, DA-9 결정)
+  - NIGHTLY_RETRY_REASONS = GENERATION_FAILED · CIRCUIT_OPEN · COST_LIMIT
+    (검사 탈락 · NO_EVIDENCE · CITATION_FAILED는 밤 재시도 제외, 지문이 바뀌면 다시 만듦)
+end note
+
+note bottom of recommend_rules
+  - decide_withdrawal_scope(DA-13, 클로니 결정 · 인사이트 법률 검토): E-2 철회 종류 → 처리 범위
+    ALL = WITHDRAWAL · DELETION · PROCESSING_SUSPENSION · FITNESS_CONSENT_WITHDRAWAL
+    (부부 5개 표 삭제 + 철회 기록 + E-8), WALK_HISTORY = LOCATION_CONSENT_WITHDRAWAL
+    (그 부부 walk_record만 삭제 + history_version + 1 + 재계산 작업, 철회 기록 · E-8 없음),
+    NONE = OPTIONAL_CONSENT_WITHDRAWAL(처리한 사건만 기록). 6종 밖 값은 ValueError(처리 실패 → 재전달)
+  - should_apply_profile: 받은 프로필 판 > 저장 판 이고, 받은 동의 판 > 철회한 동의 판일 때만 True(EV-1, NFR-C07)
+  - assign_comparison_group: 가명 번호 해시 기반 고정 배정(한 번 정하면 그대로, UFR-CRSE-030b 시나리오 4)
+  - make_sentence_key: stage = 약한 쪽 체력 단계(1 ~ 3). 부부 정보는 키에 넣지 않음
+  - decide_sentence_type: 비교 묶음 → COMPARISON_TEMPLATE, AI_READY → AI, 그 밖 → TEMPLATE
+end note
+
+note bottom of rag_rules
+  RAG 규칙(RAG 참조 7.1 대응) — 외부 라이브러리 없음, 같은 입력이면 같은 결과
+  [사용자 결정으로 변경(2026-12-11)] 이유 문장에 RAG 적용
+  - ROLE_LEVELS: ai-worker → public · internal(운영자 메모). 소유자 필드 없음(부부별 문서가 없음)
+  - is_license_indexable: 공공누리 0 · 1유형 · AI유형 · 이용허락범위 제한 없음 · 자체 저작물만 True(3 · 4유형 · 미확인 False)
+  - scope_key: COURSE_INTRO · OPERATOR_NOTE = 코스 번호, ROUTE_INTRO = "route:{길 키}", SAFETY_GUIDE = "common"
+  - is_chunk_allowed: 열람 등급 안 + scope_key가 그 코스 범위 키 안. Vector where · BM25 마스크가 이 규칙 한 벌을 씀
+  - build_query: 계절 · 날씨 구간 · 앞세울 수치 낱말로 조회문(단계 숫자 · 부부 정보 없음)
+  - fuse_weighted: 최소-최대 정규화 후 가중합(0.6 : 0.4), 한쪽에만 나온 청크는 없는 쪽 0점
+  - verify_citation: chunk_id 없음 · 근거에 없음 · 공백 지운 인용문이 본문에 없음 → 실패 사유 목록(빈 목록이면 통과)
+  - evidence_fingerprint: 근거 청크 text_hash 정렬 후 SHA-256
+end note
+
+note bottom of llm_call_rules
+  - backoff_seconds: 지수 대기 + 흔들림(jitter_ratio는 호출 쪽이 넘긴 난수), 429는 retry_after 그대로
+  - should_wait: retry_after가 최대 대기보다 길면 False → 기다리지 않고 틀(FL-19)
+  - crossed_alert_threshold: previous < threshold <= new 일 때만 True(79 · 80 · 81% 경계 시험, NFR-COMM-030b)
+  - is_throttled: ratio >= 1.0이면 문장 만들기 중지(NFR-X07)
+end note
+
+note top of InputVersion
+  결정 ③ 재계산 멱등 키 = (pseudonym_id, region_code, InputVersion 묶음)
+  - 작업에 판을 싣지 않고, 꺼낸 시점 현재 입력으로 만듦(load_ranking_input)
+  - exists_result가 같은 키를 찾으면 건너뜀. E-7 input_version과 같은 값
+end note
+
+note top of RankedCourse
+  yaml 스키마 SentenceKey · InputVersion · RankedCourse는 domain 값 객체를 그대로 씀
+  (pydantic이 표준 dataclass를 직렬화, 스키마 이름 = 클래스 이름)
+end note
+
+' ════════════════════════ Note: application ════════════════════════
+note top of AiRecommendError
+  계층 공통 오류(common-base ServiceError 모양)
+  - INVALID_RECOMPUTE_TARGET 400 · UNAUTHORIZED 401 · FORBIDDEN 403
+  - QUEUE_UNAVAILABLE 503 · INTERNAL_ERROR 500
+  - RAG_UNAVAILABLE 503(색인 없음 · 임베딩 실패) · RAG_INDEX_FAILED 500(색인 배치) — 작업자 · 배치 안에서만 쓰고 HTTP로 나가지 않음
+  - details: 칸별 오류(ErrorDetail), extra: 쓰지 않음(빈 dict)
+end note
+
+note bottom of LanguageModelError
+  LLM 어댑터 오류 → 문장 틀 사유 변환(ReasonSentenceService)
+  - CIRCUIT_OPEN → TemplateReason.CIRCUIT_OPEN(재시도 안 함, 호출 0회)
+  - ALLOWLIST_VIOLATION → GENERATION_FAILED(재시도 안 함, 보내지 않음)
+  - RETRYABLE(3초 초과 · 일시 실패 · 429) → 최대 2번 재시도 뒤 GENERATION_FAILED
+  - FAILED(그 밖 4xx) → GENERATION_FAILED
+  - INVALID_OUTPUT(JSON 형식 · 문장 2개 이상) → 재작성 대상(최대 2회) 뒤 CITATION_FAILED
+  - called(): 실제 호출이 일어났는지(사용량 누적 대상)
+end note
+
+note bottom of ErrorResponse
+  결정 ② 오류 응답 통일(4개 서비스 같은 모양)
+  - code · message 필수, details · trace_id(서비스가 항상 채움)
+  - 이전 request_id · timestamp는 trace_id로 정리(yaml 수정)
+  - 모든 응답 머리 X-Request-Id = trace_id
+end note
+
+note bottom of RecomputeRequest
+  check_target(model_validator): REGION이면 region 필수,
+  COUPLE이면 pseudonym_id 필수 → 어기면 AiRecommendError(INVALID_RECOMPUTE_TARGET, 400, details)
+end note
+
+note bottom of CoupleConsentWithdrawnEvent
+  받는 사건 DTO는 쓰는 필드만 정의(extra="ignore")
+  - couple_id · target_person_id(회원) · couple_id · opened_cheer_count · outing_date(나들이)는 받지 않음
+  - 부부 식별은 가명 번호만(NFR-C08)
+  - EventEnvelope 상속(yaml allOf), 판 번호 모르면 처리 실패(재전달 → 실패 대기열)
+end note
+
+note bottom of RecomputeJob
+  재계산 대기열 작업 한 건
+  - COUPLE_RECOMPUTE: pseudonym_id · region_code(판 번호 없음)
+  - SENTENCE_GENERATE: sentence_key(부부 정보 없음 → 조합 키 단위 멱등)
+end note
+
+' ════════════════════════ 포트 계약 (python-comment-guide.md §6) ════════════════════════
+note right of RecommendRepositoryPort
+  부부 입력 · 후보 · 날씨 구간 · 걷기 이력 · 순위 결과 · 비교 묶음을 ai_recommend_db에 읽고 쓰는 계약
+  - 입력 전제: 쓰기 메서드는 UnitOfWorkPort.transaction() 안에서 호출. pseudonym_id만 받음(이름 · 전화번호 없음)
+  - find_profile_order: 저장 프로필 판 · 철회한 동의 판(없으면 None)
+  - get_candidate_version: 지역 단위 표(region_weather_band)의 후보 판 번호. 후보 0개여도 판 유지(DA-7 결정)
+  - replace_candidates: 그 지역 후보를 새 판으로 통째 교체(시설 이름 목록 포함), 판 번호는 지역 단위 표에 기록
+  - save_weather_band: base_time이 더 새 것일 때만 갱신, 갱신했으면 True
+  - record_walk: 부부 입력이 없으면 False(반영 안 함, NFR-C07). outing_id 고유 키로 1회 저장 + 이력 판 + 1
+  - list_recompute_targets: 부부 입력 있는 대상만. pseudonym_id만 주면 그 부부의 추천 지역들
+  - load_ranking_input: 부부 입력 없으면 None. 후보 0개면 candidates 빈 목록
+  - get_or_assign_comparison_group: 저장값 있으면 그대로, 없으면 recommend_rules.assign_comparison_group으로 정해 저장
+  - save_result: (가명 번호, 지역) 결과 교체. 저장 직전 부부 입력이 없으면 저장하지 않고 False
+  - delete_couple_data: 부부 입력 · 걷기 이력 · 결과 · 비교 묶음 삭제 + 철회 기록 저장, 삭제 건수 반환
+  - delete_walk_history: 위치 동의 철회(DA-13) 때 그 부부 walk_record만 삭제 + 부부 입력 history_version + 1,
+    삭제 건수 반환(부부 입력 · 결과 · 비교 묶음 · 철회 기록은 건드리지 않음)
+  - ping: 가벼운 연결 확인, 실패해도 예외 대신 False
+  - 예외: DB 연결 실패는 AiRecommendError(DB_UNAVAILABLE, 503)
+end note
+
+note right of SentenceRepositoryPort
+  조합 키별 이유 문장 · 코스 재료를 다루는 계약(부부 정보 없음)
+  - get_status: 저장 상태 + 저장 지문 · 지시문 판. reusable(현재 지문)은 같은 지문의 AI_READY일 때 True
+    (현재 지문은 서비스가 근거를 찾은 뒤 sentence_rules.fingerprint로 계산)
+  - find_keys_to_regenerate: 새 코스 · 지문 바뀐 코스 × 현재 날씨 구간 × 단계 1 ~ 3 × 계절
+  - find_missing_keys: 새 날씨 구간 조합 중 저장 문장이 없는 키
+  - load_course_material: 후보 표의 코스 재료(시설 이름 포함), 없으면 None
+  - save: 조합 키로 저장 · 갱신, 틀 사유 칸 기록(NFR-COMM-080a). 버린 문장 본문은 받지 않음
+  - list_retry_keys: 주어진 틀 사유의 조합 키
+  - find_keys_for_rag_refresh: 색인 게시 뒤 다시 볼 조합 키. include_all=True면 후보에 있는 모든 코스의 키,
+    아니면 course_ids 코스의 키(현재 날씨 구간 × 단계 1 ~ 3 × 계절). 읽기 전용
+  - save: 근거 청크 ID · 인용문 · 출처 · 근거 지문 · 색인 세대 · 지시문 판도 함께 저장(AI 문장이면 근거 필수)
+  - collect_stats: 종류 · 사유별 건수(reuse_hit_ratio는 None, 서비스가 LlmUsagePort 값으로 채움)
+  - 부수효과: save만 쓰기(트랜잭션 안), 나머지 읽기 전용
+end note
+
+note right of RankingPort
+  안전 필터를 통과한 후보 안의 순서만 정하는 계약(LLM 사용 안 함)
+  - 입력 전제: candidates는 코스 서비스 안전 필터 통과분, 약한 쪽은 E-1에서 이미 정해짐
+  - 반환값: 점수 0 ~ 1 내림차순 목록(후보 0개면 빈 목록), 같은 입력이면 같은 결과
+  - 예외: 없음(가중치 키가 빠지면 기본 0)
+  - 부수효과: 없음
+  - 구현 교체 자리: 학습 모델로 바꾸면 이 포트 구현만 갈아 끼움, model_name이 PipelineMetadata.model_used
+end note
+
+note right of LanguageModelPort
+  이유 문장 한 개를 만드는 계약(작업자 전용, 화면 경로 아님)
+  generate_reason
+  - 입력 전제: material은 sentence_rules.select_material 결과(허용 목록 항목만),
+    evidence는 RetrieverPort 결과(1건 이상, 권한 · 범위 필터 통과분만), feedback은 이전 인용 검증 실패 사유(첫 작성은 빈 문자열)
+  - 반환값: 문장 0 ~ 1개(없으면 sentence None + missing) · 근거 청크 ID · 인용문 · 토큰 수 · 지연 · 모델 이름 · 지시문 판
+  - 예외: LanguageModelError(kind = CIRCUIT_OPEN · ALLOWLIST_VIOLATION · RETRYABLE(retry_after 포함) · FAILED ·
+    INVALID_OUTPUT(구조화 출력 형식 오류))
+  - 인용 검증은 하지 않음(서비스가 rag_rules.verify_citation으로 검증 · 재작성)
+  - 부수효과: 외부 LLM 1회 호출(제한 시간 3초), 차단기 · 요청 제한 상태 갱신, 보낸 본문을 시험용 기록에 남김
+  - 재시도는 하지 않음(서비스가 llm_call_rules로 재시도)
+  circuit_state
+  - LLM 호출 없이 어댑터 안 차단기 값만 반환
+end note
+
+note right of RetrieverPort
+  RAG 근거 찾기 계약(① 권한 · 범위 필터 → ③ Vector + BM25 → 가중 융합). 작업자 전용, 화면 경로 아님
+  retrieve
+  - 입력 전제: query는 rag_rules.build_query 결과. 역할 · 코스 번호는 서버가 넣은 값(LLM · 문서 글에서 읽지 않음)
+  - 반환값: 권한 · 범위 필터를 통과한 근거 청크 최대 Top-K(5)개, 융합 점수 내림차순. 0건이면 빈 목록
+  - 예외: 게시된 세대 없음 · 임베딩 호출 실패 → AiRecommendError(RAG_UNAVAILABLE, 503)
+  - 부수효과: 조회문 임베딩 외부 호출 1회, 포인터가 바뀌었으면 새 세대를 다시 엶(읽기 전용)
+  active_generation
+  - 활성 세대 이름(없으면 None), 외부 호출 없음
+end note
+
+note right of DocumentIndexerPort
+  RAG 색인 만들기 · 게시 계약(RAG 참조 4장 8단계). 배치 명령 전용, 서버 기동 때 부르지 않음
+  - 입력 전제: rag-source/sources.yaml이 있음. full=True면 벡터 재사용 없이 전체 재색인, dry_run=True면 판정만
+  - 반환값: IndexSummary(바뀐 문서 · 삭제 · 라이선스 제외 · 청크 수 · 새 임베딩 수 · 게시 세대 · 바뀐 코스 번호 · 공통 문서 변경)
+  - 예외: OCR 필요 · 임베딩 실패 · 검증 실패 → AiRecommendError(RAG_INDEX_FAILED, 500), 포인터는 이전 세대 유지
+  - 부수효과: 새 세대 폴더 쓰기 · 포인터 원자 교체 · 보관 개수(3) 넘는 옛 세대 삭제. 변경 없으면 아무것도 쓰지 않음
+end note
+
+note right of RetentionPort
+  보관 기간 정리 계약(DA-6 결정: AI 추천 정기 작업)
+  - 입력 전제: policy는 설정값(철회 기록 · 월 사용량 · 아웃박스 SENT · FAILED · 처리한 사건 보관 기간)
+  - 반환값: 표별 삭제 건수. 후보에 없는 코스의 이유 문장 행도 함께 정리(DA-2)
+  - 예외: DB 연결 실패는 AiRecommendError(DB_UNAVAILABLE, 503)
+  - 부수효과: 표별 짧은 트랜잭션으로 나눠 삭제(긴 잠금 방지)
+end note
+
+note right of LlmUsagePort
+  월 LLM 사용량 · 비용 누적 계약(NFR-X07)
+  - get_usage: 그 달 누적값, 기록 없으면 0으로 채운 값
+  - add_call: 호출이 일어났을 때만(성공 · 실패 모두) 누적, 누적 후 값 반환
+  - record_request: 문장 만들기 요청 1건 기록(reused=True면 재사용 적중). 재사용 적중률 집계용
+    [가정: 시퀀스에 없는 호출, API reuse_hit_ratio 필드를 채우려고 추가]
+  - 예외: DB 연결 실패는 AiRecommendError(503)
+end note
+
+note right of RecomputeQueuePort
+  재계산 대기열에 작업을 넣고 상태를 보는 계약
+  - enqueue: 작업 1건 보내기(최소 한 번). DB 트랜잭션과 묶이지 않으므로
+    롤백 뒤 남은 작업은 작업자 쪽 멱등(입력 판 묶음 · 조합 키)으로 흡수
+  - ping: 연결 확인(실패 False), get_metrics: 대기 건수 · 가장 오래된 나이 · 실패 대기열 건수
+  - 예외: 보내기 실패는 AiRecommendError(QUEUE_UNAVAILABLE, 503)
+end note
+
+note right of UnitOfWorkPort
+  결정 ① 트랜잭션 묶음 계약
+  - transaction(): with 블록 안의 MariaDb* 어댑터가 같은 연결을 씀
+  - 정상 종료면 커밋, 예외면 롤백 후 예외를 그대로 올림
+  - 묶는 것: 업무 저장 + OutboxPort.append (+ ProcessedEventPort.mark_processed)
+  - 중첩 호출은 바깥 트랜잭션에 합류
+end note
+
+note right of ClockPort
+  - now: 시간대 포함 현재 시각(computed_at · deleted_at · generated_at)
+  - sleep: 재시도 대기(시험에서는 기다리지 않는 가짜)
+end note
+
+note right of ServiceTokenVerifierPort
+  내부 서비스 토큰(JWT) 확인 계약
+  - 반환값: 주체 · scope 목록
+  - 예외: 토큰 없음 · 만료 · 서명 불일치 → AiRecommendError(UNAUTHORIZED, 401),
+    scope 없음 → AiRecommendError(FORBIDDEN, 403)
+  - 부수효과: 없음
+end note
+
+note right of OutboxPort
+  common-base 표준 계약과 같음(ai-recommend는 SERVICE_EVENT만 사용)
+  - append: UnitOfWorkPort.transaction() 안에서 호출, event_id 중복이면 추가 안 함
+  - fetch_pending: PENDING을 occurred_at 순 최대 limit건, 꺼낸 행 잠금
+  - mark_sent / mark_failed(give_up=True면 FAILED + 경보, NFR-V06)
+  - 예외: DB 연결 실패는 AiRecommendError(503)
+end note
+
+note right of ProcessedEventPort
+  common-base 표준 계약과 같음
+  - is_processed: 읽기 전용
+  - mark_processed: 사건 반영과 같은 트랜잭션, 이미 있으면 무시
+end note
+
+note right of EventPublisherPort
+  common-base 표준 계약과 같음
+  - publish: E-7 · E-8 · E-9 · 측정 사건을 사건 주제로 발행(최소 한 번)
+  - 예외: 실패 · 시간 초과면 AiRecommendError(503), 호출 쪽은 mark_sent 안 함
+end note
+
+note right of ConfigPort
+  common-base 표준 계약과 같음(기존 SettingsPort를 ConfigPort로 표준화)
+  - 쓰는 키: 점수 가중치 · 가중치 판 · 비교 묶음 비율 · 금칙어 · 일반 시설어 · 월 비용 상한 · 경보 비율 ·
+    재시도 횟수 · 대기 · 단가 · 지시문 판 · 밤 예약 시각 · 아웃박스 최대 시도 ·
+    인용 재작성 상한 · 키당 LLM 호출 상한 · 보관 기간(RetentionPolicy)
+  - 예외: 못 읽으면 마지막 값, 한 번도 못 읽었으면 AiRecommendError(503)
+end note
+
+' ════════════════════════ Note: 서비스 흐름 ════════════════════════
+note as N_SERVICES
+  <b>시퀀스 참여자 'AIService' → application 서비스 4개로 나눔</b>(포트 수를 줄여 가짜 주입 시험을 쉽게)
+  - EventIntakeService: 재계산요청받기(E-1 · E-3 · E-4 · E-5 · E-6 · 수동 재계산) + 부부추천결과삭제(E-2)
+  - RankingService: 부부추천순위계산 / ReasonSentenceService: 이유문장만들기 + 밤 재시도
+  - OpsStatusService: 운영상태확인(/ready · /internal/metrics) / EventRelayService: 아웃박스 중계(공통)
+  <b>EventIntakeService.handle_event</b>
+  1. processed.is_processed → True면 SKIPPED_DUPLICATE
+  2. with uow.transaction(): 사건별 반영(_apply_*, _withdraw_couple) + processed.mark_processed
+     · E-2: recommend_rules.decide_withdrawal_scope로 3갈래(DA-13)
+       ALL → delete_couple_data + outbox.append(E-8) + mark_processed 한 트랜잭션
+       WALK_HISTORY → delete_walk_history + mark_processed 한 트랜잭션, 커밋 뒤 그 부부 재계산 작업 넣기
+       NONE → mark_processed만
+  <b>RankingService.compute</b>
+  load_ranking_input(None → SKIPPED_NO_INPUT) → exists_result(→ SKIPPED_DUPLICATE) → ConfigPort 가중치
+  → ranking.rank → 비교 묶음 · 문장 키/종류 → with uow: save_result(False면 저장 · 발행 없음) + outbox.append(E-7)
+  → 문장 없는 키만 SENTENCE_GENERATE 작업
+  <b>ReasonSentenceService.generate</b>(RAG 적용, 사용자 결정으로 변경(2026-12-11))
+  get_status → load_course_material → select_material → rag_rules.build_query → retriever.retrieve
+  (실패: 저장 AI 문장 있으면 유지 · 없으면 GENERATION_FAILED 틀) → fingerprint(코스 · 지시문 판 · 근거 지문 · 임베딩 설정)
+  → reusable → REUSED(LLM 0회) → is_throttled → COST_LIMIT 틀 → 근거 0건 → NO_EVIDENCE 틀
+  → _generate_grounded: _call_with_retry(일시 실패 최대 3회) + verify_citation 재작성 최대 2회(키당 호출 상한 5)
+    (빈 문장 → NO_EVIDENCE, 끝내 실패 → CITATION_FAILED) → add_call · 80% 경보 측정 사건
+  → check_sentence(탈락 → VALIDATION_* 틀) → with uow: save(근거 칸 포함) + outbox.append(E-9)
+  <b>RagIndexService.run</b>: indexer.index_all → 게시됐으면 find_keys_for_rag_refresh → SENTENCE_GENERATE 작업
+  <b>RetentionCleanupService.purge</b>: ConfigPort 보관 기간 → retention.purge_expired(NightlyJob, DA-6)
+end note
+
+' ════════════════════════ Note: 어댑터 · 진입점 ════════════════════════
+note bottom of GroqGateway
+  LanguageModelPort 구현(Groq, 이유 문장 전용)
+  - 순서: 차단기 allow → prompts.ALLOWED_FIELDS 대조(_guard_allowlist, 재료 항목 + evidence) → RateLimiter.acquire → 호출(3초)
+  - 지시문 조합은 prompts 모듈(40자 이내 존댓말 한 문장, 숫자는 재료 수치만, 근거 밖 지식 · 사람 가리키기 · 건강 약속 금지,
+    근거는 <chunk id> 태그 데이터, 근거로 말할 수 없으면 빈 sentences + missing)
+  - 구조화 출력 response_format json_schema(GROUNDED_SCHEMA) → _parse_grounded(형식 오류면 INVALID_OUTPUT)
+  - model_factory 주입으로 가짜 모델 시험, SDK import는 이 파일에만
+end note
+
+note bottom of RagRetriever
+  RetrieverPort 구현(RAG 참조 7.8). chromadb · bm25s · numpy import는 RAG 어댑터 파일에만
+  - _open: RagStore.active() 포인터가 바뀌었으면 Chroma 컬렉션 · BM25 · 청크 · 범위 표를 다시 엶
+  - 범위 키 = scope_map[코스 번호](없으면 ["common"]) → rag_rules.is_chunk_allowed 한 벌로
+    Chroma where($and · $in) · BM25 weight_mask(0/1) 생성
+  - search_mode: vector | hybrid(기본). 각 검색 top_k × multiplier(20)개 → rag_rules.fuse_weighted → Top-K 5
+end note
+
+note bottom of RagIndexer
+  DocumentIndexerPort 구현(RAG 참조 7.6)
+  - 원천 확인: rag_rules.is_license_indexable → SHA-256 지문 · 처리 정책 · 문서 프로필 비교(같으면 청크 재사용)
+  - 로드 · 정제 · 가명처리: rag_loader(JSON 서술 필드 · Markdown/텍스트 · pdfplumber), 청킹: rag_chunker(문서 유형별 1순위 구분자)
+  - 임베딩: 같은 text_hash 벡터 재사용, RagEmbeddings 64개 배치. 임베딩 설정이 바뀌면 재사용 끔
+  - RagStore.write → verify → publish(포인터 os.replace, 보관 3세대)
+end note
+
+note bottom of BrokerQueueConsumer
+  재계산 대기열 꺼내기 루프(기술 전용)
+  - 메시지 kind(event · job)로 bootstrap이 넣은 처리 함수(EventConsumer · RecomputeWorker)를 부름
+  - 처리 함수가 True면 ack, False · 예외면 ack 안 함 → 재전달, max_deliveries 넘으면 실패 대기열(NFR-V06)
+end note
+
+note bottom of InternalRouter
+  경로 함수에는 인증 · 요청 변환 · 서비스 호출만 둠
+  - _authorize: ServiceTokenVerifierPort.verify(scope ai.recompute / ai.metrics.read)
+  - request_recompute → 202, get_metrics → 200
+end note
+
+note bottom of error_handlers
+  - request_id_middleware: 모든 응답 머리에 X-Request-Id(요청 값 또는 새 값)
+  - handle_service_error: AiRecommendError → ErrorResponse(code · message · details · trace_id)
+  - handle_validation_error: pydantic 검증 실패 → INVALID_RECOMPUTE_TARGET 400 + details
+end note
+
+note bottom of bootstrap
+  구현체 선택 · 생성은 여기서만
+  - 순서: load_settings → MariaDbUnitOfWork → 어댑터(session_factory = uow.session) → 서비스
+  - _language_model: GroqGateway(CircuitBreaker · RateLimiter 설정값으로 생성)
+  - _rag_parts: RagStore(rag_index_dir, rag_keep_generations) · RagEmbeddings(embedding_*) · RagTokenizer(사용자 사전)
+  - _retriever: RagRetriever(rag_top_k · rag_candidate_multiplier · rag_vector_weight · rag_bm25_weight · rag_search_mode)
+  - create_rag_index_service: RagIndexer(rag_source_dir · rag_chunk_size · rag_chunk_overlap) 주입. rag_index_cli만 부름
+  - 작업자 프로세스: create_queue_consumer가 EventConsumer · RecomputeWorker 처리 함수를 handlers로 연결
+end note
+
+note as N_NAMING
+  <b>시퀀스 이름 → 표준 이름</b>
+  - SettingsPort → ConfigPort, ConfigStoreSettings → ConfigStoreReader
+  - SqlRecommendRepository · SqlSentenceRepository · SqlLlmUsageRepository · SqlOutboxRepository ·
+    SqlProcessedEventRepository → MariaDb* 접두
+  - RecomputeWorker 겸용 중계 → OutboxRelayWorker + EventRelayService
+  - 추가 포트: UnitOfWorkPort(결정 ①) · ClockPort(시각 · 대기 시험) · ServiceTokenVerifierPort(내부 인증)
+  - RAG(사용자 결정으로 변경(2026-12-11)): RetrieverPort · DocumentIndexerPort(RAG 참조 6장),
+    시퀀스 'RAG색인만들기'는 표준 이름을 그대로 씀. RerankerPort는 확장이라 두지 않음
+  - DA-6: RetentionPort · RetentionCleanupService(보관 기간 정리 정기 작업)
+end note
+
+' ════════════════════════ 관계 ════════════════════════
+' domain 안
+SentenceKey --> WeatherBand
+SentenceKey --> Season
+RankingInput *-- CoupleInput
+RankingInput *-- "0..*" CourseCandidate
+RankingInput *-- "0..*" WalkRecord
+RankingInput *-- InputVersion
+RankedCourse *-- SentenceKey
+RankedCourse --> SentenceType
+Recommendation *-- "0..*" RankedCourse
+Recommendation *-- InputVersion
+ReasonSentence *-- SentenceKey
+ReasonSentence --> SentenceType
+ReasonSentence --> TemplateReason
+RetrievedChunk ..> DocType : metadata doc_type
+SentenceCheckResult --> TemplateReason
+SentenceMaterial --> WeatherBand
+SentenceMaterial --> Season
+sentence_rules ..> CourseCandidate
+sentence_rules ..> SentenceMaterial : 만듦
+sentence_rules ..> SentenceCheckResult : 만듦
+recommend_rules ..> SentenceKey : 만듦
+recommend_rules ..> SentenceStatus
+recommend_rules ..> SentenceType
+rag_rules ..> RagQuery : 만듦
+rag_rules ..> RetrievedChunk
+rag_rules ..> DocType
+rag_rules ..> SentenceMaterial
+
+' application models 안
+AiRecommendError --|> Exception
+LanguageModelError --|> AiRecommendError
+LanguageModelError --> LlmErrorKind
+AiRecommendError o-- ErrorDetail
+ErrorResponse o-- ErrorDetail
+ReadinessResponse *-- ReadinessChecks
+MetricsResponse *-- LlmUsageMetrics
+MetricsResponse *-- CircuitBreakerMetrics
+MetricsResponse *-- SentenceStatsMetrics
+MetricsResponse *-- QueueMetrics
+LlmUsageMetrics *-- TokenUsage
+LlmUsageMetrics *-- LatencyStats
+PipelineMetadata o-- TokenUsage
+RecommendationComputedEvent --|> EventEnvelope
+RecommendationDeletedEvent --|> EventEnvelope
+ReasonSentencePublishedEvent --|> EventEnvelope
+CoupleProfileChangedEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+CourseCandidatesPublishedEvent --|> EventEnvelope
+WeatherBandChangedEvent --|> EventEnvelope
+OutingFinishedEvent --|> EventEnvelope
+CourseLikedEvent --|> EventEnvelope
+RecommendationComputedEvent *-- PipelineMetadata
+RecommendationComputedEvent o-- RankedCourse
+RecommendationComputedEvent *-- InputVersion
+ReasonSentencePublishedEvent *-- PipelineMetadata
+ReasonSentencePublishedEvent *-- SentenceKey
+CourseCandidatesPublishedEvent o-- CourseCandidate
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope : to_envelope · from_event
+RecomputeJob --> RecomputeJobType
+RecomputeJob o-- SentenceKey
+SentenceLookup --> SentenceStatus
+RetentionCleanupService ..> RetentionPolicy
+GenerationResult *-- TokenUsage
+
+' ports → models · domain
+RecommendRepositoryPort ..> ProfileOrder
+RecommendRepositoryPort ..> CoupleInput
+RecommendRepositoryPort ..> RankingInput
+RecommendRepositoryPort ..> Recommendation
+RecommendRepositoryPort ..> RecomputeTarget
+RecommendRepositoryPort ..> WalkRecord
+SentenceRepositoryPort ..> SentenceLookup
+SentenceRepositoryPort ..> ReasonSentence
+SentenceRepositoryPort ..> SentenceStatsMetrics
+RankingPort ..> RankingInput
+RankingPort ..> RankingWeights
+RankingPort ..> ScoredCourse
+LanguageModelPort ..> SentenceMaterial
+LanguageModelPort ..> RetrievedChunk
+RetrieverPort ..> RagQuery
+RetrieverPort ..> RetrievedChunk
+DocumentIndexerPort ..> IndexSummary
+RetentionPort ..> RetentionPolicy
+LanguageModelPort ..> GenerationResult
+LanguageModelPort ..> CircuitBreakerMetrics
+LanguageModelPort ..> LanguageModelError : 발생
+LlmUsagePort ..> LlmUsageSnapshot
+RecomputeQueuePort ..> RecomputeJob
+RecomputeQueuePort ..> QueueMetrics
+ServiceTokenVerifierPort ..> ServiceClaims
+OutboxPort ..> OutboxRecord
+EventPublisherPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+
+' services → ports (생성자 주입은 포트 타입만)
+EventIntakeService --> ProcessedEventPort
+EventIntakeService --> RecommendRepositoryPort
+EventIntakeService --> SentenceRepositoryPort
+EventIntakeService --> RecomputeQueuePort
+EventIntakeService --> OutboxPort
+EventIntakeService --> UnitOfWorkPort
+EventIntakeService --> ClockPort
+EventIntakeService ..> recommend_rules
+EventIntakeService ..> RecomputeRequest
+EventIntakeService ..> RecomputeAcceptedResponse
+EventIntakeService ..> RecommendationDeletedEvent
+EventIntakeService ..> HandleOutcome
+
+RankingService --> RecommendRepositoryPort
+RankingService --> SentenceRepositoryPort
+RankingService --> RankingPort
+RankingService --> ConfigPort
+RankingService --> RecomputeQueuePort
+RankingService --> OutboxPort
+RankingService --> UnitOfWorkPort
+RankingService --> ClockPort
+RankingService ..> recommend_rules
+RankingService ..> RecommendationComputedEvent
+
+ReasonSentenceService --> SentenceRepositoryPort
+ReasonSentenceService --> RetrieverPort
+ReasonSentenceService --> LanguageModelPort
+ReasonSentenceService --> LlmUsagePort
+ReasonSentenceService --> ConfigPort
+ReasonSentenceService --> OutboxPort
+ReasonSentenceService --> RecomputeQueuePort
+ReasonSentenceService --> UnitOfWorkPort
+ReasonSentenceService --> ClockPort
+ReasonSentenceService ..> sentence_rules
+ReasonSentenceService ..> llm_call_rules
+ReasonSentenceService ..> rag_rules
+ReasonSentenceService ..> SentenceSettings
+ReasonSentenceService ..> ReasonSentencePublishedEvent
+
+OpsStatusService --> RecommendRepositoryPort
+OpsStatusService --> SentenceRepositoryPort
+OpsStatusService --> RecomputeQueuePort
+OpsStatusService --> LlmUsagePort
+OpsStatusService --> LanguageModelPort
+OpsStatusService --> ConfigPort
+OpsStatusService --> ClockPort
+OpsStatusService ..> llm_call_rules
+OpsStatusService ..> ReadinessResponse
+OpsStatusService ..> MetricsResponse
+
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+
+RagIndexService --> DocumentIndexerPort
+RagIndexService --> SentenceRepositoryPort
+RagIndexService --> RecomputeQueuePort
+RagIndexService --> ClockPort
+RagIndexService ..> IndexSummary
+
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService --> ClockPort
+
+' infrastructure → application (포트 실현)
+MariaDbRecommendRepository ..|> RecommendRepositoryPort
+MariaDbSentenceRepository ..|> SentenceRepositoryPort
+MariaDbLlmUsageRepository ..|> LlmUsagePort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+BrokerEventPublisher ..|> EventPublisherPort
+BrokerRecomputeQueue ..|> RecomputeQueuePort
+ConfigStoreReader ..|> ConfigPort
+RuleScoreRanker ..|> RankingPort
+GroqGateway ..|> LanguageModelPort
+JwtServiceTokenVerifier ..|> ServiceTokenVerifierPort
+SystemClock ..|> ClockPort
+RagRetriever ..|> RetrieverPort
+RagIndexer ..|> DocumentIndexerPort
+MariaDbRetentionRepository ..|> RetentionPort
+
+' infrastructure 안
+MariaDbRecommendRepository ..> recommend_rules : 비교 묶음 배정
+GroqGateway *-- CircuitBreaker
+GroqGateway *-- RateLimiter
+GroqGateway ..> prompts : 지시문 조합
+GroqGateway ..> Settings
+GroqGateway ..> LanguageModelError : 발생
+settings_loader ..> Settings
+RagIndexer --> RagStore
+RagIndexer --> RagEmbeddings
+RagIndexer --> RagTokenizer
+RagIndexer ..> rag_loader : 로드 · 정제
+RagIndexer ..> rag_chunker : 청킹
+RagIndexer ..> rag_rules : 라이선스 관문 · 범위 키
+RagRetriever --> RagStore
+RagRetriever --> RagEmbeddings
+RagRetriever --> RagTokenizer
+RagRetriever ..> rag_rules : 권한 · 범위 · 융합
+rag_loader ..> DocType
+rag_chunker ..> DocType
+GroqGateway ..> RetrievedChunk
+
+' presentation → application
+api ..> HealthRouter : 경로 등록
+api ..> InternalRouter : 경로 등록
+api ..> error_handlers : 처리기 등록
+HealthRouter --> OpsStatusService
+HealthRouter ..> HealthResponse
+HealthRouter ..> ReadinessResponse
+InternalRouter --> EventIntakeService
+InternalRouter --> OpsStatusService
+InternalRouter --> ServiceTokenVerifierPort
+InternalRouter ..> RecomputeRequest
+InternalRouter ..> RecomputeAcceptedResponse
+InternalRouter ..> MetricsResponse
+error_handlers ..> AiRecommendError
+error_handlers ..> ErrorResponse
+EventConsumer --> EventIntakeService
+RecomputeWorker --> RankingService
+RecomputeWorker --> ReasonSentenceService
+RecomputeWorker ..> RecomputeJob
+NightlyJob --> ReasonSentenceService
+NightlyJob --> RetentionCleanupService
+rag_index_cli --> RagIndexService
+OutboxRelayWorker --> EventRelayService
+
+' 조립 지점: 구현체 생성 · 주입은 bootstrap에서만 수행
+bootstrap ..> settings_loader : 설정 로딩
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MariaDbRecommendRepository : 생성
+bootstrap ..> MariaDbSentenceRepository : 생성
+bootstrap ..> MariaDbLlmUsageRepository : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> BrokerRecomputeQueue : 생성
+bootstrap ..> BrokerQueueConsumer : 생성 · 처리 함수 연결
+bootstrap ..> ConfigStoreReader : 생성
+bootstrap ..> RuleScoreRanker : 생성
+bootstrap ..> GroqGateway : 생성
+bootstrap ..> JwtServiceTokenVerifier : 생성
+bootstrap ..> SystemClock : 생성
+bootstrap ..> RagStore : 생성
+bootstrap ..> RagEmbeddings : 생성
+bootstrap ..> RagTokenizer : 생성
+bootstrap ..> RagIndexer : 생성
+bootstrap ..> RagRetriever : 생성
+bootstrap ..> MariaDbRetentionRepository : 생성
+bootstrap ..> EventIntakeService : 포트 주입 · 생성
+bootstrap ..> RankingService : 포트 주입 · 생성
+bootstrap ..> ReasonSentenceService : 포트 주입 · 생성
+bootstrap ..> OpsStatusService : 포트 주입 · 생성
+bootstrap ..> EventRelayService : 포트 주입 · 생성
+bootstrap ..> RagIndexService : 포트 주입 · 생성
+bootstrap ..> RetentionCleanupService : 포트 주입 · 생성
+bootstrap ..> EventConsumer : 처리 함수 참조
+bootstrap ..> RecomputeWorker : 처리 함수 참조
+api ..> bootstrap : service 미주입 시에만 조립 요청
+EventConsumer ..> bootstrap : service 미주입 시에만 조립 요청
+RecomputeWorker ..> bootstrap : service 미주입 시에만 조립 요청
+NightlyJob ..> bootstrap : service 미주입 시에만 조립 요청
+OutboxRelayWorker ..> bootstrap : service 미주입 시에만 조립 요청
+rag_index_cli ..> bootstrap : service 미주입 시에만 조립 요청
+
+@enduml

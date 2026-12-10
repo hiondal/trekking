@@ -1,0 +1,90 @@
+@startuml
+!theme mono
+
+title member - 부부 정보 준비 (UFR-MEMB-020 시나리오 1, UFR-MEMB-100 시나리오 1)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(signup_router)" as router
+participant "SignupService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "VerificationRepositoryPort\n(MariaDbVerificationRepository)" as verif
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+database "member_db(E)" as db
+
+note over gw, router
+  자녀 문자 링크 웹 요청. 두 분 문자 수신 확인(member-부모님번호확인)을
+  마친 자녀 링크 열쇠(자녀 번호 등록 때 발급)를 API Gateway가 검증함
+end note
+
+== 1. 닉네임 자동 추천 ==
+[-> gw : 닉네임 추천 요청(자녀 링크 열쇠)
+activate gw
+gw -> router : 요청 전달
+activate router
+router -> svc : 닉네임 추천
+activate svc
+svc -> svc : 추천 닉네임 만들기(domain 규칙: 10자 이하, 한글 · 영어 · 숫자만)
+svc --> router : 추천 닉네임
+deactivate svc
+router --> gw : 200 추천 닉네임
+deactivate router
+[<-- gw : 추천 닉네임 표시
+deactivate gw
+
+== 2. 두 분 정보 한 번에 준비 ==
+[-> gw : 정보 준비 요청\n(부부 닉네임, 두 분 각자 연령대 · 걸음 빠르기, 추천 지역(선택))
+activate gw
+gw -> router : 요청 전달
+activate router
+router -> router : 입력 검증
+note right of router
+  - 닉네임 1 ~ 10자, 한글 · 영어 · 숫자만(이모지 · 특수문자 막음)
+  - 연령대: 50대 · 60대 초반 · 중반 · 후반 6칸 중 하나
+  - 걸음 빠르기: 3칸 중 하나(화면 문구 ↔ 상 · 중 · 하 코드 변환)
+  - 추천 지역은 비어 있어도 됨
+  - 병명 · 통증 · 몸 상태 칸은 요청 모델에 없음(NFR-C04)
+  - 빠진 항목 → 422 칸별 고칠 곳 안내
+end note
+router -> svc : 정보 준비(준비 요청 DTO)
+activate svc
+svc -> couple : 대리등록의 두 분 상태 조회
+activate couple
+couple -> db : 사람 표에서 대리등록 번호로 조회
+db --> couple : 두 분 상태
+couple --> svc : 두 분 상태
+deactivate couple
+alt 두 분 모두 '문자 수신 확인 완료'가 아님
+  svc --> router : 진행 불가
+  router --> gw : 409 확인 미완료
+  [<-- gw : 미확인 번호 재시도 안내
+else 두 분 모두 확인 완료
+  svc -> svc : 부부 만들기(domain 규칙)\n- 가명 번호 발급(AI 추천 서비스용)\n- 삭제 예정일 = 등록일 + 7일
+  svc -> couple : 부부 · 두 분 준비 정보 저장(상태 '대리가입이 됨', 동의 전 임시 보관)
+  activate couple
+  couple -> db : 부부 표 추가, 사람 표에 연령대 · 걸음 빠르기 · 삭제 예정일 수정
+  deactivate couple
+  note right of couple
+    걸음 빠르기는 따로 된 칸에 암호 저장,
+    다른 칸보다 좁은 열람 권한(NFR-S06)
+  end note
+  svc -> verif : 사람별 일회용 시작번호 만들기 · 저장\n(해시, 유효기간 설정값 24시간 ~ 7일)
+  activate verif
+  verif -> db : 시작번호 표에 2건 추가
+  deactivate verif
+  svc -> outbox : 문자 작업 적재\n- 두 분 각자 시작 문자 2건\n- 자녀에게 연결 요청 안내 문자 1건
+  activate outbox
+  outbox -> db : 아웃박스 표에 3건 추가
+  deactivate outbox
+  note over svc, db
+    한 트랜잭션. 동의 전이라 CoupleProfileChanged(E-1)는 발행하지 않음(NFR-C07).
+    안내 문자: "부모님 수락 후 응원 가능" + 번호 등록 때 발급한 자녀 링크(UFR-MEMB-100)
+  end note
+  svc --> router : 준비 완료('대리가입이 됨')
+  router --> gw : 201 준비 완료
+  [<-- gw : 시작 문자 발송 상태 화면(member-시작문자발송)
+end
+deactivate svc
+deactivate router
+deactivate gw
+
+@enduml

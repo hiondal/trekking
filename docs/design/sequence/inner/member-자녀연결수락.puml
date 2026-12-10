@@ -1,0 +1,119 @@
+@startuml
+!theme mono
+
+title member - 자녀 연결 수락 (UFR-MEMB-110)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(child_router)" as router
+participant "ChildLinkService" as svc
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+participant "ConsentRepositoryPort\n(MariaDbConsentRepository)" as consent
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+database "member_db(E)" as db
+
+note over gw, router
+  1 · 2번은 부모님 앱(부모님 토큰), 3번은 자녀 문자 링크 웹(링크 열쇠) 요청.
+  수락 · 거절은 부모님 각자 본인 앞 요청만 처리함
+end note
+
+== 1. 메인의 연결 요청 띠 ==
+[-> gw : 연결 요청 목록 조회(부모님 토큰)
+activate gw
+gw -> router : 요청 전달(사람 번호 클레임)
+activate router
+router -> svc : 내 앞 대기 요청 조회(사람 번호)
+activate svc
+svc -> child : 그 부모님 앞 '대기' 요청 조회
+activate child
+child -> db : 자녀 연결 표 조회
+db --> child : 요청 목록(자녀 이름 · 호칭)
+child --> svc : 요청 목록
+deactivate child
+svc --> router : 요청 목록
+deactivate svc
+router --> gw : 200 요청 목록
+deactivate router
+[<-- gw : 메인에 연결 요청 띠(없으면 띠 없음)
+deactivate gw
+note right of gw
+  메인은 휴대폰이 코스 추천 · 나들이 이력 · 이 조회를
+  나란히 부름(서비스 간 호출 없음)
+end note
+
+== 2. 수락 또는 거절 ==
+[-> gw : 수락 · 거절 요청(요청 번호, 수락 여부)
+activate gw
+gw -> router : 요청 전달(사람 번호 클레임)
+activate router
+router -> svc : 연결 요청 응답(사람 번호, 요청 번호, 수락 여부)
+activate svc
+svc -> child : 요청 조회
+activate child
+child -> db : 자녀 연결 표 조회
+db --> child : 요청
+child --> svc : 요청
+deactivate child
+svc -> svc : 처리 권한 판단(domain 규칙)\n요청 받은 부모님 본인만, '대기' 상태만
+alt 권한 없음 또는 이미 처리됨
+  svc --> router : 처리 불가
+  router --> gw : 409 처리 불가
+  [<-- gw : 안내
+else 수락
+  svc -> child : 상태 '수락'(그 부모님 ↔ 그 자녀만 연결)\n공개 항목은 모두 끈 상태로 만듦(가정)
+  activate child
+  child -> db : 자녀 연결 표 수정, 공개 설정 표 추가
+  deactivate child
+  svc -> consent : 연결 수락 기록(누가 · 언제, 공개 동의와 따로)
+  activate consent
+  consent -> db : 동의 기록 표에 추가
+  deactivate consent
+  svc -> outbox : 자녀에게 결과 문자 작업 적재("엄마가 연결을 수락하셨어요")
+  activate outbox
+  outbox -> db : 아웃박스 표에 추가
+  deactivate outbox
+  svc --> router : 수락 완료
+  router --> gw : 200 수락
+  [<-- gw : 수락 완료, 보이는 범위 설정 안내(member-공개범위설정)
+else 거절
+  svc -> child : 상태 '거절'(다시 요청 가능)
+  activate child
+  child -> db : 자녀 연결 표 수정
+  deactivate child
+  svc -> outbox : 자녀에게 결과 문자 작업 적재("연결되지 않았어요")
+  activate outbox
+  outbox -> db : 아웃박스 표에 추가
+  deactivate outbox
+  svc --> router : 거절 완료
+  router --> gw : 200 거절
+  [<-- gw : 거절 완료
+end
+note right of svc
+  한 분 수락으로 배우자가 연결된 건수 0건, 두 분 모두 수락을 조건으로 두지 않음.
+  수락해도 배우자 정보 · 부부 전체 정보는 열리지 않음
+end note
+deactivate svc
+deactivate router
+deactivate gw
+
+== 3. 자녀 링크 화면에서 결과 보기 ==
+[-> gw : 요청 결과 조회(링크 열쇠)
+activate gw
+gw -> router : 요청 전달(자녀 클레임)
+activate router
+router -> svc : 내 요청 결과 조회
+activate svc
+svc -> child : 그 자녀의 부모님별 요청 상태 조회
+activate child
+child -> db : 자녀 연결 표 조회
+db --> child : 부모님별 상태
+child --> svc : 부모님별 상태
+deactivate child
+svc --> router : 부모님별 '연결됨' · '연결되지 않았어요' · '기다리는 중'
+deactivate svc
+router --> gw : 200 결과
+deactivate router
+[<-- gw : 수락이면 응원 보내기 화면으로 이어짐(UFR-WALK-330)
+deactivate gw
+note right of gw : 문자가 실패해도 이 화면에서 결과 확인 가능
+
+@enduml

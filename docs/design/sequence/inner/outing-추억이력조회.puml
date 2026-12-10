@@ -1,0 +1,154 @@
+@startuml
+!theme mono
+
+title outing - 추억 · 이력 · 포인트 보기 · 이 길 좋았어요 (UFR-WALK-260 ~ 290, UFR-CRSE-130)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 기록 묶음" #DDDDDD
+participant "Router\n(memory_router)" as router
+participant "MemoryQueryService" as svc
+participant "CourseLikeService" as likesvc
+participant "domain\n(추억 규칙)" as dom
+participant "RecordRepositoryPort\n(MariaDbRecordRepository)" as recp
+participant "CheerQueryPort\n(CheerPointFacade)" as cheerq
+participant "PointQueryPort\n(CheerPointFacade)" as pointq
+participant "RouteQueryPort\n(WalkRouteFacade)" as routeq
+participant "PhotoStoragePort\n(S3PhotoStorage)" as storagep
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+participant "사진 저장소(E)" as photo
+
+note over gw, photo
+  기록 묶음이 화면 응답을 조합하고, 응원 · 포인트는 응원포인트 묶음 창구, 경로 · 쉰 곳은 걷기 묶음 창구로만 가져옴
+  (같은 서비스 안 호출, 묶음 표 직접 읽기 0건, NFR-X04). 기록 화면 p95 2초 감시.
+  지도 그림은 휴대폰이 네이버 지도 SDK로 그림(서버 경유 없음). [이 길 다시 가기] · [비슷한 길 보기]는
+  휴대폰이 코스 고르기(UFR-CRSE-060)로 이동(UFR-WALK-290 시나리오 2, 나들이 호출 없음)
+end note
+
+== 1. 메인 과거 이력 · 누적 포인트 · 포인트 이력(UFR-WALK-260) ==
+
+-> gw : GET 지난 나들이 · 누적 포인트(메인 병렬 호출 3건 가운데 하나)
+gw -> router : 전달(클레임: 부부 번호)
+activate router
+router -> svc : 이력 요약 조회
+activate svc
+svc -> recp : 부부 번호로 최근 나들이 기록 · 대표 그림 후보 조회
+recp -> db : 기록 · 사진 키 · 후기 조회(최근 순)
+db --> recp : 결과
+recp --> svc : 기록 목록
+svc -> pointq : 부부 누적 포인트 조회
+pointq --> svc : 누적 합계(포인트 요약 표)
+svc -> dom : 대표 그림 고르기(사진 → 후기 메시지 → 코스 사진)
+dom --> svc : 카드 목록
+svc --> router : 이력 · 누적 포인트 DTO
+deactivate svc
+router --> gw : 200 코스명 · 날짜 · [추억보기] · 누적 포인트
+deactivate router
+
+-> gw : GET 포인트 이력(쪽 번호)
+gw -> router : 전달(클레임: 부부 번호)
+activate router
+router -> svc : 포인트 이력 조회
+activate svc
+svc -> pointq : 받은 날짜 · 사유 · 점수 최근 순 조회(쪽 나눔)
+pointq --> svc : 이력 쪽
+svc --> router : 이력 DTO(사유: 자녀 응원 메시지 · 트래킹 후기 · 사진 등록만)
+deactivate svc
+router --> gw : 200 포인트 이력(0건 · 1건 · 아래로 더 보기)
+deactivate router
+
+== 2. 추억 상세(UFR-WALK-270 · 280 · 290 시나리오 1) ==
+
+-> gw : GET 추억 상세(나들이 번호)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> svc : 추억 상세 조회
+activate svc
+svc -> recp : 기록 · 서로에게 쓴 후기 · 사진 키 조회(부부 번호 일치 확인)
+recp -> db : 나들이 번호로 기록 · 후기 · 사진 키 조회
+db --> recp : 결과
+recp --> svc : 기록 · 후기 · 사진 키
+svc -> cheerq : 이 나들이에서 열린 자녀 응원 조회(보는 사람 번호)
+cheerq --> svc : 보는 사람 앞 응원 내용 · 다른 분 앞 응원 개수
+svc -> storagep : 사진 보기 열쇠 발급(파일 하나 범위 · 짧은 기한)
+activate storagep
+storagep -> photo : 미리 서명된 보기 주소 만들기(제한 3초)
+photo --> storagep : 보기 주소들
+storagep --> svc : 보기 열쇠 목록
+deactivate storagep
+svc -> dom : 추억 화면 조합
+note right of dom
+  - 부부 메시지 칸과 자녀 응원 칸을 나눔
+  - 한 분만 수락한 자녀 응원: 수락한 분 화면에만 내용,
+    함께 보는 화면에는 '응원 n개'처럼 개수만(NFR-C06)
+  - 한 줄 요약은 규칙 틀 문장만, AI 문장 0건
+    ("오늘 두 분은 쉼터 3곳에서 쉬며 2시간 걸었어요", 확보된 값만)
+  - '나중에 남기기'였고 후기 · 사진이 없으면 "이날 후기 · 사진을 남겨 볼까요?" 표시
+  - 사진 없음 → 기록 · 메시지만, 중간에 마친 나들이도 같은 모양
+end note
+dom --> svc : 추억 상세 DTO
+svc --> router : 추억 상세
+deactivate svc
+router --> gw : 200 추억 상세
+deactivate router
+note right of storagep
+  사진 저장소가 응답하지 않으면 사진 칸만
+  "사진을 불러오지 못했어요"로 두고 나머지는 보임
+end note
+
+== 3. 추억 지도(UFR-WALK-280 시나리오 1) ==
+
+-> gw : GET 추억 지도(나들이 번호)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> svc : 경로 · 쉰 곳 조회
+activate svc
+svc -> routeq : 보는 사람의 이 나들이 경로 선 · 쉰 곳 조회(걷기 묶음 창구)
+note right of routeq
+  걷기 묶음이 위치 저장 칸에서 꺼내 줄인 경로 선만 넘김.
+  열람 범위는 본인 경로(배우자 경로 표시는 하지 않음, 가정)
+end note
+routeq --> svc : 경로 선 · 쉰 곳 또는 '보유 기간 지나 지워짐'
+alt 지워짐
+  svc --> router : 경로 없음 표시
+  router --> gw : 200 "경로는 보관 기간이 지나 지워졌어요"
+else 있음
+  svc --> router : 경로 선 · 쉰 곳 DTO
+  router --> gw : 200 경로 · 쉰 곳(휴대폰이 지도에 그림)
+end
+deactivate svc
+deactivate router
+
+== 4. '이 길 좋았어요'(UFR-CRSE-130, 시범 중 C) ==
+
+-> gw : POST 이 길 좋았어요(나들이 번호)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> likesvc : 좋아요 DTO
+activate likesvc
+likesvc -> recp : 나들이 기록(코스 ID) · (사람, 코스) 좋아요 여부 조회
+recp -> db : 기록 · 좋아요 조회
+db --> recp : 결과
+recp --> likesvc : 코스 ID · 이미 누름 여부
+alt 이미 누름
+  likesvc --> router : 이미 남김
+  router --> gw : 200 "이미 남기셨어요"
+else 처음
+  group 한 트랜잭션
+    likesvc -> recp : 좋아요 저장((사람, 코스) 고유 키)
+    recp -> db : 좋아요 행 추가
+    likesvc -> outbox : E-6 CourseLiked 기록(가명 번호 · 코스 ID · 나들이 번호)
+    outbox -> db : 아웃박스 행 추가
+  end
+  likesvc --> router : 남김
+  router --> gw : 201 좋아요 남김
+end
+deactivate likesvc
+deactivate router
+note right of outbox
+  E-6 발행은 outing-나들이마치기 3단계(아웃박스 → 사건 주제)와 같음.
+  구독: 코스(좋아요 수, 부부 두 분이 각자 누르면 2) · AI 추천(재계산)
+end note
+
+@enduml

@@ -1,0 +1,44 @@
+@startuml
+!theme mono
+
+title member - 기기 알림 주소 조회 (S-3, UFR-WALK-010 · 090 지원)
+
+participant "나들이 서비스(E)" as outing
+participant "Router\n(internal_router)" as router
+participant "CoupleQueryService" as svc
+participant "DeviceRepositoryPort\n(MariaDbDeviceRepository)" as device
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+database "member_db(E)" as db
+
+note over outing, router
+  서비스 간 동기 호출 S-3. 함께 걷기 시작 때 1회만 부르고 결과는 나들이에 고정함.
+  걷는 중에는 회원 서비스 호출 없음. 내부 서비스 인증으로만 부름
+end note
+
+outing -> router : 두 사람 알림 주소 · 자녀 공개 설정 조회(부부 번호)
+activate router
+router -> router : 내부 서비스 인증 확인
+router -> svc : 알림 정보 조회(부부 번호)
+activate svc
+svc -> device : 두 사람의 '연결됨' 기기 알림 주소 조회
+activate device
+device -> db : 기기 표 조회(끊긴 기기 제외)
+db --> device : 사람별 알림 주소
+device --> svc : 사람별 알림 주소
+deactivate device
+svc -> child : 부모님별 수락된 자녀 · 공개 설정 조회
+activate child
+child -> db : 자녀 연결 표 · 공개 설정 표 조회('수락'만)
+db --> child : 부모님별 · 자녀별 켠 항목
+child --> svc : 부모님별 · 자녀별 켠 항목
+deactivate child
+svc --> router : 사람별 알림 주소 + 부모님별 자녀 공개 설정\n(자녀 번호 · 이름 없음, 자녀 내부 번호만)
+deactivate svc
+router --> outing : 200 알림 정보
+deactivate router
+note right of outing
+  응답 실패 · 제한 시간(1초, 가정) 초과면 나들이가 시작 요청을
+  "잠시 뒤 다시"로 안내함(논리 아키텍처 S-3)
+end note
+
+@enduml

@@ -1,0 +1,2225 @@
+@startuml
+!theme mono
+
+title 회원 서비스(member) - 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 표기 규칙
+' - 생성자: <<create>> {클래스명}(인자), 서비스 생성자 인자는 포트 타입만 사용
+' - 포트: interface {역할}Port <<Protocol>>, 메서드는 {abstract}
+' - 어댑터: 포트 실현 관계(..|>)
+' - DTO: <<pydantic>>(이름 = docs/design/api/member-service-api.yaml 스키마 이름), 값 객체 · 엔티티: <<dataclass>>, 함수 모음: <<module>>
+' - 의존 방향: presentation · infrastructure → application → domain
+' 근거: docs/design/api/member-service-api.yaml(API 30개), docs/design/sequence/inner/member-*.puml(17개),
+'       docs/design/class/common-base.puml(공통 규약), docs/plan/design/userstory.md 3.1(UFR-MEMB-010 ~ 130, AFR-MEMB-010)
+' ORM 설정 코드는 포함하지 않음(표 구조는 데이터 설계에서 정함)
+
+' ════════════════════════════════════════ domain ════════════════════════════════════════
+package "member.app.domain" {
+
+    enum AgeBand {
+        FIFTIES_EARLY
+        FIFTIES_MID
+        FIFTIES_LATE
+        SIXTIES_EARLY
+        SIXTIES_MID
+        SIXTIES_LATE
+    }
+
+    enum WalkingPaceOption {
+        GENTLE
+        STEADY
+        BRISK
+    }
+
+    enum FitnessLevel {
+        LOW
+        MEDIUM
+        HIGH
+    }
+
+    enum ConsentType {
+        PERSONAL_INFO
+        FITNESS_INFO
+        OPTIONAL
+        LOCATION
+    }
+
+    enum CoupleConsentStatus {
+        NONE
+        ONE
+        BOTH
+    }
+
+    enum VisibilityItem {
+        CHEER_RECEIVE
+        OUTING_FINISHED
+        REST_COUNT
+    }
+
+    enum RightsRequestType {
+        CORRECTION
+        DELETION
+        PROCESSING_SUSPENSION
+        LOCATION_RECORD_DELETION
+        OPTIONAL_CONSENT_OFF
+        LOCATION_CONSENT_WITHDRAWAL
+        LOCATION_USAGE_HISTORY
+        MEMORY_MAP_OFF
+        WITHDRAWAL
+    }
+
+    enum RightsRequestStatus {
+        RECEIVED
+        COMPLETED
+    }
+
+    enum DeadlineFlag {
+        NORMAL
+        IMMINENT
+        OVERDUE
+    }
+
+    enum WithdrawalType {
+        WITHDRAWAL
+        DELETION
+        PROCESSING_SUSPENSION
+        FITNESS_CONSENT_WITHDRAWAL
+        OPTIONAL_CONSENT_WITHDRAWAL
+        LOCATION_CONSENT_WITHDRAWAL
+    }
+
+    enum PersonStatus {
+        AWAITING_SMS_CONFIRM
+        SMS_CONFIRMED
+        PROXY_REGISTERED
+        CONSENTED
+    }
+
+    enum CoupleStatus {
+        PROXY_REGISTERED
+        ACTIVE
+    }
+
+    enum DeviceStatus {
+        AWAITING_CONSENT
+        AWAITING_PIN
+        CONNECTED
+        DISCONNECTED
+    }
+
+    enum Platform {
+        ANDROID
+        IOS
+    }
+
+    enum CodePurpose {
+        SMS_CONFIRM
+        START_CODE
+        CHILD_DEVICE
+    }
+
+    enum ConnectionStatus {
+        PENDING
+        ACCEPTED
+        REJECTED
+    }
+
+    enum ConsentRecordKind {
+        TERMS
+        CONNECTION_ACCEPTANCE
+        VISIBILITY
+    }
+
+    enum ConsentRecordStatus {
+        AGREED
+        WITHDRAWN
+    }
+
+    enum SmsKind {
+        VERIFICATION_CODE
+        START_MESSAGE
+        CHILD_CONNECTION_GUIDE
+        CONNECTION_RESULT
+        LINK_REISSUE
+        PARENT_STARTED
+        DAY6_NOTICE
+        RIGHTS_RESULT
+        FINISH_NOTICE
+    }
+
+    enum SmsDeliveryStatus {
+        PENDING
+        SENT
+        NOT_RECEIVED
+    }
+
+    class Couple <<dataclass>> {
+        + couple_id: UUID
+        + pseudonym_id: str
+        + nickname: str
+        + region_code: str | None
+        + status: CoupleStatus
+        + profile_version: int
+        + consent_version: int
+        + registered_by_child_id: UUID
+        + created_at: datetime
+    }
+
+    class Person <<dataclass>> {
+        + person_id: UUID
+        + couple_id: UUID | None
+        + registered_by_child_id: UUID
+        + phone_number: str
+        + appellation: str
+        + age_band: AgeBand | None
+        + walking_pace: WalkingPaceOption | None
+        + status: PersonStatus
+        + registered_at: datetime
+        + delete_scheduled_at: datetime | None
+        + consented_at: datetime | None
+        + first_started_at: datetime | None
+        + day6_notice_sent_at: datetime | None
+    }
+
+    class Device <<dataclass>> {
+        + device_id: UUID
+        + person_id: UUID
+        + platform: Platform
+        + model: str | None
+        + app_version: str | None
+        + push_token: str
+        + status: DeviceStatus
+        + pin_hash: str | None
+        + refresh_token_hash: str | None
+        + consecutive_failures: int
+        + total_failures: int
+        + locked_until: datetime | None
+        + connected_at: datetime
+        + last_seen_at: datetime | None
+    }
+
+    class VerificationCode <<dataclass>> {
+        + code_id: UUID
+        + purpose: CodePurpose
+        + phone_number: str
+        + person_id: UUID | None
+        + child_id: UUID | None
+        + code_hash: str
+        + issued_at: datetime
+        + expires_at: datetime
+        + failed_count: int
+        + locked_until: datetime | None
+        + used_at: datetime | None
+        + revoked_at: datetime | None
+    }
+
+    class Child <<dataclass>> {
+        + child_id: UUID
+        + phone_number: str
+        + phone_consented_at: datetime
+        + parents_notified_at: datetime
+        + name: str | None
+        + appellation: str | None
+    }
+
+    class ChildLinkKey <<dataclass>> {
+        + key_id: UUID
+        + child_id: UUID
+        + key_hash: str
+        + scopes: list[str]
+        + first_device_marker: str | None
+        + verified_device_markers: list[str]
+        + expires_at: datetime
+        + revoked_at: datetime | None
+    }
+
+    class ChildConnection <<dataclass>> {
+        + request_id: UUID
+        + child_id: UUID
+        + parent_id: UUID
+        + parent_appellation: str
+        + child_name: str
+        + child_appellation: str
+        + status: ConnectionStatus
+        + requested_at: datetime
+        + responded_at: datetime | None
+    }
+
+    class VisibilitySetting <<dataclass>> {
+        + parent_id: UUID
+        + child_id: UUID
+        + enabled_items: set[VisibilityItem]
+        + updated_at: datetime
+    }
+
+    class ConsentTerms <<dataclass>> {
+        + consent_type: ConsentType
+        + version: str
+        + title: str
+        + summary: str
+        + document_url: str | None
+    }
+
+    class ConsentRecord <<dataclass>> {
+        + record_id: UUID
+        + person_id: UUID
+        + kind: ConsentRecordKind
+        + consent_type: ConsentType | None
+        + version: str | None
+        + child_id: UUID | None
+        + item: VisibilityItem | None
+        + status: ConsentRecordStatus
+        + recorded_at: datetime
+        + recorded_by: str
+    }
+
+    class RightsRequest <<dataclass>> {
+        + request_id: str
+        + person_id: UUID
+        + couple_id: UUID | None
+        + requester_appellation: str
+        + requester_phone_masked: str
+        + request_type: RightsRequestType
+        + memo: str | None
+        + status: RightsRequestStatus
+        + received_at: datetime
+        + due_date: date
+        + resolved_at: datetime | None
+        + resolver_id: str | None
+        + resolution_note: str | None
+    }
+
+    class AuditEntry <<dataclass>> {
+        + actor_id: str
+        + actor_role: str
+        + action: str
+        + target_id: str
+        + reason: str | None
+        + occurred_at: datetime
+    }
+
+    class SmsLogEntry <<dataclass>> {
+        + log_id: UUID
+        + job_event_id: UUID
+        + kind: SmsKind
+        + person_id: UUID | None
+        + phone_number: str
+        + status: SmsDeliveryStatus
+        + attempted_at: datetime
+        + failure_reason: str | None
+    }
+
+    class StartMessageState <<dataclass>> {
+        + person_id: UUID
+        + phone_number: str
+        + appellation: str
+        + status: SmsDeliveryStatus
+        + last_attempt_at: datetime | None
+    }
+
+    class Day6NoticeTarget <<dataclass>> {
+        + person_id: UUID
+        + appellation: str
+        + child_phone_number: str
+    }
+
+    class SmsMessage <<dataclass>> {
+        + to_phone: str
+        + body: str
+    }
+
+    class WalkingCondition <<dataclass>> {
+        + consent_status: CoupleConsentStatus
+        + weaker_fitness_level: FitnessLevel | None
+        + age_band: AgeBand | None
+    }
+
+    class LockPolicy <<dataclass>> {
+        + max_consecutive_failures: int
+        + lock_minutes: int
+        + escalation_minutes: dict[int, int]
+    }
+
+    class phone_rules <<module>> {
+        + mask_phone(phone_number: str): str
+    }
+
+    class signup_rules <<module>> {
+        + registration_status(already_registered: bool): str
+        + next_signup_step(persons: list[Person]): str
+        + unconfirmed_phones(persons: list[Person]): list[str]
+        + suggest_nickname(seed: int): str
+        + is_valid_nickname(nickname: str): bool
+        + delete_scheduled_at(registered_at: datetime, keep_days: int): datetime
+        + new_pseudonym_id(): str
+    }
+
+    class credential_rules <<module>> {
+        + new_numeric_code(length: int): str
+        + hash_secret(value: str): str
+        + matches_secret(value: str, stored_hash: str): bool
+        + is_locked(locked_until: datetime | None, now: datetime): bool
+        + register_code_failure(code: VerificationCode, policy: LockPolicy, now: datetime): VerificationCode
+        + register_pin_failure(device: Device, policy: LockPolicy, now: datetime): Device
+        + remaining_attempts(failures: int, policy: LockPolicy): int
+    }
+
+    class walking_condition_rules <<module>> {
+        + to_fitness_level(pace: WalkingPaceOption): FitnessLevel
+        + pace_description(pace: WalkingPaceOption): str
+        + couple_consent_status(persons: list[Person]): CoupleConsentStatus
+        + weaker_condition(persons: list[Person]): WalkingCondition
+    }
+
+    class profile_rules <<module>> {
+        + apply_correction(person: Person, couple: Couple, nickname: str | None, age_band: AgeBand | None, pace: WalkingPaceOption | None): tuple[Person, Couple]
+        + bump_profile_version(couple: Couple): Couple
+        + condition_changed(before: Person, after: Person): bool
+    }
+
+    class access_rules <<module>> {
+        + is_link_device_changed(key: ChildLinkKey, device_marker: str): bool
+        + can_disconnect(device: Device, allowed_owner_ids: set[UUID]): bool
+        + can_respond(connection: ChildConnection, person_id: UUID): bool
+        + is_rights_handler(roles: list[str]): bool
+    }
+
+    class rights_rules <<module>> {
+        + due_date(received_at: datetime): date
+        + deadline_flag(received_at: datetime, today: date): DeadlineFlag
+        + withdrawal_type_of(request_type: RightsRequestType): WithdrawalType | None
+        + withdrawn_consent_types(request_type: RightsRequestType): list[ConsentType]
+        + deletes_person(request_type: RightsRequestType): bool
+        + is_handled_by_outing(request_type: RightsRequestType): bool
+    }
+
+    class message_rules <<module>> {
+        + compose_sms(kind: SmsKind, to_phone: str, params: dict[str, str]): SmsMessage
+        + finish_notice_params(parent_appellation: str, enabled_items: set[VisibilityItem], completed_to_end: bool, rest_count: int): dict[str, str]
+        + wants_start_notice(setting: VisibilitySetting): bool
+    }
+}
+
+' ════════════════════════════════════════ application ════════════════════════════════════════
+package "member.app.application" {
+
+    package "models" {
+        class Exception <<builtin>> {
+        }
+
+        class MemberError {
+            + code: str
+            + message: str
+            + status_code: int
+            + details: list[ErrorDetail]
+            + extra: dict[str, object]
+            + <<create>> MemberError(code: str, message: str, status_code: int, details: list[ErrorDetail] | None, extra: dict[str, object] | None)
+        }
+
+        class ErrorResponse <<pydantic>> {
+            + code: str
+            + message: str
+            + details: list[ErrorDetail] | None
+            + trace_id: str | None
+            + remaining_attempts: int | None
+            + unlock_at: datetime | None
+        }
+
+        class ErrorDetail <<pydantic>> {
+            + field: str
+            + reason: str
+        }
+
+        class ParentClaims <<dataclass>> {
+            + person_id: UUID
+            + couple_id: UUID | None
+            + device_id: UUID
+            + token_scope: str
+        }
+
+        class ChildLinkClaims <<dataclass>> {
+            + child_id: UUID
+            + link_key_id: UUID
+            + scopes: list[str]
+            + accepted_parent_ids: list[UUID]
+        }
+
+        class AdminClaims <<dataclass>> {
+            + operator_id: str
+            + roles: list[str]
+        }
+
+        class IssuedToken <<dataclass>> {
+            + token: str
+            + expires_in: int
+        }
+
+        class TokenPair <<dataclass>> {
+            + access_token: str
+            + access_token_expires_in: int
+            + refresh_token: str
+            + refresh_token_hash: str
+        }
+
+        class SmsSendResult <<dataclass>> {
+            + success: bool
+            + provider_message_id: str | None
+            + failure_reason: str | None
+        }
+
+        class CleanupResult <<dataclass>> {
+            + notice_count: int
+            + deleted_count: int
+        }
+
+        class RetentionPolicy <<dataclass>> {
+            + verification_code_days: int
+            + child_link_key_days: int
+            + consent_record_days: int
+            + rights_request_days: int
+            + audit_log_days: int
+            + sms_log_days: int
+            + outbox_sent_days: int
+            + outbox_failed_days: int
+            + processed_event_days: int
+        }
+
+        enum OutboxChannel {
+            SERVICE_EVENT
+            INNER_EVENT
+            DELIVERY_JOB
+        }
+
+        enum OutboxStatus {
+            PENDING
+            SENT
+            FAILED
+        }
+
+        class OutboxRecord <<dataclass>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+            + channel: OutboxChannel
+            + payload: dict[str, object]
+            + status: OutboxStatus
+            + attempt_count: int
+            + to_envelope(): EventEnvelope
+        }
+
+        class ConfigSnapshot <<dataclass>> {
+            + version: int
+            + values: dict[str, object]
+            + loaded_at: datetime
+            + value(key: str): object
+        }
+
+        class EventEnvelope <<pydantic>> {
+            + event_id: UUID
+            + event_type: str
+            + schema_version: int
+            + occurred_at: datetime
+        }
+
+        class CoupleProfileChangedEvent <<pydantic>> {
+            + pseudonym_id: str
+            + consent_status: CoupleConsentStatus
+            + weaker_fitness_level: FitnessLevel
+            + age_band: AgeBand
+            + region_code: str | None
+            + consent_version: int
+            + profile_version: int
+        }
+
+        class CoupleConsentWithdrawnEvent <<pydantic>> {
+            + couple_id: UUID
+            + pseudonym_id: str
+            + target_person_id: UUID | None
+            + withdrawal_type: WithdrawalType
+            + consent_version: int
+        }
+
+        class OutingFinishedEvent <<pydantic>> {
+            + outing_id: UUID
+            + couple_id: UUID
+            + pseudonym_id: str
+            + course_id: UUID
+            + completed_to_end: bool
+            + rest_count: int
+            + opened_cheer_count: int
+            + outing_date: date
+        }
+
+        class AcceptedResponse <<pydantic>> {
+            + accepted: bool
+            + message: str | None
+        }
+
+        class ResendAcceptedResponse <<pydantic>> {
+            + accepted: bool
+            + remaining_today: int
+        }
+
+        ' ── Signup ──
+        class ParentRegistrationRequest <<pydantic>> {
+            + parents: list[ParentNumberEntry]
+            + child_phone_number: str
+            + child_phone_consent: bool
+            + parents_notified: bool
+        }
+
+        class ParentNumberEntry <<pydantic>> {
+            + phone_number: str
+            + appellation: str
+        }
+
+        class ParentRegistrationResponse <<pydantic>> {
+            + child_link_key: str
+            + child_link_key_expires_at: datetime
+            + results: list[ParentRegistrationResult]
+        }
+
+        class ParentRegistrationResult <<pydantic>> {
+            + phone_number_masked: str
+            + appellation: str
+            + status: str
+        }
+
+        class VerificationResendRequest <<pydantic>> {
+            + phone_number: str
+        }
+
+        class VerificationConfirmRequest <<pydantic>> {
+            + phone_number: str
+            + verification_code: str
+        }
+
+        class VerificationConfirmResponse <<pydantic>> {
+            + confirmed: bool
+            + next_step: str
+            + unconfirmed_numbers: list[str] | None
+        }
+
+        class NicknameSuggestionResponse <<pydantic>> {
+            + suggested_nickname: str
+        }
+
+        class CoupleProfileRequest <<pydantic>> {
+            + couple_nickname: str
+            + parents: list[ParentProfileEntry]
+            + region_code: str | None
+        }
+
+        class ParentProfileEntry <<pydantic>> {
+            + phone_number: str
+            + age_band: AgeBand
+            + walking_pace: WalkingPaceOption
+        }
+
+        class CoupleProfileResponse <<pydantic>> {
+            + couple_status: str
+            + delete_scheduled_at: datetime
+        }
+
+        class StartMessageStatusResponse <<pydantic>> {
+            + items: list[StartMessageStatusItem]
+        }
+
+        class StartMessageStatusItem <<pydantic>> {
+            + phone_number_masked: str
+            + appellation: str
+            + status: SmsDeliveryStatus
+            + last_attempt_at: datetime | None
+        }
+
+        class StartMessageResendRequest <<pydantic>> {
+            + phone_number: str
+        }
+
+        ' ── Auth ──
+        class DeviceInfo <<pydantic>> {
+            + platform: Platform
+            + model: str | None
+            + app_version: str | None
+            + push_token: str
+        }
+
+        class FirstConnectionRequest <<pydantic>> {
+            + phone_number: str
+            + start_code: str
+            + device: DeviceInfo
+        }
+
+        class FirstConnectionResponse <<pydantic>> {
+            + device_id: UUID
+            + setup_token: str
+            + setup_token_expires_in: int
+            + next_step: str
+        }
+
+        class PinSetupRequest <<pydantic>> {
+            + pin: str
+        }
+
+        class PinLoginRequest <<pydantic>> {
+            + device_id: UUID
+            + pin: str
+        }
+
+        class TokenResponse <<pydantic>> {
+            + access_token: str
+            + access_token_expires_in: int
+            + refresh_token: str
+            + token_type: str
+        }
+
+        class PinSetupResponse <<pydantic>> {
+            + first_login_completed: bool
+        }
+
+        ' ── Consent ──
+        class ConsentDocument <<pydantic>> {
+            + consent_type: ConsentType
+            + version: str
+            + title: str
+            + summary: str
+            + document_url: str | None
+        }
+
+        class MyPreparedProfile <<pydantic>> {
+            + appellation: str
+            + couple_nickname: str
+            + age_band: AgeBand
+            + walking_pace: WalkingPaceOption
+            + walking_pace_description: str
+        }
+
+        class ConsentFormResponse <<pydantic>> {
+            + consent_documents: list[ConsentDocument]
+            + my_profile: MyPreparedProfile
+        }
+
+        class ConsentDecisionItem <<pydantic>> {
+            + consent_type: ConsentType
+            + version: str
+            + agreed: bool
+        }
+
+        class ProfileCorrection <<pydantic>> {
+            + couple_nickname: str | None
+            + age_band: AgeBand | None
+            + walking_pace: WalkingPaceOption | None
+        }
+
+        class ConsentSubmitRequest <<pydantic>> {
+            + decision: str
+            + consents: list[ConsentDecisionItem] | None
+            + profile_confirmation: str | None
+            + corrections: ProfileCorrection | None
+        }
+
+        class ConsentSubmitResponse <<pydantic>> {
+            + result: str
+            + next_step: str
+        }
+
+        ' ── Device ──
+        class ConnectedDevice <<pydantic>> {
+            + device_id: UUID
+            + owner_appellation: str
+            + model: str | None
+            + connected_at: datetime
+            + last_seen_at: datetime | None
+        }
+
+        class DisconnectableDeviceListResponse <<pydantic>> {
+            + devices: list[ConnectedDevice]
+        }
+
+        class DeviceDisconnectResponse <<pydantic>> {
+            + device_id: UUID
+            + status: str
+            + revoked_at: datetime
+        }
+
+        ' ── ChildLink · ChildConnection ──
+        class ChildLinkParent <<pydantic>> {
+            + parent_id: UUID
+            + appellation: str
+            + request_status: str
+        }
+
+        class ChildLinkViewResponse <<pydantic>> {
+            + parents: list[ChildLinkParent]
+        }
+
+        class ChildDeviceVerificationRequest <<pydantic>> {
+            + verification_code: str
+        }
+
+        class ChildDeviceVerificationResponse <<pydantic>> {
+            + verified: bool
+        }
+
+        class ChildConnectionRequest <<pydantic>> {
+            + parent_ids: list[UUID]
+            + child_name: str
+            + child_appellation: str
+        }
+
+        class ChildConnectionRequestResponse <<pydantic>> {
+            + requests: list[ChildConnectionRequestItem]
+        }
+
+        class ChildConnectionRequestItem <<pydantic>> {
+            + request_id: UUID
+            + parent_id: UUID
+            + status: str
+        }
+
+        class ChildConnectionResultResponse <<pydantic>> {
+            + results: list[ChildConnectionResultItem]
+        }
+
+        class ChildConnectionResultItem <<pydantic>> {
+            + parent_appellation: str
+            + status: str
+        }
+
+        class ChildLinkReissueRequest <<pydantic>> {
+            + child_phone_number: str
+        }
+
+        class ConnectionRequestItem <<pydantic>> {
+            + request_id: UUID
+            + child_name: str
+            + child_appellation: str
+            + requested_at: datetime
+        }
+
+        class ConnectionRequestListResponse <<pydantic>> {
+            + requests: list[ConnectionRequestItem]
+        }
+
+        class ConnectionResponseRequest <<pydantic>> {
+            + accept: bool
+        }
+
+        class ConnectionResponseResult <<pydantic>> {
+            + request_id: UUID
+            + status: str
+            + visibility_all_off: bool | None
+        }
+
+        class VisibilityItemState <<pydantic>> {
+            + item: VisibilityItem
+            + enabled: bool
+        }
+
+        class ChildVisibilitySetting <<pydantic>> {
+            + child_id: UUID
+            + child_name: str
+            + child_appellation: str
+            + items: list[VisibilityItemState]
+        }
+
+        class VisibilitySettingsResponse <<pydantic>> {
+            + children: list[ChildVisibilitySetting]
+            + always_hidden_notice: list[str]
+        }
+
+        class VisibilitySettingUpdateRequest <<pydantic>> {
+            + child_id: UUID
+            + item: VisibilityItem
+            + enabled: bool
+        }
+
+        ' ── Couple ──
+        class RegionUpdateRequest <<pydantic>> {
+            + region_code: str
+        }
+
+        class RegionUpdateResponse <<pydantic>> {
+            + region_code: str
+            + profile_version: int
+        }
+
+        ' ── MyInfo · Rights ──
+        class ConsentHistoryItem <<pydantic>> {
+            + consent_type: ConsentType
+            + version: str
+            + status: ConsentRecordStatus
+            + changed_at: datetime
+        }
+
+        class MyInfoResponse <<pydantic>> {
+            + appellation: str
+            + age_band: AgeBand
+            + walking_pace_description: str
+            + devices: list[ConnectedDevice]
+            + consents: list[ConsentHistoryItem]
+        }
+
+        class RightsRequestSubmitRequest <<pydantic>> {
+            + request_type: RightsRequestType
+            + memo: str | None
+        }
+
+        class RightsRequestSubmitResponse <<pydantic>> {
+            + request_id: str
+            + received_at: datetime
+            + due_date: date
+        }
+
+        class RightsRequestSummary <<pydantic>> {
+            + request_id: str
+            + request_type: RightsRequestType
+            + requester_appellation: str
+            + requester_phone_masked: str
+            + memo: str | None
+            + received_at: datetime
+            + due_date: date
+            + deadline_flag: DeadlineFlag
+            + status: RightsRequestStatus
+        }
+
+        class RightsRequestListResponse <<pydantic>> {
+            + requests: list[RightsRequestSummary]
+        }
+
+        class RightsResolutionRequest <<pydantic>> {
+            + identity_verified: bool
+            + resolution_note: str
+            + corrections: ProfileCorrection | None
+        }
+
+        class RightsResolutionResponse <<pydantic>> {
+            + request_id: str
+            + status: RightsRequestStatus
+            + completed_at: datetime
+        }
+
+        ' ── Internal(S-1 · S-3) ──
+        class WalkingConditionResponse <<pydantic>> {
+            + pseudonym_id: str
+            + consent_status: CoupleConsentStatus
+            + weaker_fitness_level: FitnessLevel | None
+            + age_band: AgeBand | None
+            + region_code: str | None
+            + profile_version: int
+        }
+
+        class NotificationTargetResponse <<pydantic>> {
+            + pseudonym_id: str
+            + members: list[MemberNotificationTarget]
+        }
+
+        class MemberNotificationTarget <<pydantic>> {
+            + person_id: UUID
+            + devices: list[PushTarget]
+            + child_visibility: list[ChildVisibilityGrant]
+        }
+
+        class PushTarget <<pydantic>> {
+            + device_id: UUID
+            + platform: Platform
+            + push_token: str
+        }
+
+        class ChildVisibilityGrant <<pydantic>> {
+            + child_id: UUID
+            + enabled_items: list[VisibilityItem]
+        }
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>> {
+            {abstract} + transaction(): AbstractContextManager[None]
+        }
+
+        interface ConfigPort <<Protocol>> {
+            {abstract} + get_snapshot(keys: list[str]): ConfigSnapshot
+        }
+
+        interface CoupleRepositoryPort <<Protocol>> {
+            {abstract} + find_registered_phones(phone_numbers: list[str]): set[str]
+            {abstract} + add_persons(persons: list[Person]): None
+            {abstract} + get_person(person_id: UUID): Person | None
+            {abstract} + find_person_by_phone(phone_number: str): Person | None
+            {abstract} + list_registration_persons(child_id: UUID): list[Person]
+            {abstract} + list_couple_persons(couple_id: UUID): list[Person]
+            {abstract} + save_person(person: Person): None
+            {abstract} + delete_person(person_id: UUID): None
+            {abstract} + add_couple(couple: Couple): None
+            {abstract} + get_couple(couple_id: UUID): Couple | None
+            {abstract} + save_couple(couple: Couple): None
+            {abstract} + find_day6_notice_targets(today: date): list[Day6NoticeTarget]
+            {abstract} + mark_day6_notice_sent(person_id: UUID, sent_at: datetime): None
+            {abstract} + find_expired_pending_persons(now: datetime): list[Person]
+        }
+
+        interface ChildRepositoryPort <<Protocol>> {
+            {abstract} + add_child(child: Child): None
+            {abstract} + get_child(child_id: UUID): Child | None
+            {abstract} + find_child_by_phone(phone_number: str): Child | None
+            {abstract} + save_child(child: Child): None
+            {abstract} + add_link_key(key: ChildLinkKey): None
+            {abstract} + get_link_key(key_id: UUID): ChildLinkKey | None
+            {abstract} + save_link_key(key: ChildLinkKey): None
+            {abstract} + revoke_link_keys(child_id: UUID, revoked_at: datetime): None
+            {abstract} + list_registered_parents(child_id: UUID): list[Person]
+            {abstract} + find_open_connection(child_id: UUID, parent_id: UUID): ChildConnection | None
+            {abstract} + get_connection(request_id: UUID): ChildConnection | None
+            {abstract} + save_connection(connection: ChildConnection): None
+            {abstract} + list_pending_for_parent(parent_id: UUID): list[ChildConnection]
+            {abstract} + list_connections_by_child(child_id: UUID): list[ChildConnection]
+            {abstract} + list_accepted_connections(parent_ids: list[UUID]): list[ChildConnection]
+            {abstract} + get_visibility(parent_id: UUID, child_id: UUID): VisibilitySetting | None
+            {abstract} + save_visibility(setting: VisibilitySetting): None
+            {abstract} + list_accepted_visibility(parent_ids: list[UUID]): list[VisibilitySetting]
+        }
+
+        interface VerificationRepositoryPort <<Protocol>> {
+            {abstract} + add_code(code: VerificationCode): None
+            {abstract} + find_latest_code(phone_number: str, purpose: CodePurpose): VerificationCode | None
+            {abstract} + count_issued_on(phone_number: str, purpose: CodePurpose, day: date): int
+            {abstract} + save_code(code: VerificationCode): None
+            {abstract} + revoke_active_codes(phone_number: str, purpose: CodePurpose, revoked_at: datetime): None
+            {abstract} + delete_codes_of_person(person_id: UUID): None
+        }
+
+        interface DeviceRepositoryPort <<Protocol>> {
+            {abstract} + get_device(device_id: UUID): Device | None
+            {abstract} + list_devices_of_person(person_id: UUID): list[Device]
+            {abstract} + list_connected_devices(person_ids: list[UUID]): list[Device]
+            {abstract} + add_device(device: Device): None
+            {abstract} + save_device(device: Device): None
+            {abstract} + delete_device(device_id: UUID): None
+        }
+
+        interface RevocationListPort <<Protocol>> {
+            {abstract} + revoke_devices(device_ids: list[UUID], revoked_at: datetime): None
+        }
+
+        interface TokenIssuerPort <<Protocol>> {
+            {abstract} + issue_setup_token(person_id: UUID, device_id: UUID): IssuedToken
+            {abstract} + issue_token_pair(person_id: UUID, couple_id: UUID, device_id: UUID): TokenPair
+            {abstract} + issue_child_link_key(child_id: UUID, key_id: UUID, scopes: list[str], expires_at: datetime): str
+        }
+
+        interface ConsentRepositoryPort <<Protocol>> {
+            {abstract} + list_current_terms(consent_types: list[ConsentType]): list[ConsentTerms]
+            {abstract} + add_records(records: list[ConsentRecord]): None
+            {abstract} + list_person_records(person_id: UUID): list[ConsentRecord]
+            {abstract} + get_agreed_types(person_ids: list[UUID]): dict[UUID, set[ConsentType]]
+        }
+
+        interface AuditLogRepositoryPort <<Protocol>> {
+            {abstract} + append(entry: AuditEntry): None
+        }
+
+        interface RetentionPort <<Protocol>> {
+            {abstract} + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+        }
+
+        interface RightsRequestRepositoryPort <<Protocol>> {
+            {abstract} + next_request_id(day: date): str
+            {abstract} + add(request: RightsRequest): None
+            {abstract} + get(request_id: str): RightsRequest | None
+            {abstract} + list_by_status(status: RightsRequestStatus): list[RightsRequest]
+            {abstract} + save(request: RightsRequest): None
+        }
+
+        interface SmsGatewayPort <<Protocol>> {
+            {abstract} + send(message: SmsMessage): SmsSendResult
+        }
+
+        interface SmsLogRepositoryPort <<Protocol>> {
+            {abstract} + add_log(entry: SmsLogEntry): None
+            {abstract} + list_start_message_states(child_id: UUID): list[StartMessageState]
+            {abstract} + count_requested_on(phone_number: str, kind: SmsKind, day: date): int
+        }
+
+        interface OutboxPort <<Protocol>> {
+            {abstract} + append(record: OutboxRecord): None
+            {abstract} + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+            {abstract} + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+            {abstract} + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+        }
+
+        interface ProcessedEventPort <<Protocol>> {
+            {abstract} + is_processed(event_id: UUID): bool
+            {abstract} + mark_processed(event_id: UUID, event_type: str): None
+        }
+
+        interface EventPublisherPort <<Protocol>> {
+            {abstract} + publish(record: OutboxRecord): None
+        }
+    }
+
+    package "services" {
+        class outbox_factory <<module>> {
+            + profile_changed_record(couple: Couple, condition: WalkingCondition, now: datetime): OutboxRecord
+            + consent_withdrawn_record(couple: Couple, target_person_id: UUID | None, withdrawal_type: WithdrawalType, now: datetime): OutboxRecord
+            + sms_job_record(kind: SmsKind, to_phone: str, person_id: UUID | None, params: dict[str, str], now: datetime): OutboxRecord
+            + metric_record(metric_name: str, person_id: UUID, now: datetime): OutboxRecord
+        }
+
+        class SignupService {
+            - couples: CoupleRepositoryPort
+            - children: ChildRepositoryPort
+            - verifications: VerificationRepositoryPort
+            - tokens: TokenIssuerPort
+            - outbox: OutboxPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> SignupService(couples: CoupleRepositoryPort, children: ChildRepositoryPort, verifications: VerificationRepositoryPort, tokens: TokenIssuerPort, outbox: OutboxPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + register_parent_numbers(request: ParentRegistrationRequest): ParentRegistrationResponse
+            + resend_verification_code(child: ChildLinkClaims, request: VerificationResendRequest): ResendAcceptedResponse
+            + confirm_verification_code(child: ChildLinkClaims, request: VerificationConfirmRequest): VerificationConfirmResponse
+            + suggest_couple_nickname(child: ChildLinkClaims): NicknameSuggestionResponse
+            + prepare_couple_profile(child: ChildLinkClaims, request: CoupleProfileRequest): CoupleProfileResponse
+            - _issue_verification_code(phone_number: str, person_id: UUID, now: datetime): None
+            - _issue_start_code(person: Person, now: datetime): None
+            - _lock_policy(): LockPolicy
+        }
+
+        class SmsService {
+            - outbox: OutboxPort
+            - sms_gateway: SmsGatewayPort
+            - sms_logs: SmsLogRepositoryPort
+            - verifications: VerificationRepositoryPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> SmsService(outbox: OutboxPort, sms_gateway: SmsGatewayPort, sms_logs: SmsLogRepositoryPort, verifications: VerificationRepositoryPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + dispatch_pending_jobs(limit: int): int
+            + get_start_message_status(child: ChildLinkClaims): StartMessageStatusResponse
+            + resend_start_message(child: ChildLinkClaims, request: StartMessageResendRequest): ResendAcceptedResponse
+            - _daily_limit(): int
+        }
+
+        class AuthService {
+            - config: ConfigPort
+            - verifications: VerificationRepositoryPort
+            - devices: DeviceRepositoryPort
+            - revocations: RevocationListPort
+            - tokens: TokenIssuerPort
+            - couples: CoupleRepositoryPort
+            - children: ChildRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> AuthService(config: ConfigPort, verifications: VerificationRepositoryPort, devices: DeviceRepositoryPort, revocations: RevocationListPort, tokens: TokenIssuerPort, couples: CoupleRepositoryPort, children: ChildRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + connect_first_device(request: FirstConnectionRequest): FirstConnectionResponse
+            + setup_pin(claims: ParentClaims, request: PinSetupRequest): PinSetupResponse
+            + login_with_pin(request: PinLoginRequest): TokenResponse
+            - _enqueue_parent_started_notices(person: Person, now: datetime): None
+            - _lock_policy(key_prefix: str): LockPolicy
+        }
+
+        class ConsentService {
+            - consents: ConsentRepositoryPort
+            - couples: CoupleRepositoryPort
+            - devices: DeviceRepositoryPort
+            - audit_logs: AuditLogRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> ConsentService(consents: ConsentRepositoryPort, couples: CoupleRepositoryPort, devices: DeviceRepositoryPort, audit_logs: AuditLogRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + get_consent_form(claims: ParentClaims): ConsentFormResponse
+            + submit_consent(claims: ParentClaims, request: ConsentSubmitRequest): ConsentSubmitResponse
+            - _decline(claims: ParentClaims, now: datetime): ConsentSubmitResponse
+            - _agree(claims: ParentClaims, request: ConsentSubmitRequest, now: datetime): ConsentSubmitResponse
+        }
+
+        class DeviceService {
+            - couples: CoupleRepositoryPort
+            - children: ChildRepositoryPort
+            - devices: DeviceRepositoryPort
+            - revocations: RevocationListPort
+            - audit_logs: AuditLogRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> DeviceService(couples: CoupleRepositoryPort, children: ChildRepositoryPort, devices: DeviceRepositoryPort, revocations: RevocationListPort, audit_logs: AuditLogRepositoryPort, uow: UnitOfWorkPort)
+            + list_disconnectable_devices(requester: ParentClaims | ChildLinkClaims): DisconnectableDeviceListResponse
+            + disconnect_device(requester: ParentClaims | ChildLinkClaims, device_id: UUID): DeviceDisconnectResponse
+            - _allowed_owners(requester: ParentClaims | ChildLinkClaims): dict[UUID, str]
+        }
+
+        class ChildLinkService {
+            - children: ChildRepositoryPort
+            - verifications: VerificationRepositoryPort
+            - consents: ConsentRepositoryPort
+            - tokens: TokenIssuerPort
+            - outbox: OutboxPort
+            - config: ConfigPort
+            - uow: UnitOfWorkPort
+            + <<create>> ChildLinkService(children: ChildRepositoryPort, verifications: VerificationRepositoryPort, consents: ConsentRepositoryPort, tokens: TokenIssuerPort, outbox: OutboxPort, config: ConfigPort, uow: UnitOfWorkPort)
+            + open_child_link(child: ChildLinkClaims, device_marker: str): ChildLinkViewResponse
+            + verify_child_device(child: ChildLinkClaims, device_marker: str, request: ChildDeviceVerificationRequest): ChildDeviceVerificationResponse
+            + request_child_connection(child: ChildLinkClaims, request: ChildConnectionRequest): ChildConnectionRequestResponse
+            + get_child_connection_results(child: ChildLinkClaims): ChildConnectionResultResponse
+            + reissue_child_link(request: ChildLinkReissueRequest): AcceptedResponse
+            + list_my_connection_requests(claims: ParentClaims): ConnectionRequestListResponse
+            + respond_connection_request(claims: ParentClaims, request_id: UUID, request: ConnectionResponseRequest): ConnectionResponseResult
+            - _lock_policy(): LockPolicy
+        }
+
+        class SharingService {
+            - children: ChildRepositoryPort
+            - consents: ConsentRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> SharingService(children: ChildRepositoryPort, consents: ConsentRepositoryPort, uow: UnitOfWorkPort)
+            + get_visibility_settings(claims: ParentClaims): VisibilitySettingsResponse
+            + update_visibility_setting(claims: ParentClaims, request: VisibilitySettingUpdateRequest): ChildVisibilitySetting
+            - _to_setting_dto(connection: ChildConnection, setting: VisibilitySetting | None): ChildVisibilitySetting
+        }
+
+        class CoupleService {
+            - couples: CoupleRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> CoupleService(couples: CoupleRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + update_couple_region(claims: ParentClaims, request: RegionUpdateRequest): RegionUpdateResponse
+        }
+
+        class MyInfoService {
+            - couples: CoupleRepositoryPort
+            - devices: DeviceRepositoryPort
+            - consents: ConsentRepositoryPort
+            - rights_requests: RightsRequestRepositoryPort
+            - audit_logs: AuditLogRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> MyInfoService(couples: CoupleRepositoryPort, devices: DeviceRepositoryPort, consents: ConsentRepositoryPort, rights_requests: RightsRequestRepositoryPort, audit_logs: AuditLogRepositoryPort, uow: UnitOfWorkPort)
+            + get_my_info(claims: ParentClaims): MyInfoResponse
+            + submit_rights_request(claims: ParentClaims, request: RightsRequestSubmitRequest): RightsRequestSubmitResponse
+        }
+
+        class RightsRequestService {
+            - rights_requests: RightsRequestRepositoryPort
+            - couples: CoupleRepositoryPort
+            - consents: ConsentRepositoryPort
+            - devices: DeviceRepositoryPort
+            - revocations: RevocationListPort
+            - audit_logs: AuditLogRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> RightsRequestService(rights_requests: RightsRequestRepositoryPort, couples: CoupleRepositoryPort, consents: ConsentRepositoryPort, devices: DeviceRepositoryPort, revocations: RevocationListPort, audit_logs: AuditLogRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + list_rights_requests(admin: AdminClaims, status: RightsRequestStatus | None): RightsRequestListResponse
+            + resolve_rights_request(admin: AdminClaims, request_id: str, request: RightsResolutionRequest): RightsResolutionResponse
+            - _apply_correction(rights_request: RightsRequest, corrections: ProfileCorrection, now: datetime): None
+            - _apply_withdrawal(admin: AdminClaims, rights_request: RightsRequest, now: datetime): None
+        }
+
+        class CoupleQueryService {
+            - couples: CoupleRepositoryPort
+            - consents: ConsentRepositoryPort
+            - devices: DeviceRepositoryPort
+            - children: ChildRepositoryPort
+            + <<create>> CoupleQueryService(couples: CoupleRepositoryPort, consents: ConsentRepositoryPort, devices: DeviceRepositoryPort, children: ChildRepositoryPort)
+            + get_walking_conditions(couple_id: UUID): WalkingConditionResponse
+            + get_notification_targets(couple_id: UUID): NotificationTargetResponse
+        }
+
+        class FinishNoticeService {
+            - processed_events: ProcessedEventPort
+            - children: ChildRepositoryPort
+            - outbox: OutboxPort
+            - uow: UnitOfWorkPort
+            + <<create>> FinishNoticeService(processed_events: ProcessedEventPort, children: ChildRepositoryPort, outbox: OutboxPort, uow: UnitOfWorkPort)
+            + handle_outing_finished(event: OutingFinishedEvent): bool
+        }
+
+        class PendingCleanupService {
+            - couples: CoupleRepositoryPort
+            - verifications: VerificationRepositoryPort
+            - outbox: OutboxPort
+            - audit_logs: AuditLogRepositoryPort
+            - uow: UnitOfWorkPort
+            + <<create>> PendingCleanupService(couples: CoupleRepositoryPort, verifications: VerificationRepositoryPort, outbox: OutboxPort, audit_logs: AuditLogRepositoryPort, uow: UnitOfWorkPort)
+            + run(today: date): CleanupResult
+            - _send_day6_notices(today: date): int
+            - _delete_expired(now: datetime): int
+        }
+
+        class RetentionCleanupService {
+            - retention: RetentionPort
+            - config: ConfigPort
+            + <<create>> RetentionCleanupService(retention: RetentionPort, config: ConfigPort)
+            + purge(now: datetime): dict[str, int]
+            - _load_policy(): RetentionPolicy
+        }
+
+        class EventRelayService {
+            - outbox: OutboxPort
+            - publisher: EventPublisherPort
+            - config: ConfigPort
+            + <<create>> EventRelayService(outbox: OutboxPort, publisher: EventPublisherPort, config: ConfigPort)
+            + relay_pending(limit: int): int
+            - _max_attempts(): int
+        }
+
+        class MemberServices <<dataclass>> {
+            + signup: SignupService
+            + sms: SmsService
+            + auth: AuthService
+            + consent: ConsentService
+            + device: DeviceService
+            + child_link: ChildLinkService
+            + sharing: SharingService
+            + couple: CoupleService
+            + my_info: MyInfoService
+            + rights: RightsRequestService
+            + couple_query: CoupleQueryService
+        }
+    }
+}
+
+' ════════════════════════════════════════ infrastructure ════════════════════════════════════════
+package "member.app.infrastructure" {
+    class Settings <<dataclass>> {
+        + db_dsn: str
+        + db_password: str
+        + broker_url: str
+        + event_topic: str
+        + consume_queue: str
+        + config_store_url: str
+        + config_cache_ttl_seconds: int
+        + sms_api_url: str
+        + sms_api_key: str
+        + sms_sender_number: str
+        + sms_timeout_seconds: float
+        + revocation_api_url: str
+        + revocation_api_key: str
+        + jwt_signing_key: str
+        + jwt_issuer: str
+        + field_encryption_key: str
+        + search_hash_key: str
+        + internal_service_token: str
+    }
+
+    class settings_loader <<module>> {
+        + load_settings(): Settings
+    }
+
+    class DbSessionContext {
+        - session_factory: Callable
+        - current: ContextVar
+        + <<create>> DbSessionContext(session_factory: Callable)
+        + session(): Session
+        + open(): Session
+        + close(): None
+    }
+
+    class FieldCipher {
+        - encryption_key: bytes
+        - search_key: bytes
+        + <<create>> FieldCipher(encryption_key: str, search_key: str)
+        + encrypt(plain: str): bytes
+        + decrypt(cipher_text: bytes): str
+        + search_hash(plain: str): str
+    }
+
+    class MariaDbUnitOfWork {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbUnitOfWork(sessions: DbSessionContext)
+        + transaction(): AbstractContextManager[None]
+    }
+
+    class MariaDbCoupleRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbCoupleRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + find_registered_phones(phone_numbers: list[str]): set[str]
+        + add_persons(persons: list[Person]): None
+        + get_person(person_id: UUID): Person | None
+        + find_person_by_phone(phone_number: str): Person | None
+        + list_registration_persons(child_id: UUID): list[Person]
+        + list_couple_persons(couple_id: UUID): list[Person]
+        + save_person(person: Person): None
+        + delete_person(person_id: UUID): None
+        + add_couple(couple: Couple): None
+        + get_couple(couple_id: UUID): Couple | None
+        + save_couple(couple: Couple): None
+        + find_day6_notice_targets(today: date): list[Day6NoticeTarget]
+        + mark_day6_notice_sent(person_id: UUID, sent_at: datetime): None
+        + find_expired_pending_persons(now: datetime): list[Person]
+    }
+
+    class MariaDbChildRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbChildRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + add_child(child: Child): None
+        + get_child(child_id: UUID): Child | None
+        + find_child_by_phone(phone_number: str): Child | None
+        + save_child(child: Child): None
+        + add_link_key(key: ChildLinkKey): None
+        + get_link_key(key_id: UUID): ChildLinkKey | None
+        + save_link_key(key: ChildLinkKey): None
+        + revoke_link_keys(child_id: UUID, revoked_at: datetime): None
+        + list_registered_parents(child_id: UUID): list[Person]
+        + find_open_connection(child_id: UUID, parent_id: UUID): ChildConnection | None
+        + get_connection(request_id: UUID): ChildConnection | None
+        + save_connection(connection: ChildConnection): None
+        + list_pending_for_parent(parent_id: UUID): list[ChildConnection]
+        + list_connections_by_child(child_id: UUID): list[ChildConnection]
+        + list_accepted_connections(parent_ids: list[UUID]): list[ChildConnection]
+        + get_visibility(parent_id: UUID, child_id: UUID): VisibilitySetting | None
+        + save_visibility(setting: VisibilitySetting): None
+        + list_accepted_visibility(parent_ids: list[UUID]): list[VisibilitySetting]
+    }
+
+    class MariaDbVerificationRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbVerificationRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + add_code(code: VerificationCode): None
+        + find_latest_code(phone_number: str, purpose: CodePurpose): VerificationCode | None
+        + count_issued_on(phone_number: str, purpose: CodePurpose, day: date): int
+        + save_code(code: VerificationCode): None
+        + revoke_active_codes(phone_number: str, purpose: CodePurpose, revoked_at: datetime): None
+        + delete_codes_of_person(person_id: UUID): None
+    }
+
+    class MariaDbDeviceRepository {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbDeviceRepository(sessions: DbSessionContext)
+        + get_device(device_id: UUID): Device | None
+        + list_devices_of_person(person_id: UUID): list[Device]
+        + list_connected_devices(person_ids: list[UUID]): list[Device]
+        + add_device(device: Device): None
+        + save_device(device: Device): None
+        + delete_device(device_id: UUID): None
+    }
+
+    class MariaDbConsentRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbConsentRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + list_current_terms(consent_types: list[ConsentType]): list[ConsentTerms]
+        + add_records(records: list[ConsentRecord]): None
+        + list_person_records(person_id: UUID): list[ConsentRecord]
+        + get_agreed_types(person_ids: list[UUID]): dict[UUID, set[ConsentType]]
+    }
+
+    class MariaDbAuditLogRepository {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbAuditLogRepository(sessions: DbSessionContext)
+        + append(entry: AuditEntry): None
+    }
+
+    class MariaDbRetentionRepository {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbRetentionRepository(sessions: DbSessionContext)
+        + purge_expired(now: datetime, policy: RetentionPolicy): dict[str, int]
+    }
+
+    class MariaDbRightsRequestRepository {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbRightsRequestRepository(sessions: DbSessionContext)
+        + next_request_id(day: date): str
+        + add(request: RightsRequest): None
+        + get(request_id: str): RightsRequest | None
+        + list_by_status(status: RightsRequestStatus): list[RightsRequest]
+        + save(request: RightsRequest): None
+    }
+
+    class MariaDbSmsLogRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbSmsLogRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + add_log(entry: SmsLogEntry): None
+        + list_start_message_states(child_id: UUID): list[StartMessageState]
+        + count_requested_on(phone_number: str, kind: SmsKind, day: date): int
+    }
+
+    class MariaDbOutboxRepository {
+        - sessions: DbSessionContext
+        - cipher: FieldCipher
+        + <<create>> MariaDbOutboxRepository(sessions: DbSessionContext, cipher: FieldCipher)
+        + append(record: OutboxRecord): None
+        + fetch_pending(channel: OutboxChannel, limit: int): list[OutboxRecord]
+        + mark_sent(event_ids: list[UUID], clear_payload: bool = False): None
+        + mark_failed(event_id: UUID, reason: str, give_up: bool): None
+    }
+
+    class MariaDbProcessedEventRepository {
+        - sessions: DbSessionContext
+        + <<create>> MariaDbProcessedEventRepository(sessions: DbSessionContext)
+        + is_processed(event_id: UUID): bool
+        + mark_processed(event_id: UUID, event_type: str): None
+    }
+
+    class SmsProviderGateway {
+        - api_url: str
+        - api_key: str
+        - sender_number: str
+        - timeout_seconds: float
+        - max_retries: int
+        - breaker_failure_threshold: int
+        - breaker_open_seconds: int
+        - http_client_factory: Callable
+        + <<create>> SmsProviderGateway(settings: Settings, http_client_factory: Callable)
+        + send(message: SmsMessage): SmsSendResult
+        - _call_provider(message: SmsMessage): SmsSendResult
+        - _breaker_open(now: float): bool
+    }
+
+    class GatewayRevocationAdapter {
+        - api_url: str
+        - api_key: str
+        - http_client_factory: Callable
+        + <<create>> GatewayRevocationAdapter(settings: Settings, http_client_factory: Callable)
+        + revoke_devices(device_ids: list[UUID], revoked_at: datetime): None
+    }
+
+    class JwtTokenIssuer {
+        - signing_key: str
+        - issuer: str
+        - access_ttl_seconds: int
+        - setup_ttl_seconds: int
+        - jwt_encoder: Callable
+        + <<create>> JwtTokenIssuer(settings: Settings, access_ttl_seconds: int, setup_ttl_seconds: int, jwt_encoder: Callable)
+        + issue_setup_token(person_id: UUID, device_id: UUID): IssuedToken
+        + issue_token_pair(person_id: UUID, couple_id: UUID, device_id: UUID): TokenPair
+        + issue_child_link_key(child_id: UUID, key_id: UUID, scopes: list[str], expires_at: datetime): str
+    }
+
+    class BrokerEventPublisher {
+        - topic: str
+        - client_factory: Callable
+        + <<create>> BrokerEventPublisher(topic: str, client_factory: Callable)
+        + publish(record: OutboxRecord): None
+    }
+
+    class BrokerQueueSubscriber {
+        - queue_name: str
+        - client_factory: Callable
+        + <<create>> BrokerQueueSubscriber(queue_name: str, client_factory: Callable)
+        + run_forever(handler: Callable[[bytes], None]): None
+    }
+
+    class ConfigStoreReader {
+        - client_factory: Callable
+        - cache_ttl_seconds: int
+        - last_snapshot: ConfigSnapshot | None
+        + <<create>> ConfigStoreReader(client_factory: Callable, cache_ttl_seconds: int)
+        + get_snapshot(keys: list[str]): ConfigSnapshot
+    }
+}
+
+' ════════════════════════════════════════ presentation ════════════════════════════════════════
+package "member.app.presentation" {
+    class api <<module>> {
+        + create_app(services: MemberServices | None): FastAPI
+        - _get_services(): MemberServices
+    }
+
+    class claims <<module>> {
+        + parent_claims(request: Request): ParentClaims
+        + setup_claims(request: Request): ParentClaims
+        + child_link_claims(request: Request): ChildLinkClaims
+        + parent_or_child_claims(request: Request): ParentClaims | ChildLinkClaims
+        + admin_claims(request: Request): AdminClaims
+        + verify_internal_caller(request: Request): str
+    }
+
+    class error_handlers <<module>> {
+        + resolve_trace_id(request: Request): str
+        + handle_member_error(request: Request, exc: MemberError): JSONResponse
+        + handle_validation_error(request: Request, exc: RequestValidationError): JSONResponse
+        + add_request_id_header(request: Request, call_next: Callable): Response
+        + register_error_handlers(app: FastAPI): None
+    }
+
+    class SignupRouter <<module>> {
+        + register_parent_numbers(body: ParentRegistrationRequest): ParentRegistrationResponse
+        + resend_verification_code(body: VerificationResendRequest, child: ChildLinkClaims): ResendAcceptedResponse
+        + confirm_verification_code(body: VerificationConfirmRequest, child: ChildLinkClaims): VerificationConfirmResponse
+        + suggest_couple_nickname(child: ChildLinkClaims): NicknameSuggestionResponse
+        + prepare_couple_profile(body: CoupleProfileRequest, child: ChildLinkClaims): CoupleProfileResponse
+        + get_start_message_status(child: ChildLinkClaims): StartMessageStatusResponse
+        + resend_start_message(body: StartMessageResendRequest, child: ChildLinkClaims): ResendAcceptedResponse
+    }
+
+    class AuthRouter <<module>> {
+        + connect_first_device(body: FirstConnectionRequest): FirstConnectionResponse
+        + setup_pin(body: PinSetupRequest, claims: ParentClaims): PinSetupResponse
+        + login_with_pin(body: PinLoginRequest): TokenResponse
+    }
+
+    class ConsentRouter <<module>> {
+        + get_consent_form(claims: ParentClaims): ConsentFormResponse
+        + submit_consent(body: ConsentSubmitRequest, claims: ParentClaims): ConsentSubmitResponse
+    }
+
+    class DeviceRouter <<module>> {
+        + list_disconnectable_devices(requester: ParentClaims | ChildLinkClaims): DisconnectableDeviceListResponse
+        + disconnect_device(device_id: UUID, requester: ParentClaims | ChildLinkClaims): DeviceDisconnectResponse
+    }
+
+    class ChildRouter <<module>> {
+        + open_child_link(x_device_marker: str, child: ChildLinkClaims): ChildLinkViewResponse
+        + verify_child_device(body: ChildDeviceVerificationRequest, x_device_marker: str, child: ChildLinkClaims): ChildDeviceVerificationResponse
+        + request_child_connection(body: ChildConnectionRequest, child: ChildLinkClaims): ChildConnectionRequestResponse
+        + get_child_connection_results(child: ChildLinkClaims): ChildConnectionResultResponse
+        + reissue_child_link(body: ChildLinkReissueRequest): AcceptedResponse
+        + list_my_connection_requests(claims: ParentClaims): ConnectionRequestListResponse
+        + respond_connection_request(request_id: UUID, body: ConnectionResponseRequest, claims: ParentClaims): ConnectionResponseResult
+        + get_visibility_settings(claims: ParentClaims): VisibilitySettingsResponse
+        + update_visibility_setting(body: VisibilitySettingUpdateRequest, claims: ParentClaims): ChildVisibilitySetting
+    }
+
+    class CoupleRouter <<module>> {
+        + update_couple_region(body: RegionUpdateRequest, claims: ParentClaims): RegionUpdateResponse
+    }
+
+    class MyInfoRouter <<module>> {
+        + get_my_info(claims: ParentClaims): MyInfoResponse
+        + submit_rights_request(body: RightsRequestSubmitRequest, claims: ParentClaims): RightsRequestSubmitResponse
+    }
+
+    class AdminRightsRouter <<module>> {
+        + list_rights_requests(admin: AdminClaims, status: RightsRequestStatus | None): RightsRequestListResponse
+        + resolve_rights_request(request_id: str, body: RightsResolutionRequest, admin: AdminClaims): RightsResolutionResponse
+    }
+
+    class InternalRouter <<module>> {
+        + get_walking_conditions(couple_id: UUID, caller: str): WalkingConditionResponse
+        + get_notification_targets(couple_id: UUID, caller: str): NotificationTargetResponse
+    }
+
+    class OutboxRelayWorker <<module>> {
+        + run_once(relay: EventRelayService | None, sms: SmsService | None): int
+    }
+
+    class EventConsumer <<module>> {
+        + handle_message(body: bytes, service: FinishNoticeService | None): None
+    }
+
+    class PendingCleanupJob <<module>> {
+        + run_daily(service: PendingCleanupService | None, today: date | None): CleanupResult
+        + run_retention_cleanup(service: RetentionCleanupService | None, now: datetime | None): dict[str, int]
+    }
+}
+
+package "member.app" {
+    class bootstrap <<module>> {
+        + create_services(): MemberServices
+        + create_event_relay_service(): EventRelayService
+        + create_sms_service(): SmsService
+        + create_finish_notice_service(): FinishNoticeService
+        + create_pending_cleanup_service(): PendingCleanupService
+        + create_retention_cleanup_service(): RetentionCleanupService
+        + run_event_consumer(): None
+        - _create_adapters(settings: Settings): dict[str, object]
+    }
+}
+
+' ════════════════════════════════════════ 포트 계약 (python-comment-guide.md §6) ════════════════════════════════════════
+note top of UnitOfWorkPort
+  업무 저장 + 아웃박스 적재(+ 사건 구독 시 처리 표시)를 한 DB 트랜잭션으로 묶는 계약(클로니 결정 ①)
+  transaction
+  - 입력 전제: with uow.transaction(): 블록 안에서 저장 포트를 부름
+  - 반환값: 문맥 관리자. 블록이 정상 종료되면 커밋, 예외면 롤백 후 예외를 그대로 다시 던짐
+  - 부수효과: 블록 안 모든 MariaDb* 어댑터가 같은 세션(DbSessionContext)을 씀. 안쪽에서 다시 부르면 바깥 트랜잭션에 합류
+  - 예외: DB 연결 실패는 MemberError("INTERNAL_ERROR", 500)로 감쌈(member yaml에 503 응답 없음)
+end note
+
+note top of ConfigPort
+  운영 설정값을 읽는 계약(읽기 전용, 공통 규약)
+  get_snapshot
+  - 입력 전제: member 설정 키만(재발송 하루 한도 3, 확인번호 3회 · 10분, 시작번호 5회 · 10분 · 유효 24시간 ~ 7일,
+    핀 5회 · 10분 · 누적 10 · 15회 단계, 임시 보관 7일, 아웃박스 최대 시도 횟수)
+  - 반환값: 요청 키 값 + 설정 판 번호
+  - 예외: 저장소 실패면 마지막 값, 한 번도 못 읽었으면 MemberError("INTERNAL_ERROR", 500)
+  - 부수효과: 프로세스 안 짧은 캐시
+end note
+
+note right of CoupleRepositoryPort
+  부부 · 사람(부모님) 정보를 저장 · 조회하는 계약
+  - 입력 전제: phone_number는 숫자 11자리 원문. 암호 저장 · 검색값 계산은 어댑터 몫
+  - find_registered_phones: 이미 가입(동의 완료 · 진행 중)된 번호 집합. 부수효과 없음
+  - list_registration_persons: 같은 자녀가 대리등록한 두 분. 없으면 빈 목록
+  - save_person · save_couple: 있는 행 갱신. 없으면 MemberError("NOT_FOUND", 404)
+  - delete_person: 번호 · 연령대 · 걸음 빠르기 행 삭제(되돌릴 수 없음). 대상 없으면 무시
+  - find_day6_notice_targets · find_expired_pending_persons: 조건 행을 잠그고 돌려줌
+    (다른 작업자가 잡은 행은 건너뜀). 없으면 빈 목록
+  - 걸음 빠르기는 따로 된 칸에 암호 저장(좁은 열람 권한, NFR-S06)
+end note
+
+note right of ChildRepositoryPort
+  자녀 · 링크 열쇠 · 자녀 연결 요청 · 공개 설정을 다루는 계약
+  - add_link_key: 열쇠 원문이 아닌 key_hash만 저장
+  - revoke_link_keys: 그 자녀의 유효 열쇠 모두 폐기 시각 기록
+  - list_registered_parents: 그 자녀가 대리등록한 부모님(호칭만 쓰는 용도). 없으면 빈 목록
+  - find_open_connection: 같은 자녀 → 같은 부모님의 PENDING 요청 1건 또는 None
+  - list_accepted_connections · list_accepted_visibility: ACCEPTED 연결만. 자녀 번호 · 이름은 S-3에 쓰지 않음
+  - save_connection · save_visibility: 있으면 갱신, 없으면 추가(upsert)
+  - 예외: DB 실패는 MemberError("INTERNAL_ERROR", 500)
+end note
+
+note right of VerificationRepositoryPort
+  확인번호(문자 수신 확인 · 자녀 기기 재확인)와 일회용 시작번호를 다루는 계약
+  - 입력 전제: code_hash만 전달(원문 저장 금지)
+  - find_latest_code: 번호 · 목적별 가장 최근 1건(폐기 포함, 만료 판단은 서비스). 없으면 None
+  - count_issued_on: 그 날 발급 건수(재발송 하루 한도 판단용). 부수효과 없음
+  - revoke_active_codes: 아직 쓰지 않은 앞 번호를 모두 폐기
+  - delete_codes_of_person: 7일 미동의 삭제 때 그 사람 번호 행 삭제
+end note
+
+note right of DeviceRepositoryPort
+  부모님 휴대폰(기기) 연결 상태 · 핀 · 갱신 토큰 해시 · 틀린 횟수를 다루는 계약
+  - get_device: 없으면 None
+  - list_connected_devices: 상태 CONNECTED만(끊긴 기기 제외, S-3 · 끊기 목록용)
+  - save_device: 핀 · 갱신 토큰은 해시만 저장
+  - delete_device: '동의하지 않음' 때 기기 연결 해제(행 삭제)
+  - 부수효과: 조회 계열은 없음
+end note
+
+note right of RevocationListPort
+  기기 번호를 API Gateway 폐기 목록에 올리는 계약
+  revoke_devices
+  - 입력 전제: 같은 트랜잭션에서 기기 상태를 DISCONNECTED로 바꾼 뒤 호출
+  - 부수효과: Gateway 폐기 목록 반영(1분 안, NFR-S08). 같은 번호 재등록은 무시(멱등)
+  - 예외: 반영 실패 · 시간 초과면 MemberError("INTERNAL_ERROR", 500) → 트랜잭션 롤백
+end note
+
+note right of TokenIssuerPort
+  서명 토큰 발급 계약(서명 키 · 알고리즘은 어댑터 몫)
+  - issue_setup_token: 동의 · 핀 설정만 가능한 범위, 짧은 기한
+  - issue_token_pair: 접근 토큰(짧은 기한, 사람 · 부부 · 기기 번호 클레임) + 갱신 토큰 원문과 해시
+  - issue_child_link_key: Valet Key(72시간, scopes = 대리등록 · 연결 요청 · 응원). 서버에는 해시만 저장
+  - 부수효과: 없음(저장은 호출한 서비스가 저장 포트로 함). 예외: 서명 실패는 MemberError 500
+end note
+
+note right of ConsentRepositoryPort
+  동의 판(약관)과 동의 기록(추가 전용)을 다루는 계약
+  - list_current_terms: 요청 종류별 현재 판. 판이 없으면 MemberError("INTERNAL_ERROR", 500)
+  - add_records: 동의 · 철회 · 연결 수락 · 공개 동의 기록을 추가만 함(수정 · 삭제 없음, 암호 저장)
+  - list_person_records: 본인 기록만, 시각 순
+  - get_agreed_types: 사람별 '현재 유효한(철회되지 않은) 최신 판' 동의 종류. 기록 없으면 빈 집합
+end note
+
+note right of AuditLogRepositoryPort
+  감사 기록 계약(NFR-S07)
+  append
+  - 부수효과: 감사 기록 표에 1건 추가(추가 전용, 2년 이상 보관)
+  - 입력 전제: 전화번호 원문 대신 내부 번호만 실음
+end note
+
+note right of RightsRequestRepositoryPort
+  권리 요청 접수 · 처리 기록 계약
+  - next_request_id: 'RR-YYYYMMDD-NNNN' 형식 다음 번호(같은 날 순번)
+  - get: 없으면 None
+  - list_by_status: 받은 순. 상태가 같은 건만
+  - save: 처리 날짜 · 처리자 · 내용 · 상태 갱신
+end note
+
+note right of SmsGatewayPort
+  문자 발송 계약(Anti-Corruption Layer)
+  send
+  - 입력 전제: 광고 문구 0건 문안, 미리 등록한 발신번호로 보냄
+  - 반환값: success=True면 접수 완료. 재시도를 다 써도 실패 · 차단기 열림이면 success=False(예외 아님)
+  - 부수효과: 바깥 문자 서비스 호출(제한 시간 3초, 재시도 · 차단기는 어댑터 안)
+end note
+
+note right of SmsLogRepositoryPort
+  문자 발송 기록 계약
+  - add_log: SENT 또는 NOT_RECEIVED 1건 추가(실패를 발송 완료로 적지 않음)
+  - list_start_message_states: 그 자녀 대리등록의 번호별 시작 문자 최신 상태.
+    기록이 아직 없으면 PENDING
+  - count_requested_on: 그 날 그 번호 · 종류 요청(재발송) 횟수
+end note
+
+note right of OutboxPort
+  공통 규약과 같음(common-base.puml)
+  - member 사용 채널: SERVICE_EVENT(E-1 · E-2 · 측정 사건 '첫 로그인 완료'), DELIVERY_JOB(모든 문자 작업)
+  - append 입력 전제: uow.transaction() 안에서 호출
+  - payload의 확인번호 · 시작번호 · 받는 번호는 어댑터가 암호로 실음
+  - mark_sent(clear_payload=True): 시작번호 원문 지움
+end note
+
+note right of ProcessedEventPort
+  공통 규약과 같음. E-5(OutingFinished) 구독의 중복 제거
+  - mark_processed 입력 전제: 문자 작업 append와 같은 uow.transaction() 안에서 호출
+end note
+
+note right of EventPublisherPort
+  공통 규약과 같음. channel = SERVICE_EVENT 기록만 사건 주제로 발행
+  - 예외: 발행 실패면 MemberError(500). 호출 쪽은 mark_sent를 하지 않음
+end note
+
+note right of RetentionPort
+  보관 기간 정리 계약(common-base 표준 포트, 클로니 결정 E: 데이터 설계 C-1 해소)
+  purge_expired
+  - 입력 전제: policy는 설정값(확인번호 · 링크 열쇠 · 동의 기록 · 권리 요청 · 감사 기록 · 문자 기록 ·
+    아웃박스 SENT · FAILED · 처리한 사건 보관 일수). now는 UTC
+  - 반환값: 표별 삭제 건수(예: {"verification_code": 12, "outbox": 40})
+  - 대상: 기간 지난 verification_code · child_link_key · consent_record · rights_request · audit_log ·
+    sms_log · outbox · processed_event 행 + 대리등록 부모님 0명 · 수락 연결 0건인 child 행(가정 M-3)
+  - 추가 전용 표(consent_record · audit_log)는 기간 지난 행 DELETE만, UPDATE 없음(계정 권한은 물리 설계)
+  - 부수효과: 표별 짧은 트랜잭션으로 묶음 삭제(긴 잠금 방지). 7일 미동의 사람 삭제는 PendingCleanupService 몫
+  - 예외: DB 연결 실패는 MemberError("INTERNAL_ERROR", 500)
+end note
+
+' ════════════════════════════════════════ 설계 Note ════════════════════════════════════════
+note bottom of MemberError
+  계층 공통 오류(common-base ServiceError 모양)
+  - 400 INVALID_INPUT · CODE_MISMATCH · REQUIRED_CONSENT_MISSING
+  - 401 UNAUTHORIZED · DEVICE_DISCONNECTED · CHILD_DEVICE_VERIFICATION_REQUIRED
+  - 403 FORBIDDEN / 404 NOT_FOUND
+  - 409 CONSENT_REQUIRED · VERIFICATION_INCOMPLETE · ALREADY_PROCESSED · CONNECTION_NOT_ACCEPTED
+  - 410 START_CODE_EXPIRED / 422 VALIDATION_FAILED / 423 LOCKED / 429 DAILY_LIMIT_EXCEEDED
+  - 500 INTERNAL_ERROR(기반 장애 포함. member yaml에 503 없음)
+  - extra: remaining_attempts · unlock_at · retry_after_seconds
+end note
+
+note bottom of ErrorResponse
+  오류 응답 통일(클로니 결정 ②)
+  - 기본: code · message · details[ErrorDetail] · trace_id(= X-Request-Id)
+  - member 선택 필드: remaining_attempts(불일치), unlock_at(잠김)
+  - 이전 field_errors(FieldError)는 details(ErrorDetail)로 바꿈
+end note
+
+note bottom of OutingFinishedEvent
+  E-5 구독용 DTO(member yaml 밖, outing yaml OutingFinishedEvent와 같은 모양)
+  - EventEnvelope를 상속, couple_id는 outing yaml 표기대로 str
+end note
+
+note bottom of outbox_factory
+  아웃박스 기록 만들기(서비스가 같이 씀)
+  - profile_changed_record: E-1. 동의 완료한 사람이 있을 때만 부름(NFR-C07). 이름 · 전화번호 없음
+  - consent_withdrawn_record: E-2. 탈퇴 · 삭제 · 처리정지 · 동의 철회
+  - sms_job_record: DELIVERY_JOB. kind · 받는 번호 · 문구 매개값
+  - metric_record: 측정 사건(NFR-U07)
+end note
+
+note bottom of SignupService
+  대리가입(member-부모님번호확인 · 부부정보준비)
+  - register: 가입 여부 → 자녀 · 열쇠 저장 → 새 번호 사람 추가 → 확인번호 → 문자 작업(한 transaction)
+  - confirm: 잠김 423 → 불일치 400(3회째 10분 잠김) → 일치면 SMS_CONFIRMED, 다음 단계 판단
+  - prepare: 두 분 SMS_CONFIRMED 아니면 409 → 부부 · 가명 번호 · 삭제 예정일(+7일)
+    → 시작번호 2건 → 시작 문자 2 + 자녀 안내 1(E-1 없음)
+end note
+
+note bottom of AuthService
+  첫 연결 · 핀(member-휴대폰첫연결 · 간편핀로그인)
+  - 첫 연결: 잠김 423 → 만료 · 사용 410 → 불일치 400(5회째 잠김) → 앞 기기 끊김 · 폐기 목록 → 새 기기 · 연결 단계 토큰
+  - 핀 설정: 동의 전 409 → CONNECTED · 토큰 2종 · 첫 시작 시각 · 측정 사건 · 허용 자녀 시작 문자
+  - 핀 로그인: 끊김 401 → 잠김 423 → 불일치 400(연속 · 누적 단계 잠김) → 토큰 교체
+end note
+
+note bottom of ConsentService
+  동의(member-동의기록)
+  - DECLINE: 사람 · 기기 즉시 삭제 + 감사 기록(자녀에게 알리지 않음)
+  - 필수 2건 빠짐: 400 REQUIRED_CONSENT_MISSING
+  - AGREE: 동의 기록 2건 → 고칠 항목 → CONSENTED · 판 번호 +1 → 기기 AWAITING_PIN → E-1
+end note
+
+note bottom of RightsRequestService
+  권리 요청 처리(member-권리요청처리), 모두 한 transaction
+  - 역할 없음 403 / 없음 404 / 이미 처리 409
+  - CORRECTION: 정정 · 판 번호 +1 · 걷기 조건 바뀌고 동의 부부면 E-1
+  - 탈퇴 · 삭제 · 처리정지 · 동의 철회: 철회 기록 · (탈퇴 · 삭제면 사람 삭제 · 기기 끊기 · 폐기 목록) · E-2
+  - 위치 관련 4종: 나들이 운영 창구 처리, 결과만 기록
+  - 공통: 처리 완료 저장 · 감사 기록 · 결과 문자 작업
+end note
+
+note bottom of FinishNoticeService
+  E-5 구독(member-마침문자발송)
+  - 이미 처리한 event_id면 False(건너뜀)
+  - 수락 + 켠 항목 1개 이상 자녀에게만 문자. 쉼은 합계만, 위치 · 경로 · 체력 문구 0건
+  - 문자 작업 append + mark_processed 한 transaction
+end note
+
+note bottom of PendingCleanupService
+  하루 1회(member-미동의정보정리)
+  - 6일째: 첫 시작 안 한 분의 등록 자녀에게 1번만 안내(실패해도 다시 안 보냄)
+  - 7일 지남: 사람 · 시작번호 삭제 + 감사 기록(사유 '7일 미동의')
+  - 보관 기간 정리는 RetentionCleanupService가 따로 맡음
+end note
+
+note bottom of RetentionCleanupService
+  보관 기간 정리(common-base 표준, 4개 서비스 같은 모양)
+  - purge(now): ConfigPort에서 보관 일수(RetentionPolicy) → retention.purge_expired(now, policy)
+  - 진입점: PendingCleanupJob.run_retention_cleanup(하루 1회, now 없으면 현재 UTC)
+  - 반환값: 표별 삭제 건수(운영 로그 · 측정에 남김)
+end note
+
+note bottom of CoupleQueryService
+  내부 창구(S-1 · S-3). 자기 DB만 읽음, 바깥 호출 없음
+  - S-1: 동의한 사람 없으면 NONE + 가명 번호 · 지역만. 있으면 weaker_condition(E-1과 같은 규칙)
+  - S-3: CONNECTED 기기 알림 주소 + 수락 자녀별 켠 항목(자녀 내부 번호만)
+end note
+
+note bottom of DbSessionContext
+  UnitOfWork와 저장 어댑터가 같은 세션을 쓰게 하는 연결 고리(ContextVar)
+  - transaction 밖 호출은 짧은 읽기 세션을 열고 닫음
+end note
+
+note bottom of SmsProviderGateway
+  재시도 2회 · 제한 시간 3초 · 차단기(연속 실패 기준 → 일정 시간 열림)
+  차단기 열림이면 바깥 호출 없이 success=False
+end note
+
+note right of error_handlers
+  - add_request_id_header: 모든 응답에 X-Request-Id(요청 값 또는 새 값)
+  - handle_member_error: code · message · details · trace_id + extra(remaining_attempts · unlock_at),
+    429면 Retry-After 헤더
+  - handle_validation_error: 400 INVALID_INPUT, details = 칸별 사유
+end note
+
+note right of claims
+  API Gateway가 검증한 토큰 클레임을 꺼냄(서명 검증은 Gateway 몫)
+  - setup_claims: token_scope = SETUP만 통과(동의 · 핀 설정 창구)
+  - parent_or_child_claims: 기기 창구(부모님 토큰 또는 자녀 링크 열쇠)
+  - verify_internal_caller: X-Internal-Service-Token 확인(코스 · 나들이만)
+end note
+
+note bottom of bootstrap
+  구현체 선택 · 생성은 여기서만
+  - 순서: load_settings → DbSessionContext · FieldCipher → MariaDb* · 외부 어댑터 → 서비스 조립
+  - run_event_consumer: BrokerQueueSubscriber.run_forever(EventConsumer.handle_message)
+end note
+
+' ════════════════════════════════════════ 관계 ════════════════════════════════════════
+
+' domain
+Couple --> CoupleStatus
+Person --> PersonStatus
+Person --> AgeBand
+Person --> WalkingPaceOption
+Couple "1" o-- "0..2" Person : 두 분
+Device --> DeviceStatus
+Device --> Platform
+Person "1" o-- "0..*" Device
+VerificationCode --> CodePurpose
+Child "1" *-- "0..*" ChildLinkKey
+Child "1" o-- "0..*" ChildConnection
+ChildConnection --> ConnectionStatus
+VisibilitySetting --> VisibilityItem
+ConsentTerms --> ConsentType
+ConsentRecord --> ConsentRecordKind
+ConsentRecord --> ConsentRecordStatus
+RightsRequest --> RightsRequestType
+RightsRequest --> RightsRequestStatus
+SmsLogEntry --> SmsKind
+SmsLogEntry --> SmsDeliveryStatus
+WalkingCondition --> CoupleConsentStatus
+WalkingCondition --> FitnessLevel
+walking_condition_rules ..> WalkingCondition
+walking_condition_rules ..> Person
+credential_rules ..> LockPolicy
+credential_rules ..> VerificationCode
+credential_rules ..> Device
+profile_rules ..> Couple
+access_rules ..> ChildLinkKey
+access_rules ..> ChildConnection
+rights_rules ..> DeadlineFlag
+rights_rules ..> WithdrawalType
+message_rules ..> SmsMessage
+message_rules ..> VisibilitySetting
+signup_rules ..> Person
+
+' application models
+MemberError --|> Exception
+MemberError o-- ErrorDetail
+ErrorResponse o-- ErrorDetail
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope : to_envelope
+CoupleProfileChangedEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+OutingFinishedEvent --|> EventEnvelope
+ParentRegistrationRequest *-- ParentNumberEntry
+ParentRegistrationResponse *-- ParentRegistrationResult
+CoupleProfileRequest *-- ParentProfileEntry
+StartMessageStatusResponse *-- StartMessageStatusItem
+FirstConnectionRequest *-- DeviceInfo
+PinSetupResponse --|> TokenResponse
+ConsentFormResponse *-- ConsentDocument
+ConsentFormResponse *-- MyPreparedProfile
+ConsentSubmitRequest *-- ConsentDecisionItem
+ConsentSubmitRequest *-- ProfileCorrection
+DisconnectableDeviceListResponse *-- ConnectedDevice
+ChildLinkViewResponse *-- ChildLinkParent
+ChildConnectionRequestResponse *-- ChildConnectionRequestItem
+ChildConnectionResultResponse *-- ChildConnectionResultItem
+ConnectionRequestListResponse *-- ConnectionRequestItem
+ChildVisibilitySetting *-- VisibilityItemState
+VisibilitySettingsResponse *-- ChildVisibilitySetting
+MyInfoResponse *-- ConnectedDevice
+MyInfoResponse *-- ConsentHistoryItem
+RightsRequestListResponse *-- RightsRequestSummary
+RightsResolutionRequest *-- ProfileCorrection
+NotificationTargetResponse *-- MemberNotificationTarget
+MemberNotificationTarget *-- PushTarget
+MemberNotificationTarget *-- ChildVisibilityGrant
+
+' application ports → models/domain
+OutboxPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+CoupleRepositoryPort ..> Person
+CoupleRepositoryPort ..> Couple
+CoupleRepositoryPort ..> Day6NoticeTarget
+ChildRepositoryPort ..> Child
+ChildRepositoryPort ..> ChildLinkKey
+ChildRepositoryPort ..> ChildConnection
+ChildRepositoryPort ..> VisibilitySetting
+VerificationRepositoryPort ..> VerificationCode
+DeviceRepositoryPort ..> Device
+TokenIssuerPort ..> IssuedToken
+TokenIssuerPort ..> TokenPair
+ConsentRepositoryPort ..> ConsentTerms
+ConsentRepositoryPort ..> ConsentRecord
+AuditLogRepositoryPort ..> AuditEntry
+RightsRequestRepositoryPort ..> RightsRequest
+SmsGatewayPort ..> SmsMessage
+SmsGatewayPort ..> SmsSendResult
+SmsLogRepositoryPort ..> SmsLogEntry
+SmsLogRepositoryPort ..> StartMessageState
+UnitOfWorkPort ..> MemberError
+RevocationListPort ..> MemberError
+
+' services → ports (생성자 주입은 포트 타입만)
+SignupService --> CoupleRepositoryPort
+SignupService --> ChildRepositoryPort
+SignupService --> VerificationRepositoryPort
+SignupService --> TokenIssuerPort
+SignupService --> OutboxPort
+SignupService --> ConfigPort
+SignupService --> UnitOfWorkPort
+SmsService --> OutboxPort
+SmsService --> SmsGatewayPort
+SmsService --> SmsLogRepositoryPort
+SmsService --> VerificationRepositoryPort
+SmsService --> ConfigPort
+SmsService --> UnitOfWorkPort
+AuthService --> ConfigPort
+AuthService --> VerificationRepositoryPort
+AuthService --> DeviceRepositoryPort
+AuthService --> RevocationListPort
+AuthService --> TokenIssuerPort
+AuthService --> CoupleRepositoryPort
+AuthService --> ChildRepositoryPort
+AuthService --> OutboxPort
+AuthService --> UnitOfWorkPort
+ConsentService --> ConsentRepositoryPort
+ConsentService --> CoupleRepositoryPort
+ConsentService --> DeviceRepositoryPort
+ConsentService --> AuditLogRepositoryPort
+ConsentService --> OutboxPort
+ConsentService --> UnitOfWorkPort
+DeviceService --> CoupleRepositoryPort
+DeviceService --> ChildRepositoryPort
+DeviceService --> DeviceRepositoryPort
+DeviceService --> RevocationListPort
+DeviceService --> AuditLogRepositoryPort
+DeviceService --> UnitOfWorkPort
+ChildLinkService --> ChildRepositoryPort
+ChildLinkService --> VerificationRepositoryPort
+ChildLinkService --> ConsentRepositoryPort
+ChildLinkService --> TokenIssuerPort
+ChildLinkService --> OutboxPort
+ChildLinkService --> ConfigPort
+ChildLinkService --> UnitOfWorkPort
+SharingService --> ChildRepositoryPort
+SharingService --> ConsentRepositoryPort
+SharingService --> UnitOfWorkPort
+CoupleService --> CoupleRepositoryPort
+CoupleService --> OutboxPort
+CoupleService --> UnitOfWorkPort
+MyInfoService --> CoupleRepositoryPort
+MyInfoService --> DeviceRepositoryPort
+MyInfoService --> ConsentRepositoryPort
+MyInfoService --> RightsRequestRepositoryPort
+MyInfoService --> AuditLogRepositoryPort
+MyInfoService --> UnitOfWorkPort
+RightsRequestService --> RightsRequestRepositoryPort
+RightsRequestService --> CoupleRepositoryPort
+RightsRequestService --> ConsentRepositoryPort
+RightsRequestService --> DeviceRepositoryPort
+RightsRequestService --> RevocationListPort
+RightsRequestService --> AuditLogRepositoryPort
+RightsRequestService --> OutboxPort
+RightsRequestService --> UnitOfWorkPort
+CoupleQueryService --> CoupleRepositoryPort
+CoupleQueryService --> ConsentRepositoryPort
+CoupleQueryService --> DeviceRepositoryPort
+CoupleQueryService --> ChildRepositoryPort
+FinishNoticeService --> ProcessedEventPort
+FinishNoticeService --> ChildRepositoryPort
+FinishNoticeService --> OutboxPort
+FinishNoticeService --> UnitOfWorkPort
+PendingCleanupService --> CoupleRepositoryPort
+PendingCleanupService --> VerificationRepositoryPort
+PendingCleanupService --> OutboxPort
+PendingCleanupService --> AuditLogRepositoryPort
+PendingCleanupService --> UnitOfWorkPort
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService ..> RetentionPolicy
+RetentionPort ..> RetentionPolicy
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+
+' services → domain 규칙 · 공통 모델
+SignupService ..> signup_rules
+SignupService ..> credential_rules
+SignupService ..> phone_rules
+SignupService ..> outbox_factory
+SignupService ..> MemberError
+SmsService ..> message_rules
+SmsService ..> credential_rules
+SmsService ..> phone_rules
+AuthService ..> credential_rules
+AuthService ..> message_rules
+AuthService ..> outbox_factory
+ConsentService ..> walking_condition_rules
+ConsentService ..> profile_rules
+ConsentService ..> outbox_factory
+DeviceService ..> access_rules
+ChildLinkService ..> access_rules
+ChildLinkService ..> credential_rules
+ChildLinkService ..> outbox_factory
+CoupleService ..> walking_condition_rules
+CoupleService ..> profile_rules
+CoupleService ..> outbox_factory
+MyInfoService ..> walking_condition_rules
+MyInfoService ..> rights_rules
+MyInfoService ..> phone_rules
+RightsRequestService ..> rights_rules
+RightsRequestService ..> access_rules
+RightsRequestService ..> profile_rules
+RightsRequestService ..> walking_condition_rules
+RightsRequestService ..> outbox_factory
+CoupleQueryService ..> walking_condition_rules
+FinishNoticeService ..> message_rules
+FinishNoticeService ..> outbox_factory
+PendingCleanupService ..> outbox_factory
+outbox_factory ..> OutboxRecord
+outbox_factory ..> CoupleProfileChangedEvent
+outbox_factory ..> CoupleConsentWithdrawnEvent
+MemberServices *-- SignupService
+MemberServices *-- SmsService
+MemberServices *-- AuthService
+MemberServices *-- ConsentService
+MemberServices *-- DeviceService
+MemberServices *-- ChildLinkService
+MemberServices *-- SharingService
+MemberServices *-- CoupleService
+MemberServices *-- MyInfoService
+MemberServices *-- RightsRequestService
+MemberServices *-- CoupleQueryService
+
+' infrastructure → application (포트 실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MariaDbCoupleRepository ..|> CoupleRepositoryPort
+MariaDbChildRepository ..|> ChildRepositoryPort
+MariaDbVerificationRepository ..|> VerificationRepositoryPort
+MariaDbDeviceRepository ..|> DeviceRepositoryPort
+MariaDbConsentRepository ..|> ConsentRepositoryPort
+MariaDbAuditLogRepository ..|> AuditLogRepositoryPort
+MariaDbRetentionRepository ..|> RetentionPort
+MariaDbRightsRequestRepository ..|> RightsRequestRepositoryPort
+MariaDbSmsLogRepository ..|> SmsLogRepositoryPort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+SmsProviderGateway ..|> SmsGatewayPort
+GatewayRevocationAdapter ..|> RevocationListPort
+JwtTokenIssuer ..|> TokenIssuerPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+MariaDbUnitOfWork --> DbSessionContext
+MariaDbCoupleRepository --> DbSessionContext
+MariaDbChildRepository --> DbSessionContext
+MariaDbVerificationRepository --> DbSessionContext
+MariaDbDeviceRepository --> DbSessionContext
+MariaDbConsentRepository --> DbSessionContext
+MariaDbAuditLogRepository --> DbSessionContext
+MariaDbRetentionRepository --> DbSessionContext
+MariaDbRightsRequestRepository --> DbSessionContext
+MariaDbSmsLogRepository --> DbSessionContext
+MariaDbOutboxRepository --> DbSessionContext
+MariaDbProcessedEventRepository --> DbSessionContext
+MariaDbCoupleRepository --> FieldCipher
+MariaDbChildRepository --> FieldCipher
+MariaDbVerificationRepository --> FieldCipher
+MariaDbConsentRepository --> FieldCipher
+MariaDbSmsLogRepository --> FieldCipher
+MariaDbOutboxRepository --> FieldCipher
+SmsProviderGateway ..> Settings
+GatewayRevocationAdapter ..> Settings
+JwtTokenIssuer ..> Settings
+settings_loader ..> Settings
+
+' presentation → application
+api ..> error_handlers : 등록
+api --> MemberServices
+SignupRouter --> SignupService
+SignupRouter --> SmsService : 시작 문자 상태 · 재발송
+AuthRouter --> AuthService
+ConsentRouter --> ConsentService
+DeviceRouter --> DeviceService
+ChildRouter --> ChildLinkService
+ChildRouter --> SharingService : 공개 범위
+CoupleRouter --> CoupleService
+MyInfoRouter --> MyInfoService
+AdminRightsRouter --> RightsRequestService
+InternalRouter --> CoupleQueryService
+SignupRouter ..> claims
+AuthRouter ..> claims
+ConsentRouter ..> claims
+DeviceRouter ..> claims
+ChildRouter ..> claims
+CoupleRouter ..> claims
+MyInfoRouter ..> claims
+AdminRightsRouter ..> claims
+InternalRouter ..> claims
+claims ..> ParentClaims
+claims ..> ChildLinkClaims
+claims ..> AdminClaims
+error_handlers ..> MemberError
+error_handlers ..> ErrorResponse
+OutboxRelayWorker --> EventRelayService
+OutboxRelayWorker --> SmsService : 문자 작업
+EventConsumer --> FinishNoticeService
+EventConsumer ..> OutingFinishedEvent
+PendingCleanupJob --> PendingCleanupService
+PendingCleanupJob --> RetentionCleanupService
+
+' 조립 지점: 구현체 생성 · 주입은 bootstrap에서만 수행
+bootstrap ..> settings_loader : 설정 로딩
+bootstrap ..> DbSessionContext : 생성
+bootstrap ..> FieldCipher : 생성
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MariaDbCoupleRepository : 생성
+bootstrap ..> MariaDbChildRepository : 생성
+bootstrap ..> MariaDbVerificationRepository : 생성
+bootstrap ..> MariaDbDeviceRepository : 생성
+bootstrap ..> MariaDbConsentRepository : 생성
+bootstrap ..> MariaDbAuditLogRepository : 생성
+bootstrap ..> MariaDbRetentionRepository : 생성
+bootstrap ..> MariaDbRightsRequestRepository : 생성
+bootstrap ..> MariaDbSmsLogRepository : 생성
+bootstrap ..> MariaDbOutboxRepository : 생성
+bootstrap ..> MariaDbProcessedEventRepository : 생성
+bootstrap ..> SmsProviderGateway : 생성
+bootstrap ..> GatewayRevocationAdapter : 생성
+bootstrap ..> JwtTokenIssuer : 생성
+bootstrap ..> BrokerEventPublisher : 생성
+bootstrap ..> BrokerQueueSubscriber : 생성
+bootstrap ..> ConfigStoreReader : 생성
+bootstrap ..> MemberServices : 포트 주입 · 생성
+bootstrap ..> EventRelayService : 포트 주입 · 생성
+bootstrap ..> FinishNoticeService : 포트 주입 · 생성
+bootstrap ..> PendingCleanupService : 포트 주입 · 생성
+bootstrap ..> RetentionCleanupService : 포트 주입 · 생성
+bootstrap ..> EventConsumer : 구독 처리기 연결
+api ..> bootstrap : services 미주입 시에만 조립 요청
+OutboxRelayWorker ..> bootstrap : 미주입 시에만
+EventConsumer ..> bootstrap : 미주입 시에만
+PendingCleanupJob ..> bootstrap : 미주입 시에만
+
+@enduml

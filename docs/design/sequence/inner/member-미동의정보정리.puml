@@ -1,0 +1,76 @@
+@startuml
+!theme mono
+
+title member - 미동의 정보 정리 (UFR-MEMB-020 시나리오 2, UFR-MEMB-040)
+
+participant "작업자 진입점\n(PendingCleanupJob)" as job
+participant "PendingCleanupService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "VerificationRepositoryPort\n(MariaDbVerificationRepository)" as verif
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+participant "AuditLogRepositoryPort\n(MariaDbAuditLogRepository)" as audit
+database "member_db(E)" as db
+
+note over job, svc
+  회원 서비스 작업자의 예약 작업, 하루 1회 실행(Scheduler Agent Supervisor).
+  여러 작업자가 떠 있어도 같은 행은 한 작업자만 잡음
+end note
+
+job -> svc : 미동의 정리 실행(오늘 날짜)
+activate job
+activate svc
+
+== 1. 미동의 6일째 자녀 안내 문자(UFR-MEMB-040) ==
+svc -> couple : 등록 6일째 · 첫 시작 안 함 · 안내 안 보낸 사람 조회
+activate couple
+couple -> db : 사람 표에서 조건으로 조회
+db --> couple : 대상 사람 목록(호칭, 등록한 자녀)
+couple --> svc : 대상 목록
+deactivate couple
+loop 대상 사람마다
+  svc -> svc : 안내 문구 만들기\n"아버님 번호가 내일 지워져요. 시작을 도와 드려 주세요"
+  svc -> outbox : 등록한 자녀에게 안내 문자 작업 적재(호칭별 1건)
+  activate outbox
+  outbox -> db : 아웃박스 표에 추가
+  deactivate outbox
+  svc -> couple : '6일째 안내 보냄' 표시
+  activate couple
+  couple -> db : 사람 표 수정(같은 트랜잭션)
+  deactivate couple
+end
+note right of svc
+  한 번 원칙: 문자 실패여도 다음 날 다시 보내지 않음.
+  실패 건수는 문자 발송 기록에 남음(member-시작문자발송).
+  이미 시작한 분 몫은 대상에서 빠짐
+end note
+
+== 2. 7일 지난 미동의 정보 자동 삭제(UFR-MEMB-020) ==
+svc -> couple : 삭제 예정일이 지났고 첫 시작 · 동의를 안 한 사람 조회
+activate couple
+couple -> db : 사람 표에서 조건으로 조회
+db --> couple : 삭제 대상 목록
+couple --> svc : 삭제 대상 목록
+deactivate couple
+loop 대상 사람마다
+  svc -> couple : 그 사람 등록 번호 · 준비 정보(연령대 · 걸음 빠르기) 삭제
+  activate couple
+  couple -> db : 사람 표에서 삭제
+  deactivate couple
+  svc -> verif : 그 사람 시작번호 삭제
+  activate verif
+  verif -> db : 시작번호 표에서 삭제
+  deactivate verif
+  svc -> audit : 삭제 기록(대상 번호 대신 내부 번호, 사유 '7일 미동의', 시각)
+  activate audit
+  audit -> db : 감사 기록 표에 추가(추가 전용)
+  deactivate audit
+end
+note right of svc
+  한 분만 시작 · 동의했으면 시작한 분 정보는 남고 안 한 분 것만 지움.
+  하루 1회 실행이라 8일째 안에 삭제됨(NFR-C07). 삭제 누락은 다음 실행에서 다시 잡힘
+end note
+svc --> job : 안내 건수 · 삭제 건수
+deactivate svc
+deactivate job
+
+@enduml

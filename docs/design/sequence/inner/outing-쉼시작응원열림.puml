@@ -1,0 +1,121 @@
+@startuml
+!theme mono
+
+title outing - 쉼 시작 · 자녀 응원 열림 · 응원 포인트 (UFR-WALK-080 · 090)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(rest_router)" as router
+participant "RestService" as restsvc
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+box "나들이 서비스 - 응원포인트 묶음" #DDDDDD
+participant "Worker 진입점\n(InnerEventConsumer)" as innerw
+participant "CheerOpenService" as cheersvc
+participant "domain\n(응원 · 포인트 규칙)" as dom
+participant "ProcessedEventPort\n(MariaDbProcessedEvent)" as processed
+participant "CheerRepositoryPort\n(MariaDbCheerRepository)" as cheerp
+participant "PointLedgerPort\n(MariaDbPointLedger)" as pointp
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  머무름 판정(정한 거리 안 · 정한 시간 넘게)은 그 사람 휴대폰이 함(Edge, NFR-A05).
+  쉬는 화면 전환도 그 사람 휴대폰만 바뀜(배우자 상태 안 바뀜).
+  서버는 '쉼 시작'만 받아 저장한 뒤 서비스 안 사건 RestStarted로 응원포인트 묶음에 넘김.
+  화장실 여부 · '우리 쉼' 까닭은 이 흐름에 싣지 않음(NFR-C05). 묶음끼리 서로의 표를 읽지 않음(NFR-X04)
+end note
+
+== 1. 쉼 시작 받기(걷기 묶음) ==
+
+-> gw : POST 쉼 시작(나들이 번호, 쉼 번호, 쉼터 ID, 시작 시각)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> restsvc : 쉼 시작 DTO
+activate restsvc
+restsvc -> repo : 쉼 번호로 기존 쉼 조회
+repo -> db : 쉼 조회
+db --> repo : 결과
+repo --> restsvc : 기존 쉼(있으면)
+alt 처음 받은 쉼
+  group 한 트랜잭션
+    restsvc -> repo : 쉼 기록 저장(사람 번호 · 쉼터 · 시작 시각)
+    repo -> db : 쉼 행 추가(쉼 번호 고유 키)
+    restsvc -> outbox : 서비스 안 사건 RestStarted 기록\n(나들이 · 사람 · 쉼 번호 · 시작 시각)
+    outbox -> db : 아웃박스 행 추가
+  end
+else 같은 쉼이 다시 옴(전파 복구 뒤 다시 보냄)
+  restsvc -> restsvc : 추가 처리 없음
+end
+restsvc --> router : 접수됨
+deactivate restsvc
+router --> gw : 202 접수
+deactivate router
+
+== 2. RestStarted 처리(응원포인트 묶음, 비동기) ==
+
+outbox -->> innerw : 아웃박스 중계로 RestStarted 전달
+activate innerw
+innerw -> cheersvc : 쉼 시작 사건 처리
+activate cheersvc
+cheersvc -> processed : 사건 번호 처리 여부 확인
+processed -> db : 처리한 사건 번호 조회
+db --> processed : 결과
+processed --> cheersvc : 처음 처리 여부
+alt 이미 처리한 사건
+  cheersvc --> innerw : 건너뜀(같은 쉼 두 번 와도 포인트 1번)
+else 처음 처리
+  cheersvc -> cheerp : 이 나들이의 직전 응원 열림 시각 · 그 사람이 받을 응원 조회
+  cheerp -> db : 나들이별 열린 응원 · 그 사람 앞 대기 응원(수락한 자녀 것만) 조회
+  db --> cheerp : 결과
+  cheerp --> cheersvc : 직전 열림 시각 · 대기 응원 목록
+  cheersvc -> pointp : 이 나들이 응원 포인트 합계 조회
+  pointp -> db : 나들이별 포인트 요약 조회
+  db --> pointp : 합계
+  pointp --> cheersvc : 합계
+  cheersvc -> dom : 응원 열기 · 포인트 판정
+  note right of dom
+    - 직전 쉼과 20분 이상(설정값): 응원 1개 열림 + 포인트(사유: 자녀 응원 메시지)
+      19분 미룸 · 20분 열림 · 21분 열림(U10)
+    - 20분 미만: 다음 쉼으로 미룸
+    - 열 응원 없음: 열림 없음(휴대폰이 "오늘도 잘 걷고 있어요")
+    - 한 분만 연결을 수락한 자녀의 응원은 수락한 분 쉼에서만 열림
+    - 나들이 포인트 한도(설정 판 값): 넘는 몫 0점 + 안내 표시
+    - 한도에 닿은 나들이는 측정 기록 대상(PRD 10.2)
+  end note
+  dom --> cheersvc : 열 응원 · 적립 포인트
+  group 한 트랜잭션
+    cheersvc -> cheerp : 응원 '열림' 저장(쉼 번호 · 열린 사람 · 시각)
+    cheerp -> db : 응원 행 수정
+    cheersvc -> pointp : 포인트 적립(사유: 자녀 응원 메시지, 고유 키: 나들이 · 쉼 번호)
+    pointp -> db : 포인트 통장 행 추가 + 포인트 요약 표 갱신
+    cheersvc -> processed : 사건 번호 처리 완료 기록
+    processed -> db : 처리한 사건 번호 행 추가
+  end
+  cheersvc --> innerw : 처리 완료
+end
+deactivate cheersvc
+deactivate innerw
+
+== 3. 쉬는 화면에서 열린 응원 보기 ==
+
+-> gw : GET 이 쉼의 응원(나들이 번호, 쉼 번호)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> cheersvc : 열린 응원 조회
+activate cheersvc
+cheersvc -> cheerp : 쉼 번호 · 사람 번호로 열린 응원 조회
+cheerp -> db : 열린 응원 조회
+db --> cheerp : 응원(보낸 사람 호칭 · 문구) · 적립 점수
+cheerp --> cheersvc : 결과
+cheersvc --> router : 응원 DTO(없으면 빈 값)
+deactivate cheersvc
+router --> gw : 200 응원 또는 빈 응답
+deactivate router
+note right of router
+  휴대폰은 쉬는 화면을 열 때와 잠시 뒤 한 번 더 조회함(비동기 처리 지연 대비).
+  빈 응답이면 "오늘도 잘 걷고 있어요". 전파가 없으면 다음 전파 때 조회
+end note
+
+@enduml

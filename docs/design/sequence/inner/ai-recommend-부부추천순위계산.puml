@@ -1,0 +1,187 @@
+@startuml
+!theme mono
+
+title ai-recommend - 부부 추천 순위 계산
+
+' 관련 스토리: UFR-CRSE-020(후보 안 순위), UFR-CRSE-030b(시나리오 4 비교 묶음 배정), UFR-CRSE-040(오래됨 판정용 값),
+'             NFR-COMM-080a(문장 종류 전달), NFR-C07
+' 근거: docs/design/logical-architecture.md 'AI 서비스 아키텍처' · 사건 E-7
+' 화살표: 동기 호출 ->, 비동기 보내기 -->>, 응답 -->
+
+queue "재계산 대기열(E)" as rq
+participant "RecomputeWorker\n(presentation 작업자 진입점)" as worker
+participant "AIService\n(application)" as svc
+participant "SettingsPort\n(ConfigStoreSettings)" as setp
+participant "RecommendRepositoryPort\n(SqlRecommendRepository)" as repo
+participant "RankingPort\n(RuleScoreRanker)" as rank
+participant "SentenceRepositoryPort\n(SqlSentenceRepository)" as srepo
+participant "RecomputeQueuePort\n(BrokerRecomputeQueue)" as rqp
+participant "OutboxPort\n(SqlOutboxRepository)" as outbox
+participant "EventPublisherPort\n(BrokerEventPublisher)" as pub
+database "ai_recommend_db(E)" as db
+database "설정 저장소(E)" as cfg
+queue "사건 주제(E)" as topic
+
+note over rq, topic
+  화면 경로에 없음. 메인을 열 때 이 계산은 돌지 않음(AI · LLM 호출 0회, FR-016).
+  안전 판단(통제 길 제외 · 체력 한도 · 쉼터 간격 · 하산)은 코스 서비스가 끝냄.
+  여기서는 안전 필터를 통과한 후보 안의 '순서'만 정함. 순위에는 LLM을 쓰지 않음
+end note
+
+rq -->> worker : 작업 전달(종류: 부부 재계산, 가명 번호, 지역)
+activate worker
+worker -> svc : 부부 순위 계산 요청(작업 DTO)
+activate svc
+
+== 입력 모으기 ==
+
+svc -> repo : 부부 입력 · 지역 후보 · 날씨 구간 · 걷기 이력 조회(가명 번호, 지역)
+activate repo
+repo -> db : 부부 입력 표 · 후보 표 · 날씨 구간 표 · 걷기 이력 표에서 조회
+db --> repo : 조회 결과
+repo --> svc : 순위 입력 DTO(약한 쪽 체력 단계, 연령대, 후보 목록, 날씨 구간, 계절, 좋아요 · 마침 이력,\n입력 판 묶음(프로필 판 · 후보 판 · 날씨 구간 기준 시각 · 이력 판))
+deactivate repo
+note right of repo
+  입력 판 묶음(InputVersion)은 작업에 싣지 않고 꺼낸 시점의 현재 입력으로 만듦.
+  프로필 판 하나로는 E-3 · E-4 · E-5 · E-6이 넣은 재계산이 중복으로 걸러지므로
+  네 입력의 판을 묶어 멱등 키로 씀(API 설계 확정, E-7 input_version과 같은 값)
+end note
+
+alt 부부 입력 없음(동의 전 · 철회 뒤 늦게 꺼낸 작업)
+  svc --> worker : 계산하지 않고 끝냄(동의 전 계산 0건, NFR-C07)
+  worker -->> rq : 처리 완료 알림(ack)
+else 후보 0개
+  svc -> svc : 빈 순위로 결과 만듦
+  note right of svc
+    코스 서비스가 "이 지역에 지금 맞는 길이 없어요"를 보여 줌(UFR-CRSE-020)
+  end note
+else 입력 있음
+  svc -> repo : 같은 입력 판 묶음으로 이미 계산했는지 확인
+  activate repo
+  repo -> db : 결과 표에서 (가명 번호, 지역, 입력 판 묶음) 조회
+  db --> repo : 있음 / 없음
+  repo --> svc : 계산 여부
+  deactivate repo
+  alt 이미 계산함(중복 작업)
+    svc --> worker : 건너뜀(멱등)
+    worker -->> rq : 처리 완료 알림(ack)
+  else 처음 계산
+
+  == 순위 매기기(규칙 점수) ==
+
+  svc -> setp : 점수 가중치 · 가중치 판 · 비교 묶음 비율 조회
+  activate setp
+  setp -> cfg : 설정값 읽기(프로세스 안 짧은 캐시)
+  cfg --> setp : 설정값
+  setp --> svc : 가중치 DTO
+  deactivate setp
+
+  svc -> rank : 후보 순위 매기기(순위 입력 DTO, 가중치 DTO)
+  activate rank
+  note right of rank
+    MVP 구현 = 규칙 점수 가중합(RuleScoreRanker).
+    1순위 항목: 약한 쪽에게 편한 길(체력 단계 기준 거리 · 경사 · 쉼터 간격 여유)
+    같으면: 날씨 · 계절 · 연령대 · 좋아요 숫자 → 그래도 같으면 코스명순
+    체력 3 × 3 조합에서 '약한 쪽'은 낮은 체력 쪽으로 이미 잡혀 들어옴(회원 E-1).
+    학습 모델로 바꿀 때 이 포트 구현만 갈아 끼움
+  end note
+  rank --> svc : 순위 목록(코스 ID, 점수)
+  deactivate rank
+
+  == 비교 묶음 · 문장 키 붙이기 ==
+
+  svc -> repo : 부부 비교 묶음 배정 조회
+  activate repo
+  repo -> db : 비교 묶음 배정 표에서 가명 번호 조회
+  db --> repo : 배정값 또는 없음
+  alt 배정 없음(처음)
+    repo -> repo : 가명 번호와 비교 묶음 비율로 배정값 정함
+    repo -> db : 비교 묶음 배정 표에 저장(한 번 정하면 바꾸지 않음)
+  end
+  repo --> svc : 비교 묶음 여부
+  deactivate repo
+
+  loop 순위 목록의 코스마다
+    svc -> svc : 문장 키 만들기(코스 · 날씨 구간 · 단계 · 계절)
+    alt 비교 묶음 부부
+      svc -> svc : 문장 종류 = 비교 묶음 틀(검사 통과 문장이 있어도 틀)
+    else 일반 부부
+      svc -> srepo : 문장 키 상태 조회
+      activate srepo
+      srepo -> db : 이유 문장 표에서 문장 키 조회
+      db --> srepo : AI 문장 있음 / 틀 표시 / 없음
+      srepo --> svc : 문장 상태
+      deactivate srepo
+      svc -> svc : 문장 종류 = AI(문장 사본 참조) 또는 틀
+      opt 문장 없음(아직 안 만든 조합)
+        svc -> svc : 문장 만들기 작업 목록에 넣음
+      end
+    end
+  end
+  note right of svc
+    문장은 부부와 무관한 조합 키로만 만듦 → 부부 정보가 문장 쪽으로 가지 않음.
+    문장 본문은 E-9로 따로 감. E-7에는 문장 키 · 종류만 실음
+  end note
+
+  == 결과 저장 · E-7 발행(아웃박스) ==
+
+  group 한 트랜잭션
+    svc -> repo : 부부 결과 저장(가명 번호, 지역, 순위 목록, 계산 시각, 입력 판 묶음, 가중치 판)
+    activate repo
+    repo -> db : 결과 표에서 (가명 번호, 지역) 결과를 새 것으로 교체
+    deactivate repo
+    svc -> outbox : E-7 RecommendationComputed 적기
+    activate outbox
+    outbox -> db : 아웃박스 표에 사건 저장(사건 번호, 가명 번호, 지역, 순위 목록, 계산 시각, 입력 판 묶음, 가중치 판)
+    deactivate outbox
+  end
+  note right of repo
+    저장 직전 부부 입력이 아직 있는지 다시 확인함.
+    그 사이 E-2로 지워졌으면 저장 · 발행하지 않음(철회 뒤 결과 0건)
+  end note
+
+  opt 만들 문장 키가 있음
+    loop 문장 키마다
+      svc -> rqp : 문장 만들기 작업 넣기(조합 키)
+      activate rqp
+      rqp -->> rq : 작업 보내기(종류: 문장 만들기)
+      deactivate rqp
+    end
+    note right of rqp
+      조합 키 단위 멱등이라 여러 부부가 같은 키를 넣어도 한 번만 만듦
+    end note
+  end
+
+  svc --> worker : 계산 완료
+  worker -->> rq : 처리 완료 알림(ack)
+  end
+end
+deactivate svc
+deactivate worker
+
+== 아웃박스 중계(작업자 예약 작업, 모든 발행 사건 공통) ==
+
+worker -> outbox : 보내지 않은 사건 가져오기(여러 작업자는 잠긴 행 건너뜀)
+activate worker
+activate outbox
+outbox -> db : 아웃박스 표에서 미발행 사건 조회
+db --> outbox : 사건 목록
+outbox --> worker : 사건 목록
+deactivate outbox
+loop 사건마다
+  worker -> pub : 사건 보내기(E-7 · E-8 · E-9, 측정 사건)
+  activate pub
+  pub -->> topic : 사건 발행
+  pub --> worker : 보냄
+  deactivate pub
+  worker -> outbox : 발행 완료 표시
+  outbox -> db : 아웃박스 표 발행 시각 기록
+end
+deactivate worker
+note right of topic
+  코스 서비스 구독 대기열로 전달됨.
+  코스는 계산 시각 · 입력 판 묶음이 더 새 결과만 추천 사본에 저장('최신 계산이 이김').
+  사본이 오래되면(가정 A-12, 24시간 안팎) 코스가 규칙 순서 + 문장 틀로 폴백(UFR-CRSE-040)
+end note
+
+@enduml

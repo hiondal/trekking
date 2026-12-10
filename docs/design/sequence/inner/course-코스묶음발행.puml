@@ -1,0 +1,110 @@
+@startuml
+!theme mono
+
+title course - 코스 묶음 · 설정 묶음 발행과 추천 후보 발행 (UFR-CRSE-100, AFR-CRSE-010, NFR-COMM-070a, E-3)
+
+participant "OutboxRelay\n(presentation 작업자)" as relay
+participant "BundlePublishService\n(application)" as svc
+participant "안전 규칙 · 일몰 계산\n(domain 규칙 함수)" as dom
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "ConfigPort\n(ConfigStoreClient)" as cfgp
+participant "BundleStoragePort\n(CdnBundleStorage)" as bsp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "EventPublisherPort\n(TopicPublisher)" as pubp
+database "course_db(E)" as db
+participant "설정 저장소(E)" as cfg
+participant "정적 배포(CDN + 객체 저장소)(E)" as cdn
+participant "사건 주제(E)" as topic
+
+note over relay, topic
+  휴대폰은 코스 서비스를 부르지 않고 CDN에서 판 번호 파일을 받음(UFR-CRSE-100).
+  묶음은 바뀌지 않는 판 번호 파일, 목록 파일(manifest)만 짧은 캐시. 휴대폰이 판 번호를 비교해 새 판만 받음
+end note
+
+relay -> obp : 보내지 않은 안쪽 사건 꺼내기(CourseChanged · ConfigChanged)
+activate relay
+obp -> db : 아웃박스에서 보내지 않은 사건 잠금 읽기(다른 작업자와 겹치지 않게)
+db --> obp : 사건 목록
+obp --> relay : 사건 목록
+
+alt CourseChanged(등록 · 쉼터 재확인 · 통제 상태 바뀜)
+  relay -> svc : 코스 묶음 발행 요청(코스ID, 지역, 까닭)
+  activate svc
+  svc -> crsp : 코스 묶음 재료 조회(코스ID)
+  activate crsp
+  crsp -> db : 경로 선 · 쉼터 · 화장실 위치 · 이름 · 접근로 · 이용 상태 · 구간 표준 이동시간 ·\n중간 지점 · 통제 상태 · 마지막 확인 시각 읽기
+  db --> crsp : 재료
+  crsp --> svc : 코스 모델
+  deactivate crsp
+  svc -> dom : 일몰 시각 계산(코스 좌표, 날짜 범위)
+  dom --> svc : 일몰 시각표(계산식, 바깥 호출 없음)
+  svc -> svc : 묶음 vN 만들기(내용 · 판 번호 · 압축, 5MB 이하 검사, NFR-P08)
+  note right of svc : 이용 불가로 확인된 화장실은 묶음 화장실 후보에서 뺌(UFR-WALK-140)
+  svc -> bsp : 묶음 vN 파일 올리기 → 목록 파일 갱신
+  activate bsp
+  bsp -> cdn : 판 번호 파일 저장(바뀌지 않음)
+  bsp -> cdn : 목록 파일 갱신 + 목록 캐시만 비우기
+  cdn --> bsp : 저장 완료
+  bsp --> svc : 발행 판 번호
+  deactivate bsp
+  svc -> crsp : 코스의 현재 묶음 판 번호 기록
+  crsp -> db : 코스 현재 판 번호 갱신
+
+  == 추천 후보 발행(E-3) ==
+  svc -> crsp : 지역 등록 코스 전체 조회
+  crsp -> db : 지역 코스 · 쉼터 요약 · 통제 상태 읽기
+  db --> crsp : 지역 코스
+  crsp --> svc : 지역 코스
+  svc -> dom : 안전 필터(통제 중 · 확인 불가 · 3일 넘은 통제 정보 제외)
+  dom --> svc : 지역 후보 목록
+  note right of svc
+    체력 단계별 한도는 부부마다 다르므로 E-3 후보는 지역 단위 통과분,
+    부부별 체력 한도는 메인을 읽을 때 코스가 다시 거름
+  end note
+  group 한 트랜잭션
+    svc -> crsp : 지역 후보 판 번호 1 올림
+    crsp -> db : 지역 후보 판 번호 갱신
+    svc -> obp : E-3 CourseCandidatesPublished 적재\n(지역, 후보 코스ID · 수치 · 쉼터 수 · 간격 · 확인 날짜 · 시설 이름 목록, 후보 판 번호)
+    obp -> db : 아웃박스에 사건 추가
+    svc -> obp : 처리한 안쪽 사건 표시
+    obp -> db : CourseChanged 보냄 표시
+  end
+  note right of svc : 시설 이름 목록은 AI 출력 검사의 시설명 허용 목록용\n(그 코스에 등록된 쉼터 · 화장실 고유 이름, 마법사 가정)
+  svc --> relay : 완료
+  deactivate svc
+else ConfigChanged(운영자가 설정 창구에서 휴대폰용 설정값을 바꿔 적재됨)
+  relay -> svc : 설정 묶음 발행 요청
+  activate svc
+  svc -> cfgp : 휴대폰용 설정값 읽기(가중치 · 위치 주기 · 응원 간격 · 판단 거리 · 시간 등)
+  activate cfgp
+  cfgp -> cfg : 설정값 읽기
+  cfg --> cfgp : 설정값 · 설정 판
+  cfgp --> svc : 설정값
+  deactivate cfgp
+  svc -> bsp : 설정 묶음(설정 판 번호) 올리기 → 목록 파일 갱신
+  bsp -> cdn : 설정 묶음 저장 · 목록 갱신
+  svc -> obp : 처리한 안쪽 사건 표시
+  obp -> db : ConfigChanged 보냄 표시
+  note right of svc : 휴대폰은 앱 재설치 없이 새 판을 받고,\n전파가 없으면 마지막 값을 씀(NFR-COMM-070a)
+  svc --> relay : 완료
+  deactivate svc
+end
+
+== 서비스 간 사건 보내기 ==
+relay -> obp : 보내지 않은 서비스 간 사건 꺼내기(E-3 · E-4)
+obp -> db : 아웃박스 잠금 읽기
+db --> obp : 사건 목록
+obp --> relay : 사건 목록
+relay -> pubp : 사건 발행(사건 번호 · 판 번호 · 발생 시각)
+activate pubp
+pubp -->> topic : 사건 보내기(최소 한 번)
+deactivate pubp
+relay -> obp : 보냄 표시
+obp -> db : 아웃박스 사건 보냄 표시
+note right of relay
+  CDN 올리기 · 발행 실패 → 보냄 표시를 하지 않아 다음 주기에 다시 함(재시도).
+  같은 판 번호 파일은 덮어써도 결과 같음, 사건은 받는 쪽이 사건 번호로 멱등 처리
+end note
+deactivate relay
+
+@enduml

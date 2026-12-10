@@ -1,0 +1,33 @@
+@startuml
+!theme mono
+
+title course - 이용권 관심 기록 (UFR-CRSE-110)
+
+participant "CourseRouter\n(presentation)" as router
+participant "InterestService\n(application)" as svc
+participant "InterestRepositoryPort\n(MariaDbInterestRepository)" as itp
+database "course_db(E)" as db
+
+note over router, db
+  코스 상세 아래 '이용권이 되면 쓸 수 있는 기능' 안내에서 누름.
+  결제 화면 · 결제 정보 입력 0건. 기능 이름 목록은 코스 상세 응답에 함께 실림
+end note
+
+[-> router : POST /courses/interests\n본문: 기능 이름\n(클레임: 부부 번호)
+activate router
+router -> router : 요청 검증(기능 이름이 허용 목록 안인지)
+router -> svc : 관심 기록 요청(부부 번호, 기능 이름)
+activate svc
+svc -> itp : 관심 기록 저장(부부 번호, 기능 이름)
+activate itp
+itp -> db : (부부 번호, 기능 이름) 고유 키로 없을 때만 추가
+note right of itp : 같은 기능 두 번 누름 → 한 번만 기록
+db --> itp : 추가됨 또는 이미 있음
+itp --> svc : 기록 결과
+deactivate itp
+svc --> router : 응답 DTO("지금은 모두 무료예요")
+deactivate svc
+[<-- router : 200 관심 기록됨(이미 있어도 같은 응답)
+deactivate router
+
+@enduml

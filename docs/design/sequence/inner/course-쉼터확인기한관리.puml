@@ -1,0 +1,106 @@
+@startuml
+!theme mono
+
+title course - 쉼터 확인 기한 관리 · 현장 재확인 · 제보 처리 (AFR-CRSE-020)
+
+participant "ScheduledJob\n(presentation 작업자)" as job
+participant "AdminCourseRouter\n(presentation)" as router
+participant "ShelterCheckService\n(application)" as svc
+participant "확인 기한 판정\n(domain 규칙 함수)" as dom
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "ShelterReportRepositoryPort\n(MariaDbShelterReportRepository)" as rpp
+participant "PhotoKeyPort\n(PhotoStorageGateway)" as pkp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "OperationLogPort\n(MariaDbOperationLogRepository)" as olp
+database "course_db(E)" as db
+participant "사진 저장소(E)" as photo
+
+== 1. 매일 기한 지남 찾기(Scheduler Agent Supervisor) ==
+job -> svc : 매일 정해진 때 기한 점검 실행(실행 번호)
+activate job
+activate svc
+svc -> crsp : 전체 쉼터 마지막 확인 날짜 조회
+activate crsp
+crsp -> db : 쉼터 · 마지막 확인 날짜 · 확인 상태 읽기
+db --> crsp : 쉼터 목록
+crsp --> svc : 쉼터 목록
+deactivate crsp
+svc -> dom : 기한 판정(마지막 확인 날짜, 오늘, 기한 6개월 설정값)
+dom --> svc : 기한 지난 쉼터 · 3개월 안 비율
+svc -> crsp : 기한 지난 쉼터를 '다시 확인 중'으로 표시 + 점검 결과 저장
+activate crsp
+crsp -> db : 쉼터 확인 상태 갱신 · 일일 점검 결과(3개월 안 비율) 추가
+deactivate crsp
+svc -> obp : 바뀐 쉼터가 있으면 CourseChanged 적재(코스별)
+obp -> db : 아웃박스에 사건 추가
+note right of svc
+  부부 화면(코스 상세 · 묶음)에도 '다시 확인 중'이 보이게 묶음을 다시 발행.
+  같은 실행 번호로 두 번 돌아도 결과 같음. 실행 실패는 감시 작업이 다시 띄움
+end note
+svc --> job : 완료
+deactivate svc
+deactivate job
+
+== 2. 운영자 목록 보기 ==
+[-> router : GET /admin/shelters/recheck-list\n(운영자 토큰, 역할 '코스 관리')
+activate router
+router -> svc : 재확인 목록 요청
+activate svc
+svc -> rpp : 처리 전 제보 조회
+activate rpp
+rpp -> db : 처리 전 제보(쉼터 · 종류 · 횟수) 읽기
+db --> rpp : 제보 목록
+rpp --> svc : 제보 목록
+deactivate rpp
+svc -> crsp : '다시 확인 중' 쉼터 · 최근 일일 점검 결과 조회
+activate crsp
+crsp -> db : 기한 지난 쉼터 · 3개월 안 비율 읽기
+db --> crsp : 목록 · 비율
+crsp --> svc : 목록 · 비율
+deactivate crsp
+svc -> svc : 정렬(제보 들어온 쉼터는 기한과 상관없이 맨 위 → 기한 지난 날 순)
+svc --> router : 재확인 목록 DTO(마지막 확인 3개월 안 비율 포함, 목표 90%)
+deactivate svc
+[<-- router : 200 재확인 목록
+deactivate router
+
+== 3. 현장 재확인 등록 ==
+note over router, photo : 사진은 코스 등록과 같은 올리기 열쇠(PhotoKeyPort)로 사진 저장소에 먼저 올림
+[-> router : POST /admin/shelters/{쉼터ID}/rechecks\n본문: 확인 날짜 · 이용 가능 여부 · 사진 키 · 처리할 제보 ID 목록
+activate router
+router -> router : 요청 검증(날짜 형식 · 필수 칸)
+router -> svc : 재확인 등록 요청(DTO, 운영자 ID)
+activate svc
+svc -> pkp : 사진 키가 실제로 올라갔는지 확인
+activate pkp
+pkp -> photo : 사진 키 존재 확인
+photo --> pkp : 있음 · 없음
+pkp --> svc : 확인 결과
+deactivate pkp
+alt 사진 없음
+  svc --> router : 오류(사진 없이 등록 막음)
+  [<-- router : 422 사진을 올려 주세요
+else 사진 있음
+  group 한 트랜잭션
+    svc -> crsp : 쉼터 확인 날짜 · 이용 상태 · 사진 키 · 확인한 사람 저장(상태: 재확인됨)
+    crsp -> db : 쉼터 갱신
+    svc -> rpp : 관련 제보 처리 완료 표시
+    rpp -> db : 제보 처리 결과 · 처리한 운영자 기록
+    svc -> obp : CourseChanged 적재(코스ID, 까닭: 쉼터 재확인)
+    obp -> db : 아웃박스에 사건 추가
+    svc -> obp : 측정 사건 적재(쉼터 확인 날짜, NFR-COMM-080b 지표 ⑦)
+    obp -> db : 아웃박스에 측정 사건 추가
+    svc -> olp : 조작 기록(운영자 ID · 시각 · 쉼터ID · 재확인)
+    olp -> db : 조작 기록 추가(덧붙이기만)
+  end
+  note right of svc
+    '이용 불가'로 등록 → 다음 묶음에서 화장실 찾기 후보에서 빠짐(UFR-WALK-140).
+    부부 화면 날짜는 코스 상세 즉시, 휴대폰 묶음은 다음 판에서 바뀜
+  end note
+  svc --> router : 재확인 결과 DTO
+  [<-- router : 200 재확인됨
+end
+deactivate svc
+deactivate router
+
+@enduml

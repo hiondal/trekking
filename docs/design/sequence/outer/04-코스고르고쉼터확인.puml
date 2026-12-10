@@ -1,0 +1,207 @@
+@startuml 04-코스고르고쉼터확인
+!theme mono
+
+title 04. 코스 고르고 쉼터 확인 - 외부 시퀀스\n(UFR-CRSE-060 · 070 · 080 · 090 · 100 · 110 · 120, AFR-CRSE-010 · 020 · 030)
+
+actor "부모님(각자)" as parent
+actor "운영자" as admin
+participant "부모님 앱(모바일)" as app
+participant "운영자 웹" as ops
+participant "운영자 로그인(외부 인증)" as idp
+participant "API Gateway" as gw
+participant "코스 서비스" as course
+participant "회원 서비스" as member
+database "course_db" as cdb
+queue "사건 주제" as topic
+queue "재계산 대기열" as rq
+participant "AI 추천 서비스" as ai
+participant "정적 배포(CDN + 객체 저장소)" as cdn
+participant "사진 저장소" as photo
+box "외부 시스템" #FFFFFF
+  participant "네이버 지도" as map
+  participant "공공데이터 포털" as pub
+  participant "국립공원" as knp
+end box
+
+legend top left
+  실선(->): 동기 요청 · 점선(-->): 동기 응답
+  점선 열린 화살촉(-->>): 비동기(아웃박스 → 사건 주제 → 구독 대기열, 코스 서비스 작업자 · 예약 작업의 호출)
+  네이버 지도는 휴대폰 SDK로 지도 그림만 그림(서버 거치지 않음, 걷는 길 · 이동시간 계산에 쓰지 않음)
+end legend
+
+autonumber
+
+== 코스 상세: 판단 요약 · 쉼터 · 통제 · 출처 (UFR-CRSE-060 · 070 · 080) ==
+parent -> app : 추천 · 예정 코스 또는 09 '이 길 다시 가기' 누르기
+app -> gw : 코스 상세 요청(코스 ID, 부모님 토큰)
+gw -> gw : 토큰 검증 · 요청 횟수 제한
+gw -> course : 코스 상세 요청 전달(부부 번호)
+course -> member : [동기 S-1] 부부 걷기 조건 조회(약한 쪽 체력 단계) 제한 1초
+alt 회원 응답 실패 · 차단기 열림
+  member --> course : (응답 없음)
+  course -> course : 가장 보수적인 체력 단계로 예상 시간 계산
+else 응답 성공
+  member --> course : 부부 걷기 조건
+end
+course -> cdb : 코스 · 쉼터 · 접근로 · 표준시간 · 출처 · 확인 날짜 · 통제 상태 · 문장 사본 읽기
+cdb --> course : 코스 자료
+course -> course : 예상 시간 = 표준 이동시간 × (1 + 가중치), 미확인 수치는 '미확인'
+course --> gw : 판단 요약(거리 · 예상 시간 · 오르막 · 계단, 저장 이유 문장 + 확인된 수치 표)\n쉼터(종류 · 마지막 확인 날짜 · 확인 기한 지남 여부 · 이용 상태)\n통제 상태 · 출처별 마지막 확인 시각 · 공식 사이트 · 공공누리 표시
+gw --> app : 코스 상세
+app -> map : 지도 그림 요청(코스 경로, 쉼터 · 화장실 · 벤치 · 그늘 · 찻집 위치)
+alt 지도 응답
+  map --> app : 지도
+  app --> parent : 판단 요약 + 지도(모양 + 글자 이름 아이콘) + [쉼터 목록]
+else 지도 서비스 멈춤
+  map --> app : (응답 없음)
+  app --> parent : 단순 그림 + 쉼터 목록
+end
+opt 통제 기간 · 통제 상태 '확인 불가'
+  app --> parent : 출처별 확인 시각 · 공식 사이트 연결 · "최종 확인은 이용자 몫"\n('확인 불가'는 "공식 사이트에서 확인해 주세요")
+end
+
+== 다음에 갈 길로 담기 (UFR-CRSE-090) ==
+opt [다음에 갈 길로 담기]
+  parent -> app : 날짜 고르기(지난 날짜 불가) 또는 건너뛰기
+  app -> gw : 담기 요청(코스 ID, 날짜)
+  gw -> course : 담기 요청 전달
+  course -> cdb : 담은 길 저장(같은 코스는 한 건, 날짜만 바꿈)
+  course --> gw : 담기 완료
+  gw --> app : 담기 완료
+  app --> parent : "담았어요" → 03 예정 코스(배우자 메인에도 보임)
+end
+
+== 길 정보 미리 내려받기 · 휴대폰 준비 칸 (UFR-CRSE-100) ==
+opt 출발 전날 · 시작 직전 와이파이에서 [내려받기]
+  parent -> app : 내려받기
+  app -> cdn : 묶음 목록 파일 받기(짧은 캐시)
+  cdn --> app : 코스 묶음 · 설정 묶음 현재 판 번호
+  app -> app : 휴대폰에 있는 판 번호와 비교
+  opt 새 판 있음
+    app -> cdn : 코스 묶음 vN 받기(경로 선, 쉼터 · 화장실 위치 · 이름 · 이용 상태, 접근로,\n쉴곳 사이 표준 이동시간, 일몰 계산식 + 코스 중심 좌표, 통제 상태 · 확인 시각)
+    cdn --> app : 코스 묶음(진행률 표시, 5MB 이하)
+    app -> cdn : 설정 묶음 받기(가중치 · 판정 거리 등 설정값)
+    cdn --> app : 설정 묶음
+  end
+  alt 완료
+    app --> parent : 길 정보 저장됨 + 준비 칸 네 개(위치 · 알림 · 배터리 절약 예외 · 길 정보) '됨 / 덜 됨'
+  else 끊김 · 실패 · 저장공간 부족
+    app --> parent : "다시 받기" 또는 "공간 비우기"(반쯤 받은 길 정보로 시작 막음)
+  end
+  opt 통제 정보 확인 시각이 기준 밖
+    app --> parent : 다시 받기 권유
+  end
+end
+
+== 이용권 기능 안내 · 관심 기록 (UFR-CRSE-110) ==
+opt [관심 있어요]
+  parent -> app : 관심 있어요(기능 이름)
+  app -> gw : 이용권 관심 기록 요청
+  gw -> course : 요청 전달
+  course -> cdb : 관심 기록(부부 · 기능 이름, 같은 기능은 한 번)
+  course --> gw : 기록 완료
+  gw --> app : 기록 완료
+  app --> parent : "지금은 모두 무료예요"(결제 화면 없음)
+end
+
+== 쉼터 · 화장실 현장 제보 (UFR-CRSE-120) ==
+opt [잠겼어요] · [없어졌어요]
+  parent -> app : 제보(쉼터 ID, 내용)
+  app -> gw : 현장 제보 요청
+  gw -> course : 요청 전달
+  course -> cdb : 제보 저장(같은 쉼터 · 내용은 횟수만 더함, 쉼터 상태는 바꾸지 않음)
+  course --> gw : 접수 완료
+  gw --> app : 접수 완료
+  app --> parent : "알려 주셔서 고마워요"
+end
+
+== 운영: 시범 코스 등록 (AFR-CRSE-010) ==
+admin -> ops : 운영자 웹 열기(정적 배포 화면)
+ops -> idp : 운영자 로그인 · 다단계 인증
+idp --> ops : 운영자 토큰(역할)
+admin -> ops : 경로 파일(GPX) · 쉼터 · 화장실 · 쉴곳 사이 표준 이동시간 · 접근로 · 사진 입력
+ops -> gw : 사진 올리기 열쇠 요청(운영자 토큰)
+gw -> gw : 운영자 토큰 · 역할 검증
+gw -> course : 열쇠 요청 전달
+course --> gw : 짧은 기한 · 파일 하나 범위 올리기 열쇠
+gw --> ops : 올리기 열쇠
+ops -> photo : 사진 직접 올리기(열쇠)
+photo --> ops : 올리기 완료(사진 키)
+ops -> gw : 코스 등록 요청(경로 · 쉼터 · 표준시간 · 접근로 · 사진 키 · 확인한 사람 · 날짜)
+gw -> course : 등록 요청 전달
+course -> course : 등록 검사(쉴곳 사이 40분 초과 · 표준시간 · 접근로 누락 · 같은 이름)
+alt 검사 통과
+  course -> cdb : 코스 저장 + 조작 기록 + 아웃박스(묶음 발행, E-3)
+  course --> gw : '코스가 등록됨'
+  gw --> ops : 등록 완료
+  course -->> cdn : 코스 묶음 vN · 목록 파일 발행(바뀌지 않는 판 번호 파일)
+  course -->> topic : [사건 E-3] CourseCandidatesPublished\n(지역, 안전 필터 통과 후보 · 수치 · 쉼터 수 · 간격 · 확인 날짜,\n시설(쉼터 · 화장실) 이름 목록, 후보 판 번호)
+  topic -->> rq : AI 추천 구독 대기열로 전달
+  rq -->> ai : 그 지역 재계산(후보 판 번호가 더 새 것만, 계산 · 결과 전달은 03 참조)
+else 검사 탈락
+  course --> gw : 모자란 구간 · 빠진 값 안내(등록 안 됨)
+  gw --> ops : 등록 실패 사유
+end
+
+== 운영: 쉼터 확인 기한 · 현장 재확인 · 제보 처리 (AFR-CRSE-020) ==
+course -> cdb : (예약 작업, 매일) 마지막 확인 뒤 6개월 지난 쉼터 찾기 → '다시 확인 중' 표시
+admin -> ops : 확인 기한 지남 · 제보 목록 보기
+ops -> gw : 운영자 목록 요청
+gw -> course : 요청 전달
+course -> cdb : 기한 지남 쉼터 · 제보(제보 들어온 쉼터 맨 위) · 3개월 안 확인 비율 조회
+cdb --> course : 목록
+course --> gw : 운영자 목록
+gw --> ops : 운영자 목록
+admin -> ops : 현장 확인 결과(쉼터 ID · 확인 날짜 · 이용 가능 여부 · 사진)
+ops -> photo : 사진 직접 올리기(위와 같은 열쇠 절차)
+ops -> gw : 쉼터 재확인 등록 요청
+gw -> course : 요청 전달
+alt 사진 있음
+  course -> cdb : '재확인됨' · 확인 날짜 · 이용 상태 저장 + 조작 기록 + 아웃박스
+  course --> gw : 재확인 완료
+  course -->> cdn : 코스 묶음 새 판 발행('이용 불가'는 화장실 후보에서 빠짐)
+  course -->> topic : [사건 E-3] CourseCandidatesPublished\n(후보 · 수치 · 시설 이름 목록, 후보 판 번호 올림)
+  topic -->> rq : AI 추천 구독 대기열로 전달(이후 03과 같음)
+else 사진 없음
+  course --> gw : 막음(사진 필요)
+end
+gw --> ops : 처리 결과
+
+== 운영: 등산로 · 통제 정보 정기 갱신 (AFR-CRSE-030) ==
+note over course, knp
+  코스 서비스 예약 작업. 평소 하루 1번, 산불조심기간 · 특보일 하루 2 ~ 4번(설정값).
+  두 출처를 따로 부르고, 바깥 호출은 제한 3초 · 재시도 · 차단기
+end note
+course -> pub : 산림청 계열 등산로 · 입산통제 정보 조회(지역, 갱신 날짜)
+alt 성공
+  pub --> course : 통제 정보
+  course -> cdb : 출처별 마지막 성공 시각 · 통제 상태 저장(공공누리 유형 기록)
+else 실패
+  pub --> course : (응답 없음)
+  course -> cdb : 마지막 성공값 유지
+end
+course -> knp : 국립공원 탐방로 통제 정보 조회
+alt 성공
+  knp --> course : 통제 정보
+  course -> cdb : 출처별 마지막 성공 시각 · 통제 상태 저장
+else 실패
+  knp --> course : (응답 없음)
+  course -> cdb : 마지막 성공값 유지
+end
+opt 기계로 받을 수 없는 출처(지자체 둘레길 폐쇄 등)
+  admin -> ops : 공식 공지 확인 결과 수기 등록(확인한 사람 · 시각 · 출처 주소)
+  ops -> gw : 수기 통제 확인 등록 요청
+  gw -> course : 요청 전달
+  course -> cdb : 통제 상태(통제 중 · 통제 없음(확인 시각) · 확인 불가) 저장
+  course --> gw : 등록 완료
+  gw --> ops : 등록 완료
+end
+opt 통제 상태가 바뀐 길 · 마지막 성공 3일 넘은 지역
+  course -> cdb : 통제 의심 길 추천 제외 표시 + 아웃박스
+  course -->> cdn : 코스 묶음 새 판 발행(통제 상태 · 확인 시각)
+  course -->> topic : [사건 E-3] CourseCandidatesPublished\n(통제 길 뺀 후보 · 시설 이름 목록, 후보 판 번호 올림)
+  topic -->> rq : AI 추천 구독 대기열로 전달(이후 03과 같음)
+  note right of course : 운영자 목록에 표시, 예정 코스 알림은 03 메인에서 보임
+end
+
+@enduml

@@ -1,0 +1,149 @@
+@startuml 03-메인화면보기
+!theme mono
+
+title 03. 메인 화면 보기 - 외부 시퀀스(메인 열 때 AI · LLM 호출 0회)\n(UFR-CRSE-010 · 020 · 030a · 030b · 040 · 050, UFR-WALK-260)
+
+actor "부모님(각자)" as parent
+participant "부모님 앱(모바일)" as app
+participant "API Gateway" as gw
+participant "코스 서비스" as course
+participant "회원 서비스" as member
+participant "나들이 서비스" as outing
+database "course_db" as cdb
+queue "사건 주제" as topic
+queue "재계산 대기열" as rq
+participant "AI 추천 서비스" as ai
+database "ai_recommend_db" as adb
+participant "측정 저장소" as metric
+box "외부 시스템" #FFFFFF
+  participant "기상청" as kma
+  participant "LLM(Groq)" as llm
+end box
+
+legend top left
+  실선(->): 동기 요청 · 점선(-->): 동기 응답
+  점선 열린 화살촉(-->>): 비동기(아웃박스 → 사건 주제 → 구독 대기열, 작업자 호출)
+  [동기 S-n] · [사건 E-n] 번호는 logical-architecture.md 통신 전략 표와 같음
+  화면 → AI 추천 서비스 직접 호출 없음. 추천 순위 · 이유 문장은 '추천 미리 계산'에서 만들어 코스 사본에 둠
+end legend
+
+autonumber
+
+== 메인 열기: 요청 3건 병렬 (UFR-CRSE-010 · 020 · 040 · 050, UFR-WALK-260) ==
+parent -> app : 메인 열기(02에서 이어짐. 배우자 미시작이어도 열림)
+app -> gw : 메인 요청 3건(부모님 토큰)
+gw -> gw : 토큰 · 기기 폐기 목록 확인, 요청 횟수 제한
+par 추천 카드 · 예정 코스 (코스 서비스, 마감 3초)
+  gw -> course : 추천 카드 · 예정 코스 요청(부부 번호)
+  course -> member : [동기 S-1] 부부 걷기 조건 조회\n(동의 상태, 약한 쪽 체력 단계, 연령대, 추천 지역) 제한 1초
+  alt 회원 응답 실패 · 1초 초과 · 차단기 열림
+    member --> course : (응답 없음)
+    course -> course : 기본 추천 조건(지역 기본 · 가장 보수적인 체력 단계)
+  else 응답 성공
+    member --> course : 부부 걷기 조건
+  end
+  course -> cdb : 추천 사본 · 문장 사본 · 담은 길(예정 코스) · 날씨 격자 저장값 · 통제 상태 읽기
+  cdb --> course : 사본 · 저장값
+  opt 날씨 저장값 없음 · 유효 시간(기본 3시간) 지남
+    course -> kma : 추천 지역 날씨 · 특보 조회(제한 3초, 화면 경로라 재시도 없음 · 차단기)
+    alt 3초 안 응답
+      kma --> course : 날씨 · 특보
+      course -> cdb : 날씨 격자 저장(Cache-Aside)
+    else 실패 · 3초 초과 · 차단기 열림
+      kma --> course : (응답 없음)
+      course -> course : 마지막 저장값('○시 기준') 사용, 없으면 날씨 빼고 기본 추천 + 안내 문구
+    end
+  end
+  course -> course : 안전 규칙 필터 다시 적용\n(통제 중 · 확인 불가 · 통제 정보 3일 넘은 의심 길, 약한 쪽 기준 거리 · 경사 초과 제외)
+  alt 추천 사본 있음 · 오래되지 않음(계산 시각 · 후보 판 번호 기준)
+    course -> course : 사본 순위 사용, 카드별 문장 사본(없는 카드만 문장 틀)
+  else 사본 없음 · 오래됨 · AI 추천 서비스 멈춤
+    course -> course : 규칙 순서(약한 쪽에게 편한 길 → 날씨 · 계절 · 연령대 · 좋아요 → 코스명)\n+ 문장 틀 "쉼터 n곳, 쉼터 사이 평균 m분"
+  end
+  course --> gw : 추천 카드(코스명 · 사진 · 이유 문장 · 좋아요 수) · 예정 코스(가까운 날 순)\n· 특보 여부 · 날씨 기준 시각 · 기본 추천 여부
+  course -->> metric : 보인 문장 종류(AI · 틀 · 비교 묶음 틀) 측정 사건
+else 과거 이력 · 누적 포인트 (나들이 서비스)
+  gw -> outing : 과거 나들이 이력 · 누적 포인트 요청(부부 번호)
+  outing --> gw : 이력(코스명 · 날짜 · 사진 또는 후기) · 포인트 요약
+else 자녀 연결 요청 (회원 서비스)
+  gw -> member : 대기 중 자녀 연결 요청 확인(부모님 본인)
+  member --> gw : 대기 중 요청(자녀 호칭)
+end
+gw --> app : 응답 3건
+app -> app : 화면 조합(휴대폰이 합침, 3초 넘은 응답 칸은 기본 표시)
+alt 특보 날
+  app --> parent : 맨 위 "오늘은 쉬어 가요" + 그 아래 추천
+else 날씨 못 불러옴
+  app --> parent : 기본 추천 + "날씨를 못 불러와 기본 추천을 보여 드려요"\n(저장값도 오래되면 "출발 전에 기상청에서 확인해 주세요")
+else 정상
+  app --> parent : 추천 · 예정 코스 · 과거 이력 · 누적 포인트 표시
+end
+opt 과거 이력이 없음
+  app --> parent : "오늘 걷기 좋은 길" 카드 하나를 맨 위에 크게
+end
+opt 대기 중 자녀 연결 요청 있음
+  app --> parent : 연결 요청 확인 진입 표시 → 11
+end
+
+== 추천 지역 고르기 · 바꾸기 (UFR-CRSE-010) ==
+opt 저장된 지역 없음 또는 [지역 바꾸기]
+  parent -> app : 추천받을 지역 선택(현재 위치 권한 묻지 않음)
+  app -> gw : 추천 지역 저장 요청(부모님 토큰)
+  gw -> member : 추천 지역 저장 전달
+  member -> member : 추천 지역 저장 + 프로필 판 번호 올림 + 아웃박스(E-1)
+  member --> gw : 저장 완료
+  gw --> app : 저장 완료
+  app -> gw : 새 지역 추천 카드 요청
+  gw -> course : 추천 카드 요청(위 '추천 카드'와 같은 경로)
+  course --> gw : 새 지역 추천 카드(수도권 전 지역을 미리 계산해 둠)
+  gw --> app : 추천 카드
+  app --> parent : 고른 지역 안 추천 표시
+  member -->> topic : [사건 E-1] CoupleProfileChanged\n(추천 지역 바뀜, 프로필 판 번호 올림 · 동의 판은 그대로)
+end
+
+== 추천 미리 계산 (화면 경로 밖, UFR-CRSE-020 순위 · 030a · 030b) ==
+note over course, kma
+  코스 서비스 정기 작업: 기상청 날씨를 받아 격자 저장, 날씨 구간이 바뀌면 E-4 발행.
+  코스 등록 · 통제 갱신으로 후보가 바뀌면 E-3 발행(04 참조). 회원 E-1, 나들이 E-5 · E-6도 같은 대기열로 옴
+end note
+course -> kma : 정기 날씨 조회(제한 3초 · 재시도 · 차단기, 작업자)
+kma --> course : 날씨 · 특보
+course -> cdb : 날씨 격자 저장 + 아웃박스(구간 바뀌었을 때)
+course -->> topic : [사건 E-4] WeatherBandChanged(지역, 날씨 구간, 계절, 기준 시각)
+topic -->> rq : AI 추천 구독 대기열(E-1 · E-3 · E-4 · E-5 · E-6)\n(사건 ID로 중복 제거, E-1은 프로필 판 번호로 순서 판단)
+rq -->> ai : 재계산 요청 꺼냄(작업자 동시 수 설정값, 새벽 몰림 흡수)
+ai -> adb : 부부별 순위 입력(가명) · 결과 · 비교 묶음 배정 저장\n(안전 필터 통과 후보 안 규칙 점수, (가명 번호 · 지역 · 입력 판 번호)로 멱등)
+ai -->> topic : [사건 E-7] RecommendationComputed(순위 저장 바로 뒤, LLM을 기다리지 않음)\n(가명 번호, 지역, 순위 목록(코스 ID · 점수 · 문장 키 · 문장 종류),\n계산 시각, 입력 판 번호, 가중치 판)
+topic -->> course : 코스 구독 대기열로 E-7 전달
+course -> cdb : 추천 사본 저장('최신 계산이 이김', 처리한 사건 번호로 멱등)
+
+== 이유 문장 만들기 (조합 키별 따로 된 작업, UFR-CRSE-030a · 030b) ==
+opt 순위에 문장 없는 조합(코스 · 날씨 구간 · 단계 · 계절)이 있음 · 월 비용 상한 100% 미만
+  ai -->> rq : 문장 만들기 작업 적재(조합 키만, 부부 정보 없음)
+  rq -->> ai : 문장 만들기 작업 꺼냄
+  ai -->> llm : 이유 문장 만들기 요청(허용 목록만: 코스 수치 · 쉼터 수 · 간격 · 확인 날짜 · 날씨 구간 · 계절,\n단계 숫자 · 이름 · 부부 정보 없음) 제한 3초
+  alt 응답 성공
+    llm -->> ai : 이유 문장
+    ai -> ai : 출력 검사 3종(숫자 일치 · 금칙어 없음 · 시설명 허용 목록(E-3 시설 이름 목록)) + 40자
+    alt 검사 통과
+      ai -> adb : 문장 저장(종류: AI)
+    else 검사 탈락
+      ai -> adb : 문장 틀 표시 + 탈락 사유 기록
+    end
+  else 일시 실패 · 3초 초과 · 429
+    llm -->> ai : 실패
+    ai -> ai : 지수 대기 + 흔들림으로 2번 재시도(429는 retry-after, 너무 길면 기다리지 않음)
+    opt 재시도도 실패 · 차단기 열림 · retry-after 너무 김
+      ai -> adb : 그 조합 문장 틀 표시 + 틀 사유, 다음 밤 다시
+    end
+  end
+  ai -->> topic : [사건 E-9] ReasonSentencePublished\n(문장 키, 문장, 종류(AI · 틀), 틀 사유, 만든 시각)
+  topic -->> course : 코스 구독 대기열로 E-9 전달
+  course -> cdb : 문장 사본 저장(같은 키는 더 새 것만, 처리한 사건 번호로 멱등)
+end
+note right of ai
+  월 비용 상한 80%: 운영자 경보, 100%: 문장 만들기 중지(새 조합은 문장 틀).
+  순위 계산 · E-7은 LLM과 무관해 계속 돎
+end note
+
+@enduml

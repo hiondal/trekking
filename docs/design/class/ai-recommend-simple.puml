@@ -1,0 +1,384 @@
+@startuml
+!theme mono
+
+title AI 추천 서비스(ai-recommend) - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 상세: docs/design/class/ai-recommend.puml (프라퍼티 · 메서드 · 포트 계약은 상세 파일 참조)
+' 의존 방향: presentation · infrastructure → application → domain, 구현체 생성 · 주입은 bootstrap에서만
+
+package "ai_recommend.app.domain" {
+    enum WeatherBand
+    enum Season
+    enum SentenceType
+    enum TemplateReason
+    enum SentenceStatus
+    enum DocType
+    class SentenceKey <<dataclass>>
+    class InputVersion <<dataclass>>
+    class CoupleInput <<dataclass>>
+    class CourseCandidate <<dataclass>>
+    class WalkRecord <<dataclass>>
+    class RankingInput <<dataclass>>
+    class ScoredCourse <<dataclass>>
+    class RankedCourse <<dataclass>>
+    class Recommendation <<dataclass>>
+    class SentenceMaterial <<dataclass>>
+    class ReasonSentence <<dataclass>>
+    class SentenceCheckResult <<dataclass>>
+    class RagQuery <<dataclass>>
+    class RetrievedChunk <<dataclass>>
+    class sentence_rules <<module>>
+    class recommend_rules <<module>>
+    class rag_rules <<module>>
+    class llm_call_rules <<module>>
+}
+
+package "ai_recommend.app.application" {
+    package "models" {
+        class AiRecommendError
+        class LanguageModelError
+        enum LlmErrorKind
+        class ErrorResponse <<pydantic>>
+        class ErrorDetail <<pydantic>>
+        class HealthResponse <<pydantic>>
+        class ReadinessResponse <<pydantic>>
+        class ReadinessChecks <<pydantic>>
+        class RecomputeRequest <<pydantic>>
+        class RecomputeAcceptedResponse <<pydantic>>
+        class MetricsResponse <<pydantic>>
+        class LlmUsageMetrics <<pydantic>>
+        class LatencyStats <<pydantic>>
+        class CircuitBreakerMetrics <<pydantic>>
+        class SentenceStatsMetrics <<pydantic>>
+        class QueueMetrics <<pydantic>>
+        class TokenUsage <<pydantic>>
+        class PipelineMetadata <<pydantic>>
+        class EventEnvelope <<pydantic>>
+        class RecommendationComputedEvent <<pydantic>>
+        class RecommendationDeletedEvent <<pydantic>>
+        class ReasonSentencePublishedEvent <<pydantic>>
+        class CoupleProfileChangedEvent <<pydantic>>
+        class CoupleConsentWithdrawnEvent <<pydantic>>
+        class CourseCandidatesPublishedEvent <<pydantic>>
+        class WeatherBandChangedEvent <<pydantic>>
+        class OutingFinishedEvent <<pydantic>>
+        class CourseLikedEvent <<pydantic>>
+        class OutboxRecord <<dataclass>>
+        enum OutboxChannel
+        enum OutboxStatus
+        class ConfigSnapshot <<dataclass>>
+        class RecomputeJob <<dataclass>>
+        enum RecomputeJobType
+        class RecomputeTarget <<dataclass>>
+        class ProfileOrder <<dataclass>>
+        class RankingWeights <<dataclass>>
+        class SentenceSettings <<dataclass>>
+        class GenerationResult <<dataclass>>
+        class SentenceLookup <<dataclass>>
+        class LlmUsageSnapshot <<dataclass>>
+        class ServiceClaims <<dataclass>>
+        class IndexSummary <<dataclass>>
+        class RetentionPolicy <<dataclass>>
+        enum HandleOutcome
+    }
+
+    package "ports" {
+        interface RecommendRepositoryPort <<Protocol>>
+        interface SentenceRepositoryPort <<Protocol>>
+        interface RankingPort <<Protocol>>
+        interface LanguageModelPort <<Protocol>>
+        interface LlmUsagePort <<Protocol>>
+        interface RecomputeQueuePort <<Protocol>>
+        interface UnitOfWorkPort <<Protocol>>
+        interface ClockPort <<Protocol>>
+        interface ServiceTokenVerifierPort <<Protocol>>
+        interface OutboxPort <<Protocol>>
+        interface ProcessedEventPort <<Protocol>>
+        interface EventPublisherPort <<Protocol>>
+        interface ConfigPort <<Protocol>>
+        interface RetrieverPort <<Protocol>>
+        interface DocumentIndexerPort <<Protocol>>
+        interface RetentionPort <<Protocol>>
+    }
+
+    package "services" {
+        class EventIntakeService
+        class RankingService
+        class ReasonSentenceService
+        class OpsStatusService
+        class EventRelayService
+        class RagIndexService
+        class RetentionCleanupService
+    }
+}
+
+package "ai_recommend.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class MariaDbUnitOfWork
+    class MariaDbRecommendRepository
+    class MariaDbSentenceRepository
+    class MariaDbLlmUsageRepository
+    class MariaDbOutboxRepository
+    class MariaDbProcessedEventRepository
+    class BrokerEventPublisher
+    class BrokerRecomputeQueue
+    class BrokerQueueConsumer
+    class ConfigStoreReader
+    class RuleScoreRanker
+    class GroqGateway
+    class CircuitBreaker
+    class RateLimiter
+    class prompts <<module>>
+    class JwtServiceTokenVerifier
+    class SystemClock
+    class RagEmbeddings
+    class RagTokenizer
+    class rag_loader <<module>>
+    class rag_chunker <<module>>
+    class RagStore
+    class RagIndexer
+    class RagRetriever
+    class MariaDbRetentionRepository
+}
+
+package "ai_recommend.app.presentation" {
+    class api <<module>>
+    class HealthRouter <<module>>
+    class InternalRouter <<module>>
+    class error_handlers <<module>>
+    class EventConsumer <<module>>
+    class RecomputeWorker <<module>>
+    class NightlyJob <<module>>
+    class OutboxRelayWorker <<module>>
+    class rag_index_cli <<module>>
+}
+
+package "ai_recommend.app" {
+    class bootstrap <<module>>
+}
+
+note bottom of InternalRouter
+  <b>경로 함수 ↔ API 매핑</b> (HealthRouter · InternalRouter)
+  get_health: GET /health 살아 있음 확인
+  get_readiness: GET /ready 준비 확인
+  request_recompute: POST /internal/recompute 수동 재계산 요청
+  get_metrics: GET /internal/metrics 운영 지표 조회
+end note
+
+note as N_SUMMARY
+  <b>서비스 ↔ 내부 시퀀스</b>
+  - EventIntakeService: 재계산요청받기 · 부부추천결과삭제(EventConsumer, InternalRouter)
+  - RankingService: 부부추천순위계산(RecomputeWorker) — 규칙 점수 순위, LLM 없음
+  - ReasonSentenceService: 이유문장만들기(RecomputeWorker, NightlyJob) — RAG 근거(RetrieverPort) + Groq
+    + 인용 검증(재작성 2회) + 출력 검사 3종 + 40자 [사용자 결정으로 변경(2026-12-11): RAG 적용]
+  - RagIndexService: RAG색인만들기(rag_index_cli 배치) — 색인 게시 뒤 영향 받은 문장 작업 넣기
+  - RetentionCleanupService: 보관 기간 정리(NightlyJob, DA-6)
+  - OpsStatusService: 운영상태확인(HealthRouter, InternalRouter)
+  - EventRelayService: 아웃박스 중계(OutboxRelayWorker), E-7 · E-8 · E-9 발행
+  - 한 트랜잭션: UnitOfWorkPort(업무 저장 + 아웃박스 + 처리한 사건 번호)
+  - 재계산 멱등 키: (가명 번호, 지역, InputVersion)
+end note
+
+' domain 안
+RankingInput *-- CoupleInput
+RankingInput *-- CourseCandidate
+RankingInput *-- WalkRecord
+RankingInput *-- InputVersion
+Recommendation *-- RankedCourse
+Recommendation *-- InputVersion
+RankedCourse *-- SentenceKey
+RankedCourse --> SentenceType
+ReasonSentence *-- SentenceKey
+ReasonSentence --> TemplateReason
+SentenceKey --> WeatherBand
+SentenceKey --> Season
+SentenceLookup --> SentenceStatus
+sentence_rules ..> SentenceMaterial
+sentence_rules ..> SentenceCheckResult
+recommend_rules ..> SentenceKey
+rag_rules ..> RagQuery
+rag_rules ..> RetrievedChunk
+rag_rules ..> DocType
+
+' models 안
+LanguageModelError --|> AiRecommendError
+LanguageModelError --> LlmErrorKind
+ErrorResponse o-- ErrorDetail
+ReadinessResponse *-- ReadinessChecks
+MetricsResponse *-- LlmUsageMetrics
+MetricsResponse *-- CircuitBreakerMetrics
+MetricsResponse *-- SentenceStatsMetrics
+MetricsResponse *-- QueueMetrics
+LlmUsageMetrics *-- TokenUsage
+LlmUsageMetrics *-- LatencyStats
+PipelineMetadata o-- TokenUsage
+RecommendationComputedEvent --|> EventEnvelope
+RecommendationDeletedEvent --|> EventEnvelope
+ReasonSentencePublishedEvent --|> EventEnvelope
+CoupleProfileChangedEvent --|> EventEnvelope
+CoupleConsentWithdrawnEvent --|> EventEnvelope
+CourseCandidatesPublishedEvent --|> EventEnvelope
+WeatherBandChangedEvent --|> EventEnvelope
+OutingFinishedEvent --|> EventEnvelope
+CourseLikedEvent --|> EventEnvelope
+RecommendationComputedEvent *-- PipelineMetadata
+ReasonSentencePublishedEvent *-- PipelineMetadata
+OutboxRecord --> OutboxChannel
+OutboxRecord --> OutboxStatus
+OutboxRecord ..> EventEnvelope
+RecomputeJob --> RecomputeJobType
+
+' ports
+RecommendRepositoryPort ..> RankingInput
+RecommendRepositoryPort ..> Recommendation
+SentenceRepositoryPort ..> ReasonSentence
+RankingPort ..> ScoredCourse
+LanguageModelPort ..> SentenceMaterial
+LanguageModelPort ..> GenerationResult
+LlmUsagePort ..> LlmUsageSnapshot
+RecomputeQueuePort ..> RecomputeJob
+OutboxPort ..> OutboxRecord
+ConfigPort ..> ConfigSnapshot
+ServiceTokenVerifierPort ..> ServiceClaims
+RetrieverPort ..> RagQuery
+RetrieverPort ..> RetrievedChunk
+DocumentIndexerPort ..> IndexSummary
+RetentionPort ..> RetentionPolicy
+LanguageModelPort ..> RetrievedChunk
+
+' services → ports
+EventIntakeService --> ProcessedEventPort
+EventIntakeService --> RecommendRepositoryPort
+EventIntakeService --> SentenceRepositoryPort
+EventIntakeService --> RecomputeQueuePort
+EventIntakeService --> OutboxPort
+EventIntakeService --> UnitOfWorkPort
+EventIntakeService --> ClockPort
+EventIntakeService ..> recommend_rules
+RankingService --> RecommendRepositoryPort
+RankingService --> SentenceRepositoryPort
+RankingService --> RankingPort
+RankingService --> ConfigPort
+RankingService --> RecomputeQueuePort
+RankingService --> OutboxPort
+RankingService --> UnitOfWorkPort
+RankingService --> ClockPort
+RankingService ..> recommend_rules
+ReasonSentenceService --> SentenceRepositoryPort
+ReasonSentenceService --> RetrieverPort
+ReasonSentenceService --> LanguageModelPort
+ReasonSentenceService --> LlmUsagePort
+ReasonSentenceService --> ConfigPort
+ReasonSentenceService --> OutboxPort
+ReasonSentenceService --> RecomputeQueuePort
+ReasonSentenceService --> UnitOfWorkPort
+ReasonSentenceService --> ClockPort
+ReasonSentenceService ..> sentence_rules
+ReasonSentenceService ..> llm_call_rules
+ReasonSentenceService ..> rag_rules
+RagIndexService --> DocumentIndexerPort
+RagIndexService --> SentenceRepositoryPort
+RagIndexService --> RecomputeQueuePort
+RagIndexService --> ClockPort
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionCleanupService --> ClockPort
+OpsStatusService --> RecommendRepositoryPort
+OpsStatusService --> SentenceRepositoryPort
+OpsStatusService --> RecomputeQueuePort
+OpsStatusService --> LlmUsagePort
+OpsStatusService --> LanguageModelPort
+OpsStatusService --> ConfigPort
+OpsStatusService --> ClockPort
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+EventRelayService --> ConfigPort
+
+' infrastructure → ports (실현)
+MariaDbRecommendRepository ..|> RecommendRepositoryPort
+MariaDbSentenceRepository ..|> SentenceRepositoryPort
+MariaDbLlmUsageRepository ..|> LlmUsagePort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+BrokerEventPublisher ..|> EventPublisherPort
+BrokerRecomputeQueue ..|> RecomputeQueuePort
+ConfigStoreReader ..|> ConfigPort
+RuleScoreRanker ..|> RankingPort
+GroqGateway ..|> LanguageModelPort
+JwtServiceTokenVerifier ..|> ServiceTokenVerifierPort
+SystemClock ..|> ClockPort
+RagRetriever ..|> RetrieverPort
+RagIndexer ..|> DocumentIndexerPort
+MariaDbRetentionRepository ..|> RetentionPort
+RagIndexer --> RagStore
+RagIndexer --> RagEmbeddings
+RagIndexer --> RagTokenizer
+RagIndexer ..> rag_loader
+RagIndexer ..> rag_chunker
+RagIndexer ..> rag_rules
+RagRetriever --> RagStore
+RagRetriever --> RagEmbeddings
+RagRetriever --> RagTokenizer
+RagRetriever ..> rag_rules
+GroqGateway *-- CircuitBreaker
+GroqGateway *-- RateLimiter
+GroqGateway ..> prompts
+settings_loader ..> Settings
+
+' presentation → application
+api ..> HealthRouter
+api ..> InternalRouter
+api ..> error_handlers
+HealthRouter --> OpsStatusService
+InternalRouter --> EventIntakeService
+InternalRouter --> OpsStatusService
+InternalRouter --> ServiceTokenVerifierPort
+error_handlers ..> AiRecommendError
+error_handlers ..> ErrorResponse
+EventConsumer --> EventIntakeService
+RecomputeWorker --> RankingService
+RecomputeWorker --> ReasonSentenceService
+NightlyJob --> ReasonSentenceService
+NightlyJob --> RetentionCleanupService
+rag_index_cli --> RagIndexService
+OutboxRelayWorker --> EventRelayService
+
+' 조립 지점
+bootstrap ..> settings_loader
+bootstrap ..> MariaDbUnitOfWork
+bootstrap ..> MariaDbRecommendRepository
+bootstrap ..> MariaDbSentenceRepository
+bootstrap ..> MariaDbLlmUsageRepository
+bootstrap ..> MariaDbOutboxRepository
+bootstrap ..> MariaDbProcessedEventRepository
+bootstrap ..> BrokerEventPublisher
+bootstrap ..> BrokerRecomputeQueue
+bootstrap ..> BrokerQueueConsumer
+bootstrap ..> ConfigStoreReader
+bootstrap ..> RuleScoreRanker
+bootstrap ..> GroqGateway
+bootstrap ..> JwtServiceTokenVerifier
+bootstrap ..> SystemClock
+bootstrap ..> RagStore
+bootstrap ..> RagEmbeddings
+bootstrap ..> RagTokenizer
+bootstrap ..> RagIndexer
+bootstrap ..> RagRetriever
+bootstrap ..> MariaDbRetentionRepository
+bootstrap ..> RagIndexService
+bootstrap ..> RetentionCleanupService
+bootstrap ..> EventIntakeService
+bootstrap ..> RankingService
+bootstrap ..> ReasonSentenceService
+bootstrap ..> OpsStatusService
+bootstrap ..> EventRelayService
+api ..> bootstrap : 미주입 시 조립
+EventConsumer ..> bootstrap : 미주입 시 조립
+RecomputeWorker ..> bootstrap : 미주입 시 조립
+NightlyJob ..> bootstrap : 미주입 시 조립
+OutboxRelayWorker ..> bootstrap : 미주입 시 조립
+rag_index_cli ..> bootstrap : 미주입 시 조립
+
+@enduml

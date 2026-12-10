@@ -1,0 +1,85 @@
+@startuml
+!theme mono
+
+title outing - '우리 쉼' 신호 보내기 (UFR-WALK-160 · 170, 늘 무료)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(signal_router)" as router
+participant "RestSignalService" as svc
+participant "domain\n(신호 규칙)" as dom
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "AlertRepositoryPort\n(MariaDbAlertRepository)" as alertp
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  안전 핵심 기능이며 늘 무료: 이용권 · 결제 상태를 보지 않음(검사 단계 자체가 없음).
+  휴대폰 몫: 누르면 1초 안 진동 + "알렸어요", 3초 [되돌리기] 동안은 보내지 않고 기다림
+  (되돌리면 서버로 가지 않음 → 상대에게 0건). 전파가 없으면 "알리지 못했어요, 이 휴대폰만 진동으로 알려요"
+  후 휴대폰 대기열에 두었다가 저절로 보냄(NFR-O03). '화장실이 급해요'는 누른 사람 화면만 화장실 찾기로 넘어가고
+  서버에는 똑같은 신호만 옴(화장실 여부 · 까닭 전송 0건, NFR-C05)
+end note
+
+== 신호 받기 ==
+
+-> gw : POST '우리 쉼' 신호\n(나들이 번호, 신호 번호, 누른 시각, 쉴 곳까지 거리(위치 동의 때만))
+gw -> router : 전달(클레임으로 참여자 여부만 확인)
+activate router
+router -> router : 형식 검사(신호 번호 필수, 까닭 칸 없음)
+router -> svc : 신호 DTO(누른 사람 번호는 넘기지 않음)
+activate svc
+note right of router
+  누른 사람 · 까닭 저장 0건(NFR-C05):
+  클레임의 사람 번호는 참여자 확인에만 쓰고 DTO에 싣지 않음
+end note
+
+svc -> alertp : 신호 번호 · 이 나들이 최근 신호 조회
+alertp -> db : 신호 번호로 조회 + 나들이별 가장 최근 신호 시각 조회
+db --> alertp : 결과
+alertp --> svc : 같은 신호 여부 · 최근 신호 시각
+
+alt 같은 신호 번호가 이미 있음(대기열에서 다시 보냄)
+  svc --> router : 이미 보냄
+  router --> gw : 200 "보냈어요"(중복, 추가 발송 0건)
+else 새 신호
+  svc -> repo : 나들이 · 참여자 고정 알림 주소 조회
+  repo -> db : 나들이 · 참여자 조회
+  db --> repo : 결과
+  repo --> svc : 나들이 엔티티
+  svc -> dom : 묶기 · 지연 판정
+  note right of dom
+    - 같은 나들이에서 직전 신호와 60초 이내 → 한 번으로 묶음, 새 발송 없음
+      (59 · 60초 묶음, 61초부터 새 신호)
+    - 나들이가 끝났으면 발송하지 않음
+    - 누른 시각과 지금 차이가 크면 "N분 전 알림" 지연 분을 실음(NFR-O04)
+    - 거리가 없으면(위치 동의 없음) 거리 없는 기본 문구
+    - 문구는 두 분 모두 똑같이 "우리 잠깐 쉬어 가요, 쉴 곳까지 120m",
+      사람을 가리키는 말 0건(NFR-E04)
+  end note
+  dom --> svc : 묶음 여부 · 푸시 내용
+  alt 60초 안 연타
+    svc --> router : 이미 보냄
+    router --> gw : 200 "이미 보냈어요"
+  else 새로 보냄
+    group 한 트랜잭션
+      svc -> alertp : 신호 저장(신호 번호 · 시각만, 누른 사람 · 까닭 없음)
+      alertp -> db : 신호 행 추가(신호 번호 고유 키)
+      svc -> outbox : 두 휴대폰 같은 문구 푸시 사건 기록(RestSignalSent)
+      outbox -> db : 아웃박스 행 추가(신호 번호로 알림 번호 만듦)
+    end
+    svc --> router : 보냄
+    router --> gw : 202 "알렸어요"
+  end
+end
+deactivate svc
+deactivate router
+
+note over outbox
+  푸시 발송 · 실패 대체는 outing-미확인재알림의 '푸시 발송 작업자' 흐름과 같음.
+  누른 사람 휴대폰도 같은 문구를 받지만 같은 신호 번호라 한 번만 울림.
+  상대 표시 10초 안(p95, NFR-P05). 다음 업무로 넘기는 것은 머무름 감지 뒤 '쉼 시작'뿐
+end note
+
+@enduml

@@ -1,0 +1,104 @@
+@startuml
+!theme mono
+
+title course - 시범 코스 등록 (AFR-CRSE-010, AFR-COMM-010)
+
+participant "AdminCourseRouter\n(presentation)" as router
+participant "CourseRegistrationService\n(application)" as svc
+participant "코스 등록 검사 · 코스 모델 합치기\n(domain 규칙 함수)" as dom
+participant "PhotoKeyPort\n(PhotoStorageGateway)" as pkp
+participant "GpxParserPort\n(GpxFileParser)" as gpx
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "OperationLogPort\n(MariaDbOperationLogRepository)" as olp
+database "course_db(E)" as db
+participant "사진 저장소(E)" as photo
+
+note over router, photo
+  운영자 웹 → API Gateway(운영자 토큰 검증, 역할 '코스 관리'만 통과) → 코스 서비스 운영 창구.
+  모든 조작은 누가 · 언제 · 무엇을 조작 기록에 남김(AFR-COMM-010)
+end note
+
+== 1. 사진 올리기 열쇠(Valet Key) ==
+[-> router : POST /admin/photos/upload-keys\n본문: 파일 수 · 형식\n(클레임: 운영자 ID · 역할)
+activate router
+router -> svc : 올리기 열쇠 요청
+activate svc
+svc -> pkp : 파일 하나 범위 · 짧은 기한 올리기 열쇠 발급
+activate pkp
+pkp -> photo : 서명된 올리기 주소 만들기
+photo --> pkp : 올리기 주소
+pkp --> svc : 열쇠 목록(사진 키 포함)
+deactivate pkp
+svc --> router : 열쇠 목록
+deactivate svc
+[<-- router : 200 열쇠(운영자 웹이 사진 저장소에 직접 올림)
+deactivate router
+
+== 2. 코스 등록 ==
+[-> router : POST /admin/courses\n본문: 코스명 · 지역 · 걸은 경로 파일(GPX) · 쉼터(화장실 · 벤치 · 그늘 · 찻집) ·\n쉴곳 사이 표준 이동시간 · 접근로 · 중간 지점 누적 표준시간(선택) · 사진 키 · 확인한 사람 · 날짜 · 잰 계절 ·\n통제 정보 출처 목록
+activate router
+router -> router : 요청 검증(필수 칸 · 형식 · 파일 크기)
+router -> svc : 코스 등록 요청(등록 DTO, 운영자 ID)
+activate svc
+
+svc -> gpx : 걸은 경로 파일 해석
+activate gpx
+gpx --> svc : 경로 선 · 거리 · 오르막 정도
+deactivate gpx
+
+svc -> crsp : 같은 지역 공공 등산로 · 둘레길 정보와 같은 이름 코스 조회
+activate crsp
+crsp -> db : 정기 갱신으로 저장된 공공 코스 정보(출처 · 이용 조건) 읽기
+crsp -> db : 같은 이름 코스 읽기
+db --> crsp : 공공 정보 · 같은 이름 코스
+crsp --> svc : 조회 결과
+deactivate crsp
+
+svc -> dom : 등록 검사(등록 DTO, 경로, 같은 이름 코스)
+activate dom
+note right of dom
+  쉴곳 사이 표준 이동시간 41분부터 막음(39 · 40분 통과, NFR-D03)
+  표준시간 · 접근로 빠진 구간 → 막음
+  코스 밖 화장실은 접근로를 넣은 곳만 후보
+  값마다 확인한 사람 · 날짜 있음, 지도 서비스 자동차 경로 값 0건(NFR-D07)
+  같은 이름 코스 → 구별 이름 요구
+  통제 정보 출처 목록이 빈 코스 → 막음(AFR-CRSE-030)
+end note
+dom --> svc : 검사 결과(모자란 구간 목록)
+deactivate dom
+
+alt 검사 탈락
+  svc -> olp : 조작 기록(등록 시도 · 탈락 사유)
+  olp -> db : 조작 기록 추가(덧붙이기만)
+  svc --> router : 오류 DTO(어느 구간이 무엇이 모자란지)
+  [<-- router : 422 모자란 구간 안내, 등록 안 됨
+else 검사 통과
+  svc -> dom : 코스 모델 합치기(공공 정보 + 운영자 현장 확인)
+  activate dom
+  note right of dom
+    공공 정보는 출처 · 공공누리 유형 · 가공 여부를 붙인 채 보조 칸으로,
+    현장 확인 값(표준시간 · 접근로 · 쉼터)을 주 값으로 씀.
+    확인 안 된 값은 '미확인' 칸으로 남김(지어낸 값 0건, NFR-D05)
+  end note
+  dom --> svc : 코스 모델
+  deactivate dom
+  group 한 트랜잭션
+    svc -> crsp : 코스 · 구간 · 쉼터 · 접근로 · 출처 목록 저장(상태: 코스가 등록됨)
+    crsp -> db : 코스 모델 저장
+    svc -> obp : 안쪽 사건 적재 CourseChanged(코스ID, 지역, 바뀐 까닭: 등록)
+    obp -> db : 아웃박스 표에 사건 추가
+    svc -> olp : 조작 기록(운영자 ID · 시각 · 코스ID · 등록)
+    olp -> db : 조작 기록 추가(덧붙이기만)
+  end
+  note right of svc
+    CourseChanged는 코스 작업자의 묶음 발행 시나리오가 받음
+    → 코스 묶음 vN 발행 + E-3 CourseCandidatesPublished(추천 후보 반영)
+  end note
+  svc --> router : 등록 결과 DTO(코스ID, 상태)
+  [<-- router : 201 코스가 등록됨
+end
+deactivate svc
+deactivate router
+
+@enduml

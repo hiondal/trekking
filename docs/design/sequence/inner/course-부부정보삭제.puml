@@ -1,0 +1,60 @@
+@startuml
+!theme mono
+
+title course - 동의 철회 · 탈퇴 반영 삭제 (E-2 구독, UFR-MEMB-130 · AFR-MEMB-010)
+
+participant "코스 구독 대기열(E)" as q
+participant "CourseEventConsumer\n(presentation 작업자)" as cons
+participant "CoupleDataCleanupService\n(application)" as svc
+participant "ProcessedEventPort\n(ProcessedEventRepository)" as pep
+participant "RecommendationViewPort\n(MariaDbRecommendationViewRepository)" as rvp
+participant "SavedCourseRepositoryPort\n(MariaDbSavedCourseRepository)" as scp
+participant "InterestRepositoryPort\n(MariaDbInterestRepository)" as itp
+database "course_db(E)" as db
+
+note over q, db
+  회원 서비스가 동의 철회 · 탈퇴를 발행(E-2 CoupleConsentWithdrawn: 부부 번호 · 가명 번호 · 철회 · 탈퇴 구분).
+  코스가 가진 부부 관련 데이터는 추천 사본 · 담은 길 · 이용권 관심뿐. 제보는 부부 번호 없이 쉼터 단위 횟수만 남음
+end note
+
+q -->> cons : E-2 사건 꺼내기
+activate cons
+cons -> svc : 삭제 요청(부부 번호, 가명 번호, 구분)
+activate svc
+svc -> pep : 처리한 사건 번호인지 확인
+activate pep
+pep -> db : 처리한 사건 번호 표 읽기
+db --> pep : 있음 · 없음
+pep --> svc : 확인 결과
+deactivate pep
+opt 이미 처리함
+  svc --> cons : 건너뜀
+  cons -->> q : 확인 응답(삭제)
+end
+
+group 한 트랜잭션
+  svc -> rvp : 가명 번호의 추천 사본 삭제
+  rvp -> db : 부부 추천 사본 지움
+  svc -> scp : 부부 번호의 담은 길 삭제
+  scp -> db : 부부 담은 길 지움
+  alt 탈퇴
+    svc -> itp : 부부 번호의 이용권 관심 기록 삭제
+    itp -> db : 부부 관심 기록 지움
+  else 동의 철회(선택 동의 끄기 등)
+    svc -> svc : 관심 기록은 철회 범위에 따라 유지 또는 삭제(동의 항목 기준)
+  end
+  svc -> pep : 처리한 사건 번호 기록
+  pep -> db : 처리한 사건 번호 추가
+end
+note right of svc
+  E-8(AI 쪽 삭제 결과)이 늦게 와도 같은 사본 삭제라 결과 같음(멱등).
+  삭제 뒤 같은 가명 번호의 늦은 E-7은 회원 쪽 철회 상태로 S-1이 '동의 없음'을 돌려
+  메인에서 쓰이지 않음
+end note
+
+svc --> cons : 처리 완료
+deactivate svc
+cons -->> q : 확인 응답(삭제)
+deactivate cons
+
+@enduml

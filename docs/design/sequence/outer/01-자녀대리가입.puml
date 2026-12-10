@@ -1,0 +1,147 @@
+@startuml 01-자녀대리가입
+!theme mono
+
+title 01. 자녀 대리가입 - 외부 시퀀스\n(UFR-MEMB-010 · 020 · 030 · 040 · 050)
+
+actor "자녀" as child
+actor "부모님 두 분" as parents
+participant "자녀 문자 링크 웹" as web
+participant "정적 배포(CDN + 객체 저장소)" as cdn
+participant "API Gateway" as gw
+participant "회원 서비스" as member
+database "member_db" as mdb
+box "외부 시스템" #FFFFFF
+  participant "문자 발송" as sms
+end box
+
+legend top left
+  실선(->): 동기 요청 · 점선(-->): 동기 응답
+  점선 열린 화살촉(-->>): 비동기(아웃박스 → 회원 서비스 작업자가 보냄)
+  회원 서비스 작업자 · 예약 작업은 서비스 안 구성 요소라 회원 서비스 참여자에 포함해 그림
+end legend
+
+autonumber
+
+== 대리가입 화면 열기 ==
+child -> web : 대리가입 화면 열기(문자 · 안내 링크)
+web -> cdn : 자녀 링크 웹 화면 파일 받기
+cdn --> web : 화면 파일
+web --> child : 부모님 번호 등록 화면 표시
+
+== 두 분 번호 등록 · 다시 확인 (UFR-MEMB-010) ==
+child -> web : 두 분 번호 · 호칭, 자녀 번호 입력\n자녀 번호 동의 · '부모님께 알리고 넣음' 확인 체크
+web -> web : 번호 형식(010 11자리) · 같은 번호 두 칸 확인
+web --> child : "010-****-1234가 맞나요?" 번호마다 다시 확인
+child -> web : 맞다고 고른 번호로 다음
+web -> gw : 대리가입 번호 등록 요청\n(부모님 번호 2개 · 호칭, 자녀 번호, 동의 · 확인 시각)
+gw -> gw : 공개 경로 요청 횟수 제한
+gw -> member : 번호 등록 요청 전달
+member -> mdb : 이미 가입된 번호 조회
+mdb --> member : 조회 결과
+alt 이미 가입된 번호가 있음
+  member --> gw : 그 번호는 등록 멈춤(이미 가입됨), 새 번호만 진행
+else 두 번호 모두 새로 등록 가능
+  member -> mdb : 대리가입 준비 저장(부모님 번호 · 호칭 · 자녀 번호,\n자녀 동의 · 확인 시각) + 보낼 일(확인번호 문자 2건)
+  mdb --> member : 저장 완료
+  member --> gw : 등록 접수 + 자녀 링크 열쇠(범위 한정 · 72시간)
+end
+gw --> web : 등록 결과
+web --> child : 결과 표시(이미 가입된 번호는 "이미 가입되어 있어요")
+
+== 부모님 휴대폰 문자 수신 확인 (UFR-MEMB-010) ==
+loop 부모님 각자 한 번씩
+  member -->> sms : 확인번호 문자 발송 요청(그 부모님 번호, 제한 3초 · 재시도 · 차단기)
+  sms -->> parents : 그 부모님 휴대폰으로 확인번호 문자
+  parents -> child : 받은 확인번호를 읽어 줌
+  child -> web : 확인번호 대리 입력
+  web -> gw : 문자 수신 확인 요청(부모님 번호, 확인번호, 자녀 링크 열쇠)
+  gw -> gw : 자녀 링크 열쇠 검증 · 요청 횟수 제한
+  gw -> member : 확인 요청 전달
+  member -> mdb : 확인번호 대조 · 틀린 횟수 기록
+  mdb --> member : 대조 결과
+  alt 확인번호 일치
+    member --> gw : 그 번호 '문자 수신 확인 완료'
+  else 확인번호 불일치
+    member --> gw : 다시 입력 안내(3회 틀리면 10분 잠김 · 남은 시간)
+  end
+  gw --> web : 확인 결과
+  web --> child : 결과 표시("본인확인 완료" 문구는 쓰지 않음)
+  opt 확인번호 다시 받기
+    child -> web : 다시 보내기
+    web -> gw : 확인번호 재발송 요청
+    gw -> member : 재발송 요청 전달
+    alt 같은 번호 하루 3회 이하
+      member -> mdb : 재발송 횟수 + 보낼 일 기록
+      member --> gw : 재발송 접수
+      member -->> sms : 확인번호 문자 다시 발송 요청
+    else 4회째
+      member --> gw : 막음, "내일 다시" 안내
+    end
+    gw --> web : 재발송 결과
+  end
+end
+
+== 두 분 정보 준비 · 시작 문자 (UFR-MEMB-020 · 030) ==
+alt 두 분 모두 문자 수신 확인 완료
+  child -> web : 부부 닉네임, 각자 연령대 · 걸음 빠르기, 추천 지역(고를 때만) 입력
+  web -> gw : 두 분 정보 준비 요청(자녀 링크 열쇠)
+  gw -> member : 준비 요청 전달
+  member -> member : 닉네임 규칙(10자 이하, 한글 · 영어 · 숫자) · 빠진 항목 확인
+  alt 정보 누락 또는 닉네임 규칙 위반
+    member --> gw : 고칠 항목 안내(준비 완료 안 함)
+  else 모두 맞음
+    member -> mdb : 동의 전 임시 보관 저장(만료 7일, 추천 · 알림에 쓰지 않음)\n+ 개인별 일회용 시작번호 2개 + 보낼 일(시작 문자 2건)
+    mdb --> member : 저장 완료
+    member --> gw : '대리가입이 됨' + 시작 문자 발송 접수
+    member -->> sms : 두 분 각자에게 시작 문자 발송 요청\n(앱 설치 안내 · 앱 링크 · 개인별 시작번호, 광고 없음)
+    sms -->> parents : 각자 휴대폰으로 시작 문자
+    sms -->> member : 번호별 발송 결과
+    member -> mdb : 번호별 발송 결과 기록(실패는 '발송 완료'로 두지 않음)
+  end
+  gw --> web : 준비 결과
+  web --> child : 준비 결과 표시
+  child -> web : 발송 결과 확인
+  web -> gw : 시작 문자 발송 결과 조회
+  gw -> member : 조회 전달
+  member -> mdb : 번호별 발송 결과 조회
+  mdb --> member : 발송 결과
+  member --> gw : 번호별 성공 · 실패
+  gw --> web : 발송 결과
+  alt 두 분 모두 발송 성공
+    web --> child : "앱 설치 안내와 시작번호를 보냈어요"
+  else 한 분 이상 발송 실패 · 문자 발송 멈춤
+    web --> child : "받지 못한 번호" 표시 + [다시 보내기]
+    child -> web : 다시 보내기
+    web -> gw : 시작 문자 다시 보내기 요청
+    gw -> member : 다시 보내기 전달
+    member -> mdb : 새 시작번호 발급 · 앞 번호 폐기 + 보낼 일
+    member --> gw : 다시 보내기 접수
+    gw --> web : 접수 결과
+    member -->> sms : 시작 문자 다시 발송 요청
+  end
+else 한 분이라도 문자 수신 미확인
+  web --> child : 미확인 번호 다시 확인 안내(준비 · 발송으로 가지 않음)
+end
+
+== 6일째 자녀 안내 문자 · 7일 자동 삭제 (UFR-MEMB-040 · 020) ==
+note over member, mdb
+  회원 서비스 예약 작업(매일). 부모님 첫 시작 · 동의는 02 흐름에서 일어남
+end note
+member -> mdb : 6일째 미시작 부모님 찾기
+mdb --> member : 대상 목록(호칭별)
+opt 6일째 미시작 부모님이 있음(한 번만)
+  member -> mdb : 발송 표시 + 보낼 일 기록
+  member -->> sms : 자녀에게 안내 문자 발송 요청(자녀 번호, 부모님 호칭)
+  sms -->> child : "아버님 번호가 내일 지워져요. 시작을 도와 드려 주세요"
+  sms -->> member : 발송 결과(실패면 기록만, 다음 날 다시 보내지 않음)
+end
+member -> mdb : 7일 지난 미시작 부모님의 등록 번호 · 준비 정보 삭제\n(시작한 분 정보는 남김) + 삭제 기록
+
+== "부모님이 시작하셨어요" 알림 (UFR-MEMB-050, 시범 중 추가) ==
+opt 부모님이 02에서 첫 시작(간편 핀 설정)을 마치고 자녀 연결 수락 · 시작 알림 공개를 모두 허용함
+  member -> mdb : 그 부모님 연결 수락 · 공개 설정 확인 + 보낼 일
+  member -->> sms : 자녀에게 시작 소식 문자 발송 요청
+  sms -->> child : "부모님이 시작하셨어요"
+end
+
+@enduml

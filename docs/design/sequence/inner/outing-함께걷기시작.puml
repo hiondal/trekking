@@ -1,0 +1,176 @@
+@startuml
+!theme mono
+
+title outing - 함께 걷기 시작 (UFR-WALK-010)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(walk_router)" as router
+participant "WalkStartService" as svc
+participant "domain\n(outing 규칙)" as dom
+participant "CourseClientPort\n(HttpCourseClient)" as coursep
+participant "MemberClientPort\n(HttpMemberClient)" as memberp
+participant "ConfigPort\n(ConfigStoreReader)" as configp
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "LocationAuditPort\n(MariaDbLocationAuditLog)" as audit
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+participant "코스 서비스(E)" as course
+participant "회원 서비스(E)" as member
+database "설정 저장소(E)" as config
+database "outing_db(E)" as db
+
+note over gw, db
+  두 분 가운데 한 분이 시작을 누르면 나들이 하나를 만들고 배우자에게 참여 요청을 보냄.
+  배우자가 [참여할게요]를 누르면 같은 나들이 · 같은 시작 시각으로 함께 시작함.
+  S-2(코스) · S-3(회원)은 시작 때 1회만 부르고 결과를 나들이에 고정 → 걷는 중(산속) 서버 간 의존 0
+  시작 직전 특보는 S-2 응답의 '기상 특보 여부'(코스가 저장해 둔 값)로 확인해 막지 않고 한 번 더 물음.
+  일몰 한 줄은 휴대폰이 내려받은 계산식으로 셈(시나리오 3, 바깥 호출 0건)
+end note
+
+== 1. 시작 요청(한 분) ==
+
+-> gw : POST 함께 걷기 시작\n(코스 ID, 묶음 판 번호, 시작 요청 번호, 판정 기준 참여자, 특보 확인함 여부)
+gw -> router : 토큰 검증 뒤 전달\n(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> router : 요청 형식 검사\n(코스 ID · 판 번호 · 요청 번호 필수)
+router -> svc : 시작 요청 DTO 전달
+activate svc
+
+svc -> repo : 같은 부부의 진행 중 · 참여 대기 나들이 조회
+activate repo
+repo -> db : 부부 번호로 '대기 · 진행 중' 나들이 조회
+db --> repo : 조회 결과
+repo --> svc : 기존 나들이(있으면)
+deactivate repo
+
+alt 이미 참여 대기 · 진행 중인 나들이가 있음(두 분이 거의 동시에 시작)
+  svc -> dom : 같은 코스면 합치기 판정
+  dom --> svc : 기존 나들이에 참여로 처리
+  note right of svc
+    두 개 생김 0건: (부부 번호, 진행 상태) 고유 키로
+    저장 단계에서도 한 번 더 막음
+  end note
+  svc --> router : 기존 나들이 번호 + "배우자가 먼저 시작했어요"
+  router --> gw : 200 기존 나들이로 안내
+else 진행 중 나들이 없음
+  svc -> coursep : 출발 가능 여부 조회(S-2, 코스 ID · 묶음 판 번호)
+  activate coursep
+  coursep -> course : 내부 호출(제한 1초, 차단기)
+  alt 응답 성공
+    course --> coursep : 통제 상태 · 확인 기한 지남 여부 · 현재 묶음 판 번호 · 기상 특보 여부
+  else 제한 시간 초과 · 차단기 열림
+    coursep --> svc : '확인 불가' 결과
+    note right of coursep
+      대체 동작: 휴대폰 묶음의 통제 상태 · 마지막 확인 시각으로 판정.
+      기준보다 오래되면 시작 전 경고(UFR-CRSE-080).
+      특보는 '날씨 확인 불가' 고정 문구(UFR-CRSE-040)
+    end note
+  end
+  coursep --> svc : 출발 가능 여부
+  deactivate coursep
+
+  alt 통제 중 · 확인 기한 밖(NFR-E05)
+    svc --> router : 시작 거절(사유: 통제 · 확인 기한)
+    router --> gw : 409 "오늘은 이 길을 시작할 수 없어요" + 안내
+  else 기상 특보 있음 · 특보 확인함 아님
+    svc --> router : 특보 확인 필요(나들이 만들지 않음)
+    router --> gw : 200 "오늘은 쉬어 가요" + [그래도 시작] 표시 지시
+    note right of router
+      막지 않고 한 번 더 물음(시나리오 3).
+      [그래도 시작] → 같은 요청 번호에 특보 확인함=예로 다시 보냄
+    end note
+  else 출발 가능(특보 없음 · 특보 확인함) 또는 확인 불가(휴대폰 판정으로 넘김)
+    svc -> memberp : 두 사람 기기 알림 주소 · 자녀 공개 설정 조회(S-3)
+    activate memberp
+    memberp -> member : 내부 호출(제한 1초, 차단기)
+    alt 응답 실패 · 차단기 열림
+      member --> memberp : 실패
+      memberp --> svc : 조회 실패
+      svc --> router : 일시 실패
+      router --> gw : 503 "잠시 뒤 다시 눌러 주세요"
+    else 응답 성공
+      member --> memberp : 기기 알림 주소 2명분 · 공개 설정
+      memberp --> svc : 알림 주소 · 공개 설정 DTO
+      deactivate memberp
+
+      svc -> configp : 현재 설정 판 조회\n(머무름 · 무응답 · 포인트 한도 등)
+      configp -> config : 설정값 읽기(프로세스 안 캐시 우선)
+      config --> configp : 설정 판 번호 · 값
+      configp --> svc : 설정 판
+
+      svc -> dom : 나들이 생성(상태: 참여 대기)
+      dom --> svc : 나들이 엔티티\n(참여자 2명, 설정 판 · 알림 주소 · 공개 설정 · 판정 기준 참여자 고정)
+
+      group 한 트랜잭션
+        svc -> repo : 나들이 · 참여자 · 고정값 저장
+        repo -> db : 나들이 · 참여자 · 고정값 행 추가
+        svc -> outbox : '배우자 참여 요청' 푸시 사건 기록
+        outbox -> db : 아웃박스 행 추가(알림 번호)
+      end
+      svc --> router : 나들이 번호 · 상태(참여 대기)
+      router --> gw : 201 "배우자 참여를 기다려요"
+    end
+  end
+end
+deactivate svc
+deactivate router
+
+note over outbox
+  배우자 참여 요청 푸시는 아웃박스 중계 작업자가 보냄
+  (outing-미확인재알림의 '푸시 발송 작업자' 흐름과 같음)
+end note
+
+== 2. 대기 중 요청 보기(배우자가 알림을 놓친 경우) ==
+
+-> gw : GET 나의 대기 중 나들이 요청
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> svc : 대기 요청 조회
+activate svc
+svc -> repo : 참여 대기 상태 나들이 조회
+repo -> db : 사람 번호가 참여자인 '참여 대기' 나들이 조회
+db --> repo : 결과
+repo --> svc : 대기 요청 목록
+svc --> router : 요청 목록 DTO
+deactivate svc
+router --> gw : 200 대기 중 요청(코스명 · 요청 시각)
+deactivate router
+
+== 3. 배우자 참여 · 위치 동의 준비 ==
+
+-> gw : POST 참여할게요\n(나들이 번호, 위치 동의 판, 배우자에게 내 위치 보임 여부)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> svc : 참여 DTO 전달
+activate svc
+svc -> repo : 나들이 · 참여자 조회(잠금)
+repo -> db : 나들이 행 잠금 조회
+db --> repo : 나들이
+repo --> svc : 나들이 엔티티
+
+svc -> dom : 참여 처리 · 준비 상태 판정
+note right of dom
+  - '배우자에게 내 위치 보임' 기본 꺼짐(NFR-C02).
+    시작 때 본인이 켠 값만 받음
+  - 두 분 모두 위치 동의 · 권한 준비 → 상태 '진행 중',
+    같은 시작 시각 기록
+  - 한 분이라도 미준비 → '배우자 준비 기다림'
+end note
+dom --> svc : 갱신된 나들이
+
+group 한 트랜잭션
+  svc -> repo : 참여자 상태 · 시작 시각 저장
+  repo -> db : 참여자 · 나들이 상태 수정
+  svc -> audit : 확인자료 추가\n(위치 동의 · 수집 시작 · 배우자에게 보임 여부)
+  audit -> db : 확인자료 칸에 덧붙이기(고칠 수 없음, NFR-S10)
+  svc -> outbox : '함께 시작됨' 푸시 사건 기록(먼저 시작한 휴대폰)
+  outbox -> db : 아웃박스 행 추가
+end
+
+svc --> router : 진행 중 나들이\n(시작 시각 · 설정 판 · 위치 보낼 주기)
+deactivate svc
+router --> gw : 200 함께 시작됨
+deactivate router
+
+@enduml

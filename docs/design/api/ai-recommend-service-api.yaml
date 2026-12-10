@@ -1,0 +1,1175 @@
+openapi: 3.0.3
+info:
+  title: AI 추천 서비스(ai-recommend) 내부 API
+  version: 1.0.0
+  description: |
+    쉬엄쉬엄 AI 추천 서비스의 내부 API와 발행 사건 실림 정보 명세.
+
+    - 화면 경로 동기 API 없음. 메인을 열 때 AI · LLM 호출 0회(FR-016). 화면은 코스 서비스의 추천 · 문장 사본만 읽음
+    - 모든 경로는 내부 전용이며 API Gateway에 노출하지 않음(Gateway 미경유, `x-gateway-exposed: false`)
+    - `/health` · `/ready`는 클러스터 안 상태 확인용, `/internal/*`은 내부 서비스 토큰(ServiceToken)으로만 부름
+    - 발행 사건 E-7 · E-8 · E-9의 실림 정보는 경로 없이 `components/schemas`의 `...Event` 스키마로 정의함
+      (아웃박스 → 사건 주제 → 코스 서비스 구독 대기열, 최소 한 번 전달 · 순서 보장 없음)
+    - AI Pipeline 메타데이터(source · model_used · latency_ms · token_usage)는 동기 응답이 거의 없어
+      E-7 · E-9 사건의 `metadata`와 `/internal/metrics` 응답에 실음. LLM 장애 폴백은 E-9의 `sentence_type=TEMPLATE`
+      · `template_reason`으로 표현함
+    - 오류 응답은 4개 서비스 공통 모양(ErrorResponse: code · message · details[ErrorDetail] · trace_id)
+    - 모든 응답 머리에 `X-Request-Id`를 실음(요청 머리 값 그대로, 없으면 서비스가 만듦). 오류 본문 trace_id와 같은 값
+    - 필드 이름은 pydantic DTO와 같은 snake_case, 스키마 이름은 `application/models.py` DTO 이름과 맞춤
+    - 근거: docs/design/logical-architecture.md 'AI 서비스 아키텍처' · 비동기 사건 표,
+      docs/design/sequence/inner/ai-recommend-*.puml
+  contact:
+    name: 쉬엄쉬엄 AI 엔지니어(마법사)
+
+servers:
+  - url: https://mock.swaggerhub.com/trekking/ai-recommend-service/1.0.0
+    description: SwaggerHub Mock 서버
+  - url: http://ai-recommend:8000
+    description: 클러스터 내부 주소(가정, 물리 설계에서 확정). API Gateway 미경유
+  - url: http://localhost:8084
+    description: 로컬 개발(develop 포트표 8084, 컨테이너 안은 8000, docs/develop/dev-plan.md 1장)
+
+tags:
+  - name: Health
+    description: 살아 있음 · 준비 확인(클러스터 상태 확인 전용, 인증 없음, 내부망 한정)
+  - name: InternalOps
+    description: 운영 도구 · 정기 작업 전용 내부 창구(내부 서비스 토큰 필수)
+
+paths:
+  /health:
+    x-gateway-exposed: false
+    get:
+      tags:
+        - Health
+      summary: 살아 있음 확인(프로세스 응답 가능 여부만, 바깥 확인 없음)
+      description: |
+        프로세스가 응답할 수 있는지만 확인함. DB · 대기열 · LLM을 확인하지 않음.
+        API 프로세스 · 작업자 프로세스 모두 같은 창구를 가짐(같은 이미지).
+      operationId: getHealth
+      x-user-story: NFR-COMM-040
+      x-controller: HealthRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: 살아 있음
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: UP
+                service: ai-recommend
+                version: 1.0.0
+                checked_at: '2026-12-12T05:00:00+09:00'
+
+  /ready:
+    x-gateway-exposed: false
+    get:
+      tags:
+        - Health
+      summary: 준비 확인(자기 DB · 재계산 대기열만 확인, LLM 상태 제외)
+      description: |
+        ai_recommend_db 연결과 재계산 대기열 연결을 확인함. 둘 다 정상이면 200, 하나라도 실패하면 503.
+        LLM 상태는 넣지 않음 — LLM이 멈춰도 순위 계산 · 문장 틀은 정상이라 서비스를 빼면 안 됨(오판 방지).
+      operationId: getReadiness
+      x-user-story: NFR-COMM-040
+      x-controller: HealthRouter
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: 준비됨(DB · 대기열 모두 정상)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: READY
+                checks:
+                  database: UP
+                  recompute_queue: UP
+                checked_at: '2026-12-12T05:00:00+09:00'
+        '503':
+          description: 준비 안 됨(DB 또는 대기열 연결 실패)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: NOT_READY
+                checks:
+                  database: UP
+                  recompute_queue: DOWN
+                checked_at: '2026-12-12T05:00:00+09:00'
+
+  /internal/recompute:
+    x-gateway-exposed: false
+    post:
+      tags:
+        - InternalOps
+      summary: 수동 재계산 요청(지역 또는 부부 단위, 대기열에 넣기만 함)
+      description: |
+        운영 도구 · 정기 작업이 지역 또는 부부 가명 번호 단위로 부부 재계산 작업을 재계산 대기열에 넣음.
+        계산을 기다리지 않고 202로 바로 답함. 부부 입력이 없는(동의 전 · 철회 뒤) 가명 번호는 대상에서 빠짐(NFR-C07).
+        - target_type=REGION: 그 지역의 추천 대상 부부 전체를 재계산
+        - target_type=COUPLE: 그 부부의 추천 지역(region 생략) 또는 지정 지역(region 지정)을 재계산
+        필요 권한(토큰 클레임 scope): `ai.recompute`
+      operationId: requestRecompute
+      x-user-story: UFR-CRSE-020, UFR-CRSE-030b
+      x-controller: InternalRouter
+      x-required-scope: ai.recompute
+      security:
+        - ServiceToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecomputeRequest'
+            examples:
+              region:
+                summary: 지역 단위 재계산(가중치 판 변경 뒤)
+                value:
+                  target_type: REGION
+                  region: SEOUL-NORTH
+                  reason: WEIGHT_CHANGED
+                  requested_by: ops-tool
+              couple:
+                summary: 부부 단위 재계산(데이터 정정 뒤)
+                value:
+                  target_type: COUPLE
+                  pseudonym_id: ps_7f3a9c2e5b10
+                  reason: DATA_FIX
+                  requested_by: ops-tool
+      responses:
+        '202':
+          description: 접수됨(대기열에 넣은 작업 수 반환, 계산은 작업자가 처리)
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecomputeAcceptedResponse'
+              example:
+                request_id: req_20261212_0001
+                target_type: REGION
+                target_couple_count: 128
+                accepted_job_count: 128
+                accepted_at: '2026-12-12T05:10:00+09:00'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /internal/metrics:
+    x-gateway-exposed: false
+    get:
+      tags:
+        - InternalOps
+      summary: 운영 지표 조회(LLM 사용량 · 비용 비율 · 차단기 · 폴백 비율 · 대기열)
+      description: |
+        감시 도구가 경보(비용 80% · 차단기 열림 · 대기열 밀림)에 쓰는 지표를 돌려줌.
+        LLM을 부르지 않음(차단기 상태는 어댑터 안 값만 읽음). 부부 가명 번호 · 문장 본문은 싣지 않음.
+        필요 권한(토큰 클레임 scope): `ai.metrics.read`
+      operationId: getMetrics
+      x-user-story: NFR-COMM-030b, NFR-COMM-080a, NFR-COMM-040
+      x-controller: InternalRouter
+      x-required-scope: ai.metrics.read
+      security:
+        - ServiceToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: 운영 지표
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestIdResponseHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+              example:
+                generated_at: '2026-12-12T05:15:00+09:00'
+                llm_usage:
+                  month: '2026-12'
+                  model_used: groq/openai/gpt-oss-20b
+                  call_count: 1850
+                  token_usage:
+                    prompt_tokens: 555000
+                    completion_tokens: 185000
+                    total_tokens: 740000
+                  cost_usd: 41.2
+                  monthly_cap_usd: 50
+                  cost_ratio: 0.824
+                  alert_threshold_ratio: 0.8
+                  throttled: false
+                  latency_ms:
+                    avg: 640
+                    p95: 1850
+                circuit_breaker:
+                  state: CLOSED
+                  recent_failure_count: 1
+                  opened_at: null
+                sentence_stats:
+                  total_count: 1800
+                  ai_count: 1530
+                  template_count: 270
+                  fallback_ratio: 0.15
+                  reuse_hit_ratio: 0.83
+                  template_reason_counts:
+                    VALIDATION_LENGTH: 40
+                    VALIDATION_NUMBER: 55
+                    VALIDATION_FORBIDDEN_WORD: 30
+                    VALIDATION_FACILITY_NAME: 25
+                    GENERATION_FAILED: 70
+                    CIRCUIT_OPEN: 30
+                    COST_LIMIT: 20
+                recompute_queue:
+                  pending_job_count: 342
+                  oldest_job_age_seconds: 95
+                  dead_letter_count: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    ServiceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        내부 서비스 간 인증 토큰(서비스 계정용 짧은 기한 JWT). 사람 사용자 토큰은 받지 않음.
+        - aud: ai-recommend, sub: 부르는 내부 서비스 · 운영 도구 이름
+        - scope 클레임: `ai.recompute`(재계산 요청), `ai.metrics.read`(운영 지표)
+        - 발급 주체 · 서명 키 · 내부망 상호 TLS 여부는 물리 설계에서 확정(가정)
+
+  parameters:
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 요청 추적 번호. 없으면 서비스가 만들어 응답 · 로그에 남김
+      schema:
+        type: string
+        maxLength: 64
+        example: req_20261212_0001
+
+  headers:
+    RequestIdResponseHeader:
+      description: 요청 추적 번호. 요청 머리 X-Request-Id 값 그대로, 없으면 서비스가 만든 값(오류 본문 trace_id와 같음)
+      schema:
+        type: string
+        maxLength: 64
+        example: req_20261212_0001
+
+  responses:
+    BadRequest:
+      description: 요청 형식 오류(대상 종류와 필드 조합 불일치, 알 수 없는 지역 코드 등)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdResponseHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INVALID_RECOMPUTE_TARGET
+            message: target_type=REGION에는 region이 필요합니다
+            trace_id: req_20261212_0001
+            details:
+              - field: region
+                reason: required
+    Unauthorized:
+      description: 내부 서비스 토큰 없음 · 만료 · 서명 불일치
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdResponseHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: 내부 서비스 토큰이 없거나 유효하지 않습니다
+            trace_id: req_20261212_0001
+    Forbidden:
+      description: 토큰은 유효하나 필요한 scope 없음
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdResponseHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: FORBIDDEN
+            message: ai.recompute 권한이 없습니다
+            trace_id: req_20261212_0001
+    ServiceUnavailable:
+      description: 재계산 대기열 또는 DB 연결 실패로 접수 불가(호출 쪽이 나중에 다시 요청)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdResponseHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: QUEUE_UNAVAILABLE
+            message: 재계산 대기열에 연결할 수 없습니다. 잠시 뒤 다시 요청해 주세요
+            trace_id: req_20261212_0001
+    InternalError:
+      description: 처리 중 예기치 않은 오류
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestIdResponseHeader'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INTERNAL_ERROR
+            message: 처리 중 오류가 발생했습니다
+            trace_id: req_20261212_0001
+
+  schemas:
+    # ---------- 공통 ----------
+    ErrorResponse:
+      type: object
+      description: |
+        공통 오류 응답(4개 서비스 같은 모양: code · message · details · trace_id).
+        추적 번호는 trace_id 하나로 정리함(이전 request_id · timestamp 필드 없앰). 응답 머리 X-Request-Id와 같은 값
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: 오류 코드(대문자 snake_case)
+          example: INVALID_RECOMPUTE_TARGET
+        message:
+          type: string
+          description: 운영자가 읽는 오류 설명
+          example: target_type=REGION에는 region이 필요합니다
+        details:
+          type: array
+          description: 칸별 오류(없으면 생략 또는 빈 배열)
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+        trace_id:
+          type: string
+          maxLength: 64
+          description: 추적 번호(로그 대조용). 서비스가 항상 채움, 응답 머리 X-Request-Id와 같은 값
+          example: req_20261212_0001
+
+    ErrorDetail:
+      type: object
+      required:
+        - field
+        - reason
+      properties:
+        field:
+          type: string
+          example: region
+        reason:
+          type: string
+          example: required
+
+    TokenUsage:
+      type: object
+      description: LLM 사용 토큰 수(AI Pipeline 메타데이터 token_usage)
+      required:
+        - prompt_tokens
+        - completion_tokens
+        - total_tokens
+      properties:
+        prompt_tokens:
+          type: integer
+          minimum: 0
+          example: 300
+        completion_tokens:
+          type: integer
+          minimum: 0
+          example: 100
+        total_tokens:
+          type: integer
+          minimum: 0
+          example: 400
+
+    PipelineMetadata:
+      type: object
+      description: |
+        AI Pipeline 메타데이터(source · model_used · latency_ms · token_usage).
+        동기 응답 대신 E-7 · E-9 사건에 실어 코스 서비스 기록(NFR-COMM-080a)과 운영 분석에 씀
+      required:
+        - source
+        - model_used
+        - latency_ms
+      properties:
+        source:
+          type: string
+          description: |
+            결과를 만든 경로.
+            RULE_SCORE: 규칙 점수 가중합 순위(E-7), LLM: LLM이 만들고 출력 검사를 통과한 문장(E-9),
+            TEMPLATE: 폴백 — LLM 장애 · 검사 탈락 · 비용 한도로 문장 틀 표시(E-9)
+          enum:
+            - RULE_SCORE
+            - LLM
+            - TEMPLATE
+          example: LLM
+        model_used:
+          type: string
+          nullable: true
+          description: |
+            순위는 순위 구현 이름 · 판(예: rule-score-v1, 학습 모델로 바꾸면 그 모델 이름),
+            문장은 LLM 업체/모델 이름. LLM을 부르지 않은 틀(비용 한도 · 차단기 열림)은 null
+          example: groq/openai/gpt-oss-20b
+        prompt_version:
+          type: string
+          nullable: true
+          description: 지시문 판(문장 만들기만). 문장 효과 비교 · 되돌리기 추적용
+          example: reason-rag-v1
+        latency_ms:
+          type: integer
+          minimum: 0
+          description: 순위 계산 시간 또는 LLM 호출 시간(재시도 대기 포함) 밀리초
+          example: 820
+        attempt_count:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: LLM 호출 시도 수(첫 시도 + 최대 2번 재시도). 순위 · 부르지 않은 틀은 0
+          example: 1
+        token_usage:
+          allOf:
+            - $ref: '#/components/schemas/TokenUsage'
+          nullable: true
+          description: LLM 사용 토큰. 순위 · LLM을 부르지 않은 틀은 null
+
+    EventEnvelope:
+      type: object
+      description: 모든 발행 사건 공통 머리(사건 번호 · 사건 형식 판 · 발생 시각)
+      required:
+        - event_id
+        - event_type
+        - schema_version
+        - occurred_at
+      properties:
+        event_id:
+          type: string
+          format: uuid
+          description: 사건 번호. 구독 쪽 '처리한 사건 번호' 표의 중복 제거 키
+          example: 3b1f6c2e-8a4d-4c7e-9f21-6d0b5a7e9c11
+        event_type:
+          type: string
+          description: 사건 이름
+          enum:
+            - RecommendationComputed
+            - RecommendationDeleted
+            - ReasonSentencePublished
+          example: RecommendationComputed
+        schema_version:
+          type: integer
+          minimum: 1
+          description: 사건 형식 판 번호(필드 추가 · 변경 때 올림)
+          example: 1
+        occurred_at:
+          type: string
+          format: date-time
+          description: 사건 발생 시각(아웃박스 적은 시각)
+          example: '2026-12-12T04:31:10+09:00'
+
+    SentenceKey:
+      type: object
+      description: |
+        이유 문장 조합 키(코스 · 날씨 구간 · 추천 기준 단계 · 계절). 부부 정보 없음.
+        단계는 조합을 나누는 열쇠로만 쓰고 LLM 지시문에는 넣지 않음(UFR-CRSE-030b)
+      required:
+        - course_id
+        - weather_band
+        - stage
+        - season
+      properties:
+        course_id:
+          type: string
+          format: uuid
+          description: 코스 번호(코스 서비스 발급 UUID)
+          example: 7f3c2a10-5b1e-4c2d-9a8b-1e2f3a4b5c6d
+        weather_band:
+          type: string
+          description: 날씨 구간 코드(코스 서비스 E-4 WeatherBand와 같은 값)
+          enum: [MILD, HOT, COLD, RAINY, WINDY]
+          example: MILD
+        stage:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: 추천 기준 단계(1 ~ 3)
+          example: 2
+        season:
+          type: string
+          enum:
+            - SPRING
+            - SUMMER
+            - AUTUMN
+            - WINTER
+          example: WINTER
+
+    SentenceType:
+      type: string
+      description: |
+        카드 문장 종류.
+        AI: 문장 사본의 검사 통과 문장을 씀(사본에 아직 없으면 코스가 그 카드만 문장 틀),
+        TEMPLATE: 문장 틀(검사 탈락 · 만들기 실패 · 차단기 · 비용 한도),
+        COMPARISON_TEMPLATE: 비교 묶음 부부라 검사 통과 문장이 있어도 문장 틀(UFR-CRSE-030b 시나리오 4)
+      enum:
+        - AI
+        - TEMPLATE
+        - COMPARISON_TEMPLATE
+      example: AI
+
+    TemplateReason:
+      type: string
+      nullable: true
+      description: |
+        문장 틀로 대체된 까닭(EV-4, NFR-COMM-080a). AI 문장이면 null.
+        VALIDATION_*: 출력 검사 탈락(길이 40자 초과 · 숫자 불일치/한글 숫자 · 금칙어/사람 가리키기/건강 약속 ·
+        허용 목록 밖 시설명) — 밤 재시도 대상 아님, 코스 수치가 바뀌면 다시 만듦.
+        GENERATION_FAILED: 2번 재시도 실패 · retry-after 과다 · 허용 목록 위반 차단,
+        CIRCUIT_OPEN: 차단기 열림, COST_LIMIT: 월 비용 상한 100% — 셋은 다음 밤 재시도 대상.
+        RAG(사용자 결정으로 변경(2026-12-11)): NO_EVIDENCE: 근거 청크 0건 또는 LLM '근거 없음' 응답,
+        CITATION_FAILED: 인용 검증(근거 청크 ID · 인용문 글자 그대로) 재작성 2회 뒤에도 실패 — 둘은 밤 재시도
+        대상 아님, 근거(색인 게시) · 코스 수치가 바뀌면 다시 만듦. 색인 없음 · 임베딩 실패는 GENERATION_FAILED
+      enum:
+        - VALIDATION_LENGTH
+        - VALIDATION_NUMBER
+        - VALIDATION_FORBIDDEN_WORD
+        - VALIDATION_FACILITY_NAME
+        - GENERATION_FAILED
+        - CIRCUIT_OPEN
+        - COST_LIMIT
+        - NO_EVIDENCE
+        - CITATION_FAILED
+        - null
+      example: GENERATION_FAILED
+
+    # ---------- 상태 확인 ----------
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - checked_at
+      properties:
+        status:
+          type: string
+          enum:
+            - UP
+          example: UP
+        service:
+          type: string
+          example: ai-recommend
+        version:
+          type: string
+          example: 1.0.0
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:00:00+09:00'
+
+    ReadinessResponse:
+      type: object
+      required:
+        - status
+        - checks
+        - checked_at
+      properties:
+        status:
+          type: string
+          enum:
+            - READY
+            - NOT_READY
+          example: READY
+        checks:
+          $ref: '#/components/schemas/ReadinessChecks'
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:00:00+09:00'
+
+    ReadinessChecks:
+      type: object
+      description: 자기 의존만 확인(LLM 제외)
+      required:
+        - database
+        - recompute_queue
+      properties:
+        database:
+          type: string
+          enum:
+            - UP
+            - DOWN
+          description: ai_recommend_db 연결
+          example: UP
+        recompute_queue:
+          type: string
+          enum:
+            - UP
+            - DOWN
+          description: 재계산 대기열 연결
+          example: UP
+
+    # ---------- 수동 재계산 ----------
+    RecomputeRequest:
+      type: object
+      description: |
+        수동 재계산 요청. target_type=REGION이면 region 필수,
+        target_type=COUPLE이면 pseudonym_id 필수(region은 선택, 생략 시 그 부부의 추천 지역).
+        개인 식별 정보(이름 · 전화번호)는 받지 않음
+      required:
+        - target_type
+        - reason
+        - requested_by
+      properties:
+        target_type:
+          type: string
+          enum:
+            - REGION
+            - COUPLE
+          example: REGION
+        region:
+          type: string
+          description: 지역 코드(코스 서비스 지역 코드와 같은 값)
+          maxLength: 40
+          example: SEOUL-NORTH
+        pseudonym_id:
+          type: string
+          description: 부부 가명 번호(회원 서비스가 발급, E-1과 같은 값)
+          maxLength: 64
+          example: ps_7f3a9c2e5b10
+        reason:
+          type: string
+          description: 재계산 사유(운영 기록용)
+          enum:
+            - OPERATOR_MANUAL
+            - SCHEDULED_JOB
+            - WEIGHT_CHANGED
+            - DATA_FIX
+          example: WEIGHT_CHANGED
+        requested_by:
+          type: string
+          description: 요청한 운영 도구 · 정기 작업 이름(사람 이름 아님)
+          maxLength: 64
+          example: ops-tool
+
+    RecomputeAcceptedResponse:
+      type: object
+      required:
+        - request_id
+        - target_type
+        - target_couple_count
+        - accepted_job_count
+        - accepted_at
+      properties:
+        request_id:
+          type: string
+          example: req_20261212_0001
+        target_type:
+          type: string
+          enum:
+            - REGION
+            - COUPLE
+          example: REGION
+        target_couple_count:
+          type: integer
+          minimum: 0
+          description: 부부 입력이 있는 대상 부부 수(동의 전 · 철회 부부 제외)
+          example: 128
+        accepted_job_count:
+          type: integer
+          minimum: 0
+          description: 재계산 대기열에 넣은 작업 수(부부 × 지역)
+          example: 128
+        accepted_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:10:00+09:00'
+
+    # ---------- 운영 지표 ----------
+    MetricsResponse:
+      type: object
+      description: 운영 지표(부부 가명 번호 · 문장 본문 없음)
+      required:
+        - generated_at
+        - llm_usage
+        - circuit_breaker
+        - sentence_stats
+        - recompute_queue
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+          example: '2026-12-12T05:15:00+09:00'
+        llm_usage:
+          $ref: '#/components/schemas/LlmUsageMetrics'
+        circuit_breaker:
+          $ref: '#/components/schemas/CircuitBreakerMetrics'
+        sentence_stats:
+          $ref: '#/components/schemas/SentenceStatsMetrics'
+        recompute_queue:
+          $ref: '#/components/schemas/QueueMetrics'
+
+    LlmUsageMetrics:
+      type: object
+      description: 이번 달 LLM 사용량 · 비용 비율(NFR-X07, NFR-COMM-030b). 80% 경보, 100% 문장 만들기 중지
+      required:
+        - month
+        - model_used
+        - call_count
+        - token_usage
+        - cost_usd
+        - monthly_cap_usd
+        - cost_ratio
+        - alert_threshold_ratio
+        - throttled
+        - latency_ms
+      properties:
+        month:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+          example: '2026-12'
+        model_used:
+          type: string
+          description: 현재 설정된 LLM 업체/모델
+          example: groq/openai/gpt-oss-20b
+        call_count:
+          type: integer
+          minimum: 0
+          description: 이번 달 LLM 호출 수(재시도 포함)
+          example: 1850
+        token_usage:
+          $ref: '#/components/schemas/TokenUsage'
+        cost_usd:
+          type: number
+          minimum: 0
+          description: 이번 달 누적 비용(추정, 업체 단가 설정값 기준)
+          example: 41.2
+        monthly_cap_usd:
+          type: number
+          minimum: 0
+          description: 월 비용 상한(설정값, NFR-X05)
+          example: 50
+        cost_ratio:
+          type: number
+          minimum: 0
+          description: 누적 비용 / 상한
+          example: 0.824
+        alert_threshold_ratio:
+          type: number
+          description: 경보 기준 비율(설정값, 기본 0.8)
+          example: 0.8
+        throttled:
+          type: boolean
+          description: 상한 100% 도달로 문장 만들기를 멈췄는지
+          example: false
+        latency_ms:
+          $ref: '#/components/schemas/LatencyStats'
+
+    LatencyStats:
+      type: object
+      description: 이번 달 LLM 호출 지연(밀리초)
+      required:
+        - avg
+        - p95
+      properties:
+        avg:
+          type: integer
+          minimum: 0
+          example: 640
+        p95:
+          type: integer
+          minimum: 0
+          example: 1850
+
+    CircuitBreakerMetrics:
+      type: object
+      description: LLM 어댑터 차단기 상태(LLM 호출 없이 어댑터 안 값만 읽음)
+      required:
+        - state
+        - recent_failure_count
+      properties:
+        state:
+          type: string
+          enum:
+            - CLOSED
+            - OPEN
+            - HALF_OPEN
+          example: CLOSED
+        recent_failure_count:
+          type: integer
+          minimum: 0
+          example: 1
+        opened_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 마지막으로 열린 시각(닫혀 있으면 null)
+          example: null
+
+    SentenceStatsMetrics:
+      type: object
+      description: 이유 문장 종류 · 폴백 비율(조합 키 기준 집계, NFR-COMM-080a)
+      required:
+        - total_count
+        - ai_count
+        - template_count
+        - fallback_ratio
+        - template_reason_counts
+      properties:
+        total_count:
+          type: integer
+          minimum: 0
+          example: 1800
+        ai_count:
+          type: integer
+          minimum: 0
+          example: 1530
+        template_count:
+          type: integer
+          minimum: 0
+          example: 270
+        fallback_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 문장 틀 비율(template_count / total_count). LLM 전체 멈춤이면 1.0
+          example: 0.15
+        reuse_hit_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: 문장 만들기 요청 중 저장 문장 재사용(LLM 호출 0회) 비율. 4주 뒤 0.8 이상 목표(NFR-X07)
+          example: 0.83
+        template_reason_counts:
+          type: object
+          description: 틀 사유별 건수(TemplateReason 값을 키로 씀)
+          additionalProperties:
+            type: integer
+            minimum: 0
+          example:
+            VALIDATION_NUMBER: 55
+            GENERATION_FAILED: 70
+            COST_LIMIT: 20
+
+    QueueMetrics:
+      type: object
+      description: 재계산 대기열 지표(새벽 E-4 몰림 감시)
+      required:
+        - pending_job_count
+        - oldest_job_age_seconds
+      properties:
+        pending_job_count:
+          type: integer
+          minimum: 0
+          example: 342
+        oldest_job_age_seconds:
+          type: integer
+          minimum: 0
+          example: 95
+        dead_letter_count:
+          type: integer
+          minimum: 0
+          description: 실패 대기열로 옮겨진 사건 · 작업 수(NFR-V06)
+          example: 0
+
+    # ---------- 발행 사건(경로 없음) ----------
+    RankedCourse:
+      type: object
+      description: 순위 목록 한 줄(코스 ID · 점수 · 문장 키 · 문장 종류). 문장 본문은 E-9로 따로 감
+      required:
+        - rank
+        - course_id
+        - score
+        - sentence_key
+        - sentence_type
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          example: 1
+        course_id:
+          type: string
+          format: uuid
+          description: 코스 번호(코스 서비스 발급 UUID)
+          example: 7f3c2a10-5b1e-4c2d-9a8b-1e2f3a4b5c6d
+        score:
+          type: number
+          description: 규칙 점수 가중합(0 ~ 1). 1순위 항목은 '약한 쪽에게 편한 길'
+          minimum: 0
+          maximum: 1
+          example: 0.87
+        sentence_key:
+          $ref: '#/components/schemas/SentenceKey'
+        sentence_type:
+          $ref: '#/components/schemas/SentenceType'
+
+    InputVersion:
+      type: object
+      description: |
+        이 결과를 계산한 입력 판 묶음. 코스 서비스의 '최신 계산이 이김' · 오래됨 판정과
+        AI 쪽 결과 저장 멱등 키(가명 번호 · 지역 · 입력 판)에 씀.
+        프로필 판만으로는 E-3 · E-4 · E-5 · E-6으로 생긴 재계산이 중복으로 걸러지므로 입력별 판을 함께 실음
+      required:
+        - profile_version
+        - candidate_version
+        - weather_band_at
+        - history_version
+      properties:
+        profile_version:
+          type: integer
+          minimum: 1
+          description: 회원 E-1 프로필 판 번호(동의 · 지역 변경 · 정정 때 증가)
+          example: 4
+        candidate_version:
+          type: integer
+          minimum: 1
+          description: 코스 E-3 지역 후보 판 번호(코스의 현재 판보다 낮으면 오래됨)
+          example: 17
+        weather_band_at:
+          type: string
+          format: date-time
+          description: 코스 E-4 날씨 구간 기준 시각
+          example: '2026-12-12T04:00:00+09:00'
+        history_version:
+          type: integer
+          minimum: 0
+          description: 그 부부 걷기 이력(E-5 · E-6) 반영 건수
+          example: 6
+
+    RecommendationComputedEvent:
+      description: |
+        [E-7] 사건 실림 정보, 브로커 발행(아웃박스 → 사건 주제 → 코스 서비스).
+        부부 · 지역별 순위 저장 뒤 바로 발행하며 문장 만들기를 기다리지 않음. 후보 0개면 rankings 빈 배열
+        (코스가 "이 지역에 지금 맞는 길이 없어요" 표시). 코스는 computed_at · input_version이 더 새 결과만
+        추천 사본에 저장하고, E-8 deleted_at 이전에 계산된 늦은 E-7은 버림
+      x-event-id: E-7
+      x-publisher: ai-recommend
+      x-subscribers:
+        - course
+      x-user-story: UFR-CRSE-020, UFR-CRSE-030b, UFR-CRSE-040, NFR-COMM-080a
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required:
+            - pseudonym_id
+            - region_code
+            - rankings
+            - computed_at
+            - input_version
+            - weight_version
+            - metadata
+          properties:
+            pseudonym_id:
+              type: string
+              description: 부부 가명 번호(개인 식별 정보 없음)
+              example: ps_7f3a9c2e5b10
+            region_code:
+              type: string
+              description: 추천 지역 코드(회원 yaml RegionCode와 같은 형식, 다른 사건과 같은 이름)
+              pattern: '^[A-Z0-9-]{2,32}$'
+              example: SEOUL-NORTH
+            rankings:
+              type: array
+              description: 안전 필터 통과 후보 안의 순서(안전 판단은 코스 서비스가 끝냄)
+              items:
+                $ref: '#/components/schemas/RankedCourse'
+            computed_at:
+              type: string
+              format: date-time
+              description: 계산 시각(오래됨 판정 기준, 가정 A-12 24시간 안팎)
+              example: '2026-12-12T04:31:08+09:00'
+            input_version:
+              $ref: '#/components/schemas/InputVersion'
+            weight_version:
+              type: string
+              description: 점수 가중치 판(설정 저장소 값). 규칙 순서로 되돌림 · 가중치 비교 추적용
+              example: w-2026-12-01
+            metadata:
+              $ref: '#/components/schemas/PipelineMetadata'
+      example:
+        event_id: 3b1f6c2e-8a4d-4c7e-9f21-6d0b5a7e9c11
+        event_type: RecommendationComputed
+        schema_version: 1
+        occurred_at: '2026-12-12T04:31:10+09:00'
+        pseudonym_id: ps_7f3a9c2e5b10
+        region_code: SEOUL-NORTH
+        rankings:
+          - rank: 1
+            course_id: 7f3c2a10-5b1e-4c2d-9a8b-1e2f3a4b5c6d
+            score: 0.87
+            sentence_key:
+              course_id: 7f3c2a10-5b1e-4c2d-9a8b-1e2f3a4b5c6d
+              weather_band: MILD
+              stage: 2
+              season: WINTER
+            sentence_type: AI
+          - rank: 2
+            course_id: 2b9e4d71-8c3a-4f5e-b6d7-9a0b1c2d3e4f
+            score: 0.81
+            sentence_key:
+              course_id: 2b9e4d71-8c3a-4f5e-b6d7-9a0b1c2d3e4f
+              weather_band: MILD
+              stage: 2
+              season: WINTER
+            sentence_type: TEMPLATE
+        computed_at: '2026-12-12T04:31:08+09:00'
+        input_version:
+          profile_version: 4
+          candidate_version: 17
+          weather_band_at: '2026-12-12T04:00:00+09:00'
+          history_version: 6
+        weight_version: w-2026-12-01
+        metadata:
+          source: RULE_SCORE
+          model_used: rule-score-v1
+          prompt_version: null
+          latency_ms: 12
+          attempt_count: 0
+          token_usage: null
+
+    RecommendationDeletedEvent:
+      description: |
+        [E-8] 사건 실림 정보, 브로커 발행(아웃박스 → 사건 주제 → 코스 서비스).
+        회원 E-2(동의 철회 · 탈퇴)를 받아 그 부부의 입력 · 결과를 지운 뒤 발행. 코스는 그 부부 추천 사본을 삭제함(NFR-C03).
+        이유 문장(조합 키, 부부 정보 없음)은 지우지 않음
+      x-event-id: E-8
+      x-publisher: ai-recommend
+      x-subscribers:
+        - course
+      x-user-story: UFR-MEMB-130, AFR-MEMB-010
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required:
+            - pseudonym_id
+            - deleted_at
+          properties:
+            pseudonym_id:
+              type: string
+              description: 결과를 지운 부부 가명 번호
+              example: ps_7f3a9c2e5b10
+            deleted_at:
+              type: string
+              format: date-time
+              description: AI 쪽 삭제 시각. 코스는 이 시각 이전 computed_at의 늦은 E-7을 버림
+              example: '2026-12-12T09:02:00+09:00'
+            cause_event_id:
+              type: string
+              format: uuid
+              description: 원인이 된 E-2 사건 번호(추적용)
+              example: 9c0d2a51-1e7b-4f3a-a6c8-2b5e7d9f0a33
+      example:
+        event_id: 5a7e2c9d-0b1f-4e6a-8d3c-7f2a1b9e4c55
+        event_type: RecommendationDeleted
+        schema_version: 1
+        occurred_at: '2026-12-12T09:02:01+09:00'
+        pseudonym_id: ps_7f3a9c2e5b10
+        deleted_at: '2026-12-12T09:02:00+09:00'
+        cause_event_id: 9c0d2a51-1e7b-4f3a-a6c8-2b5e7d9f0a33
+
+    ReasonSentencePublishedEvent:
+      description: |
+        [E-9] 사건 실림 정보, 브로커 발행(아웃박스 → 사건 주제 → 코스 서비스).
+        문장 만들기 작업이 조합 키마다 따로 발행(밤 재시도로 바뀐 문장 포함). 코스는 같은 키면 generated_at이
+        더 새 것만 문장 사본에 저장. sentence_type=TEMPLATE이면 sentence는 null이고 코스가 확인된 수치로
+        문장 틀("쉼터 n곳, 쉼터 사이 평균 m분")을 만듦 — LLM 장애 · 검사 탈락 폴백 응답
+      x-event-id: E-9
+      x-publisher: ai-recommend
+      x-subscribers:
+        - course
+      x-user-story: UFR-CRSE-030a, UFR-CRSE-030b, NFR-COMM-080a
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          required:
+            - sentence_key
+            - sentence
+            - sentence_type
+            - template_reason
+            - generated_at
+            - metadata
+          properties:
+            sentence_key:
+              $ref: '#/components/schemas/SentenceKey'
+            sentence:
+              type: string
+              nullable: true
+              maxLength: 40
+              description: 출력 검사 3종 + 40자를 통과한 존댓말 한 문장. 문장 틀이면 null(버린 문장은 싣지 않음)
+              example: 쉼터 4곳이 평균 15분마다 있어 쉬며 걷기 좋아요
+            sentence_type:
+              type: string
+              description: AI(검사 통과 LLM 문장) 또는 TEMPLATE(문장 틀). 비교 묶음 틀은 부부별이라 E-7에서만 씀
+              enum:
+                - AI
+                - TEMPLATE
+              example: AI
+            template_reason:
+              $ref: '#/components/schemas/TemplateReason'
+            generated_at:
+              type: string
+              format: date-time
+              description: 문장(또는 틀 표시)을 만든 시각
+              example: '2026-12-12T04:40:02+09:00'
+            metadata:
+              $ref: '#/components/schemas/PipelineMetadata'
+      example:
+        event_id: 7d4b1e8a-2c3f-4a9b-b0e6-1f5c8d2a7e99
+        event_type: ReasonSentencePublished
+        schema_version: 1
+        occurred_at: '2026-12-12T04:40:03+09:00'
+        sentence_key:
+          course_id: 7f3c2a10-5b1e-4c2d-9a8b-1e2f3a4b5c6d
+          weather_band: MILD
+          stage: 2
+          season: WINTER
+        sentence: 쉼터 4곳이 평균 15분마다 있어 쉬며 걷기 좋아요
+        sentence_type: AI
+        template_reason: null
+        generated_at: '2026-12-12T04:40:02+09:00'
+        metadata:
+          source: LLM
+          model_used: groq/openai/gpt-oss-20b
+          prompt_version: reason-rag-v1
+          latency_ms: 820
+          attempt_count: 1
+          token_usage:
+            prompt_tokens: 300
+            completion_tokens: 100
+            total_tokens: 400

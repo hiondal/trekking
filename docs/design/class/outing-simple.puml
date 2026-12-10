@@ -1,0 +1,434 @@
+@startuml
+!theme mono
+
+title 나들이 서비스(outing) - 요약 클래스 다이어그램 (Python Layered Architecture + DIP)
+
+' 상세(프로퍼티 · 메서드 · 포트 계약)는 docs/design/class/outing.puml
+' 의존 방향: presentation · infrastructure → application → domain, 조립은 bootstrap에서만
+
+package "outing.app.domain" {
+    class MeasuredRecord <<dataclass>>
+
+    package "walk" {
+        class Outing <<dataclass>>
+        class Participant <<dataclass>>
+        class PauseWindow <<dataclass>>
+        class OutingDraft <<dataclass>>
+        class Rest <<dataclass>>
+        class RestAlert <<dataclass>>
+        class RestSignal <<dataclass>>
+        class StoredLocationPoint <<dataclass>>
+        class ScheduleJob <<dataclass>>
+        class PushMessage <<dataclass>>
+        class LocationAuditEntry <<dataclass>>
+        class AdminActionEntry <<dataclass>>
+        class AlertPlan <<dataclass>>
+        class SignalDecision <<dataclass>>
+        class CorrectionDecision <<dataclass>>
+        class FinishOutcome <<dataclass>>
+        class WithdrawalScope <<dataclass>>
+        enum OutingStatus
+        enum ParticipantStatus
+        enum FinishType
+        enum DepartureCheck
+        enum PauseAction
+        enum AlertTarget
+        enum AlertStatus
+        enum SignalResult
+        enum ScheduleKind
+        enum ScheduleStatus
+        enum AuditKind
+        enum AdminRequestType
+        class outing_rules <<module>>
+        class location_rules <<module>>
+        class separation_rules <<module>>
+        class alert_rules <<module>>
+        class signal_rules <<module>>
+        class inactivity_rules <<module>>
+        class finish_rules <<module>>
+        class retention_rules <<module>>
+    }
+
+    package "record" {
+        class OutingRecord <<dataclass>>
+        class Review <<dataclass>>
+        class Photo <<dataclass>>
+        class SurveyAnswer <<dataclass>>
+        class CourseLike <<dataclass>>
+        class MemorySource <<dataclass>>
+        class ReviewDecision <<dataclass>>
+        class PhotoUploadDecision <<dataclass>>
+        enum CoverType
+        enum ReviewAction
+        enum HeldBackReason
+        class record_rules <<module>>
+        class review_rules <<module>>
+        class photo_rules <<module>>
+        class survey_rules <<module>>
+        class memory_rules <<module>>
+    }
+
+    package "cheerpoint" {
+        class Cheer <<dataclass>>
+        class PointEntry <<dataclass>>
+        class CheerOpenDecision <<dataclass>>
+        class PointDecision <<dataclass>>
+        enum CheerStatus
+        enum PointReason
+        class cheer_rules <<module>>
+        class cheer_point_rules <<module>>
+        class point_rules <<module>>
+    }
+}
+
+package "outing.app.application" {
+    package "models" {
+        class OutingError
+        class ErrorResponse <<pydantic>>
+        class ErrorDetail <<pydantic>>
+        class OutboxRecord <<dataclass>>
+        class ConfigSnapshot <<dataclass>>
+        class RetentionPolicy <<dataclass>>
+        class ParentClaims <<dataclass>>
+        class ChildLinkClaims <<dataclass>>
+        class AdminClaims <<dataclass>>
+        class EventEnvelope <<pydantic>>
+        class "API DTO 56개 <<pydantic>>" as ApiDtos
+        class "사건 DTO 7개 <<pydantic>>" as EventDtos
+        class "포트 결과 값 묶음 9개 <<dataclass>>" as PortValues
+    }
+
+    package "ports" {
+        interface UnitOfWorkPort <<Protocol>>
+        interface OutboxPort <<Protocol>>
+        interface ProcessedEventPort <<Protocol>>
+        interface RetentionPort <<Protocol>>
+        interface EventPublisherPort <<Protocol>>
+        interface ConfigPort <<Protocol>>
+        interface OutingRepositoryPort <<Protocol>>
+        interface LocationQueuePort <<Protocol>>
+        interface LocationStorePort <<Protocol>>
+        interface LocationAuditPort <<Protocol>>
+        interface AdminActionLogPort <<Protocol>>
+        interface AlertRepositoryPort <<Protocol>>
+        interface SchedulePort <<Protocol>>
+        interface PushPort <<Protocol>>
+        interface CourseClientPort <<Protocol>>
+        interface MemberClientPort <<Protocol>>
+        interface RecordRepositoryPort <<Protocol>>
+        interface PhotoStoragePort <<Protocol>>
+        interface CheerQueryPort <<Protocol>>
+        interface PointQueryPort <<Protocol>>
+        interface RouteQueryPort <<Protocol>>
+        interface CheerRepositoryPort <<Protocol>>
+        interface PointLedgerPort <<Protocol>>
+    }
+
+    package "services.common" {
+        class EventRelayService
+        class RetentionCleanupService
+    }
+
+    package "services.walk" {
+        class WalkStartService
+        class LocationIngestService
+        class LocationSaveService
+        class LocationPauseService
+        class SeparationCorrectionService
+        class RestAlertService
+        class UnconfirmedAlertService
+        class PushDispatchService
+        class RestSignalService
+        class RestService
+        class InactivityCheckService
+        class WalkFinishService
+        class LocationNoticeService
+        class MemoryMapConsentService
+        class LocationRetentionService
+    }
+
+    package "services.record" {
+        class RecordSaveService
+        class RecordQueryService
+        class ReviewService
+        class PhotoService
+        class SurveyService
+        class MemoryQueryService
+        class CourseLikeService
+    }
+
+    package "services.cheerpoint" {
+        class CheerOpenService
+        class PointAccrualService
+        class CheerSendService
+    }
+}
+
+package "outing.app.infrastructure" {
+    class Settings <<dataclass>>
+    class settings_loader <<module>>
+    class CircuitBreaker
+    class MariaDbUnitOfWork
+    class MariaDbOutboxRepository
+    class MariaDbProcessedEventRepository
+    class MariaDbRetentionRepository
+    class BrokerEventPublisher
+    class ConfigStoreReader
+    class MariaDbOutingRepository
+    class SqsLocationQueue
+    class EncryptedLocationStore
+    class MariaDbLocationAuditLog
+    class MariaDbAdminActionLog
+    class MariaDbAlertRepository
+    class MariaDbScheduleTable
+    class FcmPushGateway
+    class HttpCourseClient
+    class HttpMemberClient
+    class WalkRouteFacade
+    class MariaDbRecordRepository
+    class S3PhotoStorage
+    class MariaDbCheerRepository
+    class MariaDbPointLedger
+    class CheerPointFacade
+}
+
+package "outing.app.presentation" {
+    class api <<module>>
+    class error_handlers <<module>>
+    class claims <<module>>
+
+    package "routers" {
+        class WalkRouter <<module>>
+        class LocationRouter <<module>>
+        class AlertRouter <<module>>
+        class SignalRouter <<module>>
+        class RestRouter <<module>>
+        class RecordRouter <<module>>
+        class PhotoRouter <<module>>
+        class SurveyRouter <<module>>
+        class MemoryRouter <<module>>
+        class CheerRouter <<module>>
+        class AdminLocationRouter <<module>>
+    }
+
+    package "workers" {
+        class OutboxRelayWorker <<module>>
+        class InnerEventConsumer <<module>>
+        class LocationQueueConsumer <<module>>
+        class ScheduleWorker <<module>>
+        class EventConsumer <<module>>
+    }
+}
+
+package "outing.app" {
+    class ServiceContainer <<dataclass>>
+    class bootstrap <<module>>
+}
+
+' ───────── Router – API 매핑표(28개) ─────────
+note as N_ROUTER_API_MAP
+  <b>경로 함수(Router) ↔ API 매핑</b> (outing-service-api.yaml, 28개)
+  <b>WalkRouter</b>
+  start_outing: POST /outings 함께 걷기 시작 요청(한 분)
+  get_pending_invitations: GET /outings/invitations 나에게 온 대기 중 함께 걷기 요청 보기
+  mark_outing_ready: POST /outings/{outing_id}/readiness 참여할게요 · 위치 동의 준비 기록
+  confirm_still_walking: POST /outings/{outing_id}/still-walking 계속 걷고 있어요(무응답 확인 질문에 답)
+  finish_outing: POST /outings/{outing_id}/finish 나들이 마치기(한 분)
+  get_unseen_location_notices: GET /outings/location-notices 보이지 않은 '배우자에게 내 위치 보임' 통보 보기
+  mark_location_notice_seen: POST /outings/{outing_id}/location-notice/seen 위치 보임 통보를 본 사실 기록
+  enable_memory_map: POST /outings/{outing_id}/memory-map '추억 지도로 1년 남기기' 켜기
+  <b>LocationRouter</b>
+  submit_location_batch: POST /outings/{outing_id}/locations 위치 묶음 보내기(대기열 접수)
+  toggle_location_pause: POST /outings/{outing_id}/location-pause 내 위치 잠깐 멈추기 · 다시 켜기
+  <b>AlertRouter</b>
+  submit_rest_alert: POST /outings/{outing_id}/rest-alerts 쉬어가자 판정 사건 보내기
+  acknowledge_rest_alert: POST /outings/{outing_id}/rest-alerts/{alert_id}/ack 쉬어가자 알림 확인했어요
+  record_notification_receipt: POST /notifications/{notification_id}/receipt 알림 받았어요 신호(감시용)
+  <b>SignalRouter</b>
+  send_rest_signal: POST /outings/{outing_id}/rest-signals '우리 쉼' 신호 보내기(늘 무료)
+  <b>RestRouter</b>
+  start_rest: POST /outings/{outing_id}/rests 쉼 시작 알리기(머무름 감지)
+  get_rest_cheer: GET /outings/{outing_id}/rests/{rest_id}/cheers 이 쉼에서 열린 응원 보기
+  <b>RecordRouter</b>
+  get_outing_result: GET /outings/{outing_id}/result 나들이 결과 보기
+  upsert_my_review: PUT /outings/{outing_id}/reviews/me 서로에게 쓰는 한줄 후기 · 별점 남기기 · 고치기
+  <b>PhotoRouter</b>
+  issue_photo_upload_key: POST /outings/{outing_id}/photos/upload-keys 사진 올리기 열쇠 받기
+  register_photo: POST /outings/{outing_id}/photos 올린 사진 등록
+  <b>SurveyRouter</b>
+  submit_survey_answer: POST /outings/{outing_id}/survey-answers 나들이 뒤 세 가지 질문 답하기 · 건너뛰기
+  <b>MemoryRouter</b>
+  get_memory_summary: GET /memories 메인 지난 나들이 · 누적 포인트 보기
+  get_memory_detail: GET /memories/{outing_id} 추억 상세 보기
+  get_memory_route: GET /memories/{outing_id}/route 추억 지도(내 경로 · 쉰 곳) 보기
+  like_course: POST /outings/{outing_id}/likes '이 길 좋았어요' 남기기(시범 중)
+  get_point_history: GET /points/history 포인트 이력 보기
+  <b>CheerRouter</b>
+  send_child_cheer: POST /child-link/cheers 자녀 응원 미리 보내기
+  <b>AdminLocationRouter</b>
+  process_admin_location_request: POST /admin/location-requests 위치 기록 운영 창구 요청 처리
+end note
+
+note as N_WORKERS
+  <b>작업자 · 스케줄 진입점(API 경로 없음)</b>
+  OutboxRelayWorker: 서비스 간 사건 발행(E-5 · E-6 · 측정) · 푸시 발송 작업자
+  InnerEventConsumer: 서비스 안 사건(WalkEnded · WalkStopped · RestStarted · ReviewPosted · PhotoPosted) 나눠 주기
+  LocationQueueConsumer: 위치 대기열 → 저장 → 떨어짐 보정 판정
+  ScheduleWorker: 5분 미확인 재알림 · 무응답 찾기 · 무응답 중단 · 질문 다시 알림 · 야간 보관 기간 정리(위치 점 + 표준 RetentionPort)
+  EventConsumer: E-2 CoupleConsentWithdrawn 구독
+end note
+
+' ───────── 관계(요약) ─────────
+Outing *-- Participant
+Participant *-- PauseWindow
+Participant *-- MeasuredRecord
+OutingRecord *-- MeasuredRecord
+MemorySource o-- OutingRecord
+OutingError o-- ErrorDetail
+ErrorResponse o-- ErrorDetail
+EventDtos --|> EventEnvelope
+
+' 서비스 → 포트
+EventRelayService --> OutboxPort
+EventRelayService --> EventPublisherPort
+WalkStartService --> OutingRepositoryPort
+WalkStartService --> CourseClientPort
+WalkStartService --> MemberClientPort
+WalkStartService --> UnitOfWorkPort
+LocationIngestService --> LocationQueuePort
+LocationSaveService --> LocationQueuePort
+LocationSaveService --> LocationStorePort
+LocationPauseService --> LocationAuditPort
+SeparationCorrectionService --> LocationStorePort
+RestAlertService --> AlertRepositoryPort
+RestAlertService --> SchedulePort
+UnconfirmedAlertService --> SchedulePort
+PushDispatchService --> PushPort
+PushDispatchService --> OutboxPort
+RestSignalService --> AlertRepositoryPort
+RestService --> OutingRepositoryPort
+InactivityCheckService --> SchedulePort
+WalkFinishService --> OutingRepositoryPort
+LocationNoticeService --> LocationAuditPort
+MemoryMapConsentService --> LocationStorePort
+LocationRetentionService --> LocationStorePort
+LocationRetentionService --> AdminActionLogPort
+LocationRetentionService --> ProcessedEventPort
+RecordSaveService --> RecordRepositoryPort
+RecordSaveService --> CheerQueryPort
+RecordQueryService --> RecordRepositoryPort
+ReviewService --> RecordRepositoryPort
+PhotoService --> PhotoStoragePort
+SurveyService --> RecordRepositoryPort
+MemoryQueryService --> PointQueryPort
+MemoryQueryService --> CheerQueryPort
+MemoryQueryService --> RouteQueryPort
+CourseLikeService --> RecordRepositoryPort
+CheerOpenService --> CheerRepositoryPort
+CheerOpenService --> PointLedgerPort
+PointAccrualService --> PointLedgerPort
+CheerSendService --> CheerRepositoryPort
+WalkStartService ..> ConfigPort
+PhotoService ..> ConfigPort
+
+' 서비스 → 도메인 규칙
+WalkStartService ..> outing_rules
+LocationSaveService ..> location_rules
+SeparationCorrectionService ..> separation_rules
+RestAlertService ..> alert_rules
+RestSignalService ..> signal_rules
+InactivityCheckService ..> inactivity_rules
+WalkFinishService ..> finish_rules
+LocationRetentionService ..> retention_rules
+RecordSaveService ..> record_rules
+ReviewService ..> review_rules
+PhotoService ..> photo_rules
+SurveyService ..> survey_rules
+MemoryQueryService ..> memory_rules
+CheerOpenService ..> cheer_point_rules
+PointAccrualService ..> point_rules
+CheerSendService ..> cheer_rules
+
+' 어댑터 → 포트(실현)
+MariaDbUnitOfWork ..|> UnitOfWorkPort
+MariaDbOutboxRepository ..|> OutboxPort
+MariaDbProcessedEventRepository ..|> ProcessedEventPort
+BrokerEventPublisher ..|> EventPublisherPort
+ConfigStoreReader ..|> ConfigPort
+MariaDbOutingRepository ..|> OutingRepositoryPort
+SqsLocationQueue ..|> LocationQueuePort
+EncryptedLocationStore ..|> LocationStorePort
+MariaDbLocationAuditLog ..|> LocationAuditPort
+MariaDbAdminActionLog ..|> AdminActionLogPort
+MariaDbAlertRepository ..|> AlertRepositoryPort
+MariaDbScheduleTable ..|> SchedulePort
+FcmPushGateway ..|> PushPort
+HttpCourseClient ..|> CourseClientPort
+HttpMemberClient ..|> MemberClientPort
+WalkRouteFacade ..|> RouteQueryPort
+MariaDbRecordRepository ..|> RecordRepositoryPort
+S3PhotoStorage ..|> PhotoStoragePort
+MariaDbCheerRepository ..|> CheerRepositoryPort
+MariaDbPointLedger ..|> PointLedgerPort
+CheerPointFacade ..|> CheerQueryPort
+CheerPointFacade ..|> PointQueryPort
+FcmPushGateway --> CircuitBreaker
+HttpCourseClient --> CircuitBreaker
+HttpMemberClient --> CircuitBreaker
+S3PhotoStorage --> CircuitBreaker
+settings_loader ..> Settings
+
+' presentation → application
+api ..> error_handlers
+api ..> claims
+WalkRouter --> WalkStartService
+WalkRouter --> InactivityCheckService
+WalkRouter --> WalkFinishService
+WalkRouter --> LocationNoticeService
+WalkRouter --> MemoryMapConsentService
+LocationRouter --> LocationIngestService
+LocationRouter --> LocationPauseService
+AlertRouter --> RestAlertService
+AlertRouter --> PushDispatchService
+SignalRouter --> RestSignalService
+RestRouter --> RestService
+RestRouter --> CheerOpenService
+RecordRouter --> RecordQueryService
+RecordRouter --> ReviewService
+PhotoRouter --> PhotoService
+SurveyRouter --> SurveyService
+MemoryRouter --> MemoryQueryService
+MemoryRouter --> CourseLikeService
+CheerRouter --> CheerSendService
+AdminLocationRouter --> LocationRetentionService
+OutboxRelayWorker --> EventRelayService
+OutboxRelayWorker --> PushDispatchService
+InnerEventConsumer --> RecordSaveService
+InnerEventConsumer --> CheerOpenService
+InnerEventConsumer --> PointAccrualService
+LocationQueueConsumer --> LocationSaveService
+LocationQueueConsumer --> SeparationCorrectionService
+ScheduleWorker --> UnconfirmedAlertService
+ScheduleWorker --> InactivityCheckService
+ScheduleWorker --> SurveyService
+ScheduleWorker --> LocationRetentionService
+ScheduleWorker --> RetentionCleanupService
+RetentionCleanupService --> RetentionPort
+RetentionCleanupService --> ConfigPort
+RetentionPort ..> RetentionPolicy
+MariaDbRetentionRepository ..|> RetentionPort
+EventConsumer --> LocationRetentionService
+
+' 조립
+bootstrap ..> settings_loader : 설정 로딩
+bootstrap ..> MariaDbUnitOfWork : 생성
+bootstrap ..> MariaDbOutingRepository : 생성
+bootstrap ..> EncryptedLocationStore : 생성
+bootstrap ..> MariaDbRecordRepository : 생성
+bootstrap ..> MariaDbCheerRepository : 생성
+bootstrap ..> CheerPointFacade : 생성
+bootstrap ..> WalkRouteFacade : 생성
+bootstrap ..> ServiceContainer : 포트 주입 · 서비스 생성
+api ..> bootstrap : container 미주입 시에만 조립 요청
+
+@enduml

@@ -1,0 +1,315 @@
+@startuml
+!theme mono
+
+title 나들이 서비스(outing) - Entity Relationship Diagram (outing_db, MariaDB 11.4)
+
+' 표기: PK 굵게, FK 기울임, 고유 키 밑줄. FK는 같은 묶음(걷기 · 기록) 안에서만 그림.
+' 서비스 간 FK 0개(couple_id · course_id · person_id는 다른 서비스 번호를 값으로만 보관).
+' 묶음 사이(걷기 → 기록 · 응원포인트)는 FK 없이 안쪽 사건(INNER_EVENT)으로 이어짐.
+' UUID 칸 CHAR(36)은 CHARACTER SET ascii(4개 서비스 같은 형식).
+
+!define TABLE(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define PK(x) <b>x</b>
+!define FK(x) <i>x</i>
+!define UNIQUE(x) <u>x</u>
+
+package "걷기 묶음(walk)" {
+    TABLE(outing, "OUTING\n(나들이)") {
+        PK(outing_id: CHAR(36))
+        --
+        UNIQUE(couple_id: CHAR(36)) NOT NULL
+        pseudonym_id: VARCHAR(64) NOT NULL
+        course_id: CHAR(36) NOT NULL
+        course_name: VARCHAR(100)
+        bundle_version: INT NOT NULL
+        UNIQUE(start_request_id: CHAR(36)) NOT NULL
+        status: VARCHAR(20) NOT NULL
+        pacesetter_person_id: VARCHAR(64) NOT NULL
+        departure_check: VARCHAR(12) NOT NULL
+        weather_warning: BOOLEAN NOT NULL
+        config_version: INT NOT NULL
+        policy: JSON NOT NULL
+        --
+        requested_at: DATETIME(3) NOT NULL
+        started_at: DATETIME(3)
+        ended_at: DATETIME(3)
+        last_correction_at: DATETIME(3)
+        UNIQUE(open_flag: TINYINT) PERSISTENT
+    }
+
+    TABLE(outing_participant, "OUTING_PARTICIPANT\n(참여자)") {
+        PK(FK(outing_id: CHAR(36)))
+        PK(person_id: VARCHAR(64))
+        --
+        status: VARCHAR(10) NOT NULL
+        device_tokens: JSON NOT NULL
+        child_visibility: JSON NOT NULL
+        location_consent_version: VARCHAR(32)
+        permissions_granted: BOOLEAN NOT NULL
+        location_visible_to_partner: BOOLEAN NOT NULL
+        ready_at: DATETIME(3)
+        last_activity_at: DATETIME(3)
+        collection_stopped_at: DATETIME(3)
+        consent_withdrawn_at: DATETIME(3)
+        finish_request_id: CHAR(36)
+        finish_type: VARCHAR(12)
+        finished_at: DATETIME(3)
+        .. MeasuredRecord ..
+        measured_walked_minutes: INT
+        measured_distance_meters: INT
+        measured_rest_count: INT
+        --
+        location_notice_seen: BOOLEAN NOT NULL
+        memory_map_consented_at: DATETIME(3)
+    }
+
+    TABLE(participant_pause_window, "PARTICIPANT_PAUSE_WINDOW\n(멈춤 구간)") {
+        PK(FK(outing_id: CHAR(36)))
+        PK(FK(person_id: VARCHAR(64)))
+        PK(paused_at: DATETIME(3))
+        --
+        resumed_at: DATETIME(3)
+    }
+
+    TABLE(outing_rest, "OUTING_REST\n(쉼)") {
+        PK(rest_id: VARCHAR(64))
+        --
+        FK(outing_id: CHAR(36)) NOT NULL
+        person_id: VARCHAR(64) NOT NULL
+        rest_stop_id: VARCHAR(64) NOT NULL
+        started_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(rest_alert, "REST_ALERT\n(쉬어가자 알림)") {
+        PK(alert_id: VARCHAR(64))
+        --
+        FK(outing_id: CHAR(36)) NOT NULL
+        rest_stop_id: VARCHAR(64) NOT NULL
+        target: VARCHAR(16) NOT NULL
+        status: VARCHAR(14) NOT NULL
+        decided_at: DATETIME(3) NOT NULL
+        acknowledged_at: DATETIME(3)
+        resent_at: DATETIME(3)
+    }
+
+    TABLE(rest_signal, "REST_SIGNAL\n('우리 쉼' 신호)") {
+        PK(signal_id: CHAR(36))
+        --
+        FK(outing_id: CHAR(36)) NOT NULL
+        pressed_at: DATETIME(3) NOT NULL
+        recorded_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(schedule_job, "SCHEDULE_JOB\n(예약 표)") {
+        PK(job_id: VARCHAR(64))
+        --
+        kind: VARCHAR(20) NOT NULL
+        outing_id: CHAR(36) NOT NULL
+        person_id: VARCHAR(64)
+        ref_id: VARCHAR(64)
+        due_at: DATETIME(3) NOT NULL
+        status: VARCHAR(10) NOT NULL
+        payload: JSON NOT NULL
+    }
+}
+
+package "위치 저장 칸(walk, 따로 된 계정 · 암호)" {
+    TABLE(location_point, "LOCATION_POINT\n(위치 점, 월 파티션)") {
+        PK(person_id: VARCHAR(64))
+        PK(seq: BIGINT)
+        PK(recorded_at: DATETIME(3))
+        --
+        outing_id: CHAR(36) NOT NULL
+        coord_cipher: VARBINARY(96) NOT NULL
+        accuracy_meters: DECIMAL(6,1) NOT NULL
+        active: BOOLEAN NOT NULL
+        excluded_from_judgement: BOOLEAN NOT NULL
+        expires_on: DATE NOT NULL
+    }
+
+    TABLE(location_audit, "LOCATION_AUDIT\n(위치정보 확인자료, 덧붙이기 전용)") {
+        PK(audit_seq: BIGINT)
+        PK(occurred_at: DATETIME(3))
+        --
+        outing_id: CHAR(36)
+        person_id: VARCHAR(64) NOT NULL
+        kind: VARCHAR(24) NOT NULL
+        detail: JSON NOT NULL
+        withdrawn_mark: BOOLEAN NOT NULL
+    }
+
+    TABLE(admin_action_log, "ADMIN_ACTION_LOG\n(운영자 조작 기록, 덧붙이기 전용)") {
+        PK(action_seq: BIGINT)
+        PK(acted_at: DATETIME(3))
+        --
+        operator_id: VARCHAR(64) NOT NULL
+        request_type: VARCHAR(32) NOT NULL
+        target_person_id: VARCHAR(64)
+        target_outing_id: CHAR(36)
+        base_date: DATE
+        rights_request_id: VARCHAR(64) NOT NULL
+    }
+}
+
+package "기록 묶음(record)" {
+    TABLE(outing_record, "OUTING_RECORD\n(나들이 기록)") {
+        PK(outing_id: CHAR(36))
+        --
+        couple_id: CHAR(36) NOT NULL
+        pseudonym_id: VARCHAR(64) NOT NULL
+        person_ids: JSON NOT NULL
+        course_id: CHAR(36) NOT NULL
+        course_name: VARCHAR(100)
+        outing_date: DATE NOT NULL
+        started_at: DATETIME(3) NOT NULL
+        ended_at: DATETIME(3) NOT NULL
+        .. MeasuredRecord ..
+        walked_minutes: INT
+        distance_meters: INT
+        rest_count: INT
+        --
+        finish_type: VARCHAR(12) NOT NULL
+        completed_to_end: BOOLEAN NOT NULL
+        location_visible_person_ids: JSON NOT NULL
+    }
+
+    TABLE(outing_review, "OUTING_REVIEW\n(후기)") {
+        PK(review_id: VARCHAR(64))
+        --
+        UNIQUE(FK(outing_id: CHAR(36))) NOT NULL
+        UNIQUE(writer_id: VARCHAR(64)) NOT NULL
+        recipient_id: VARCHAR(64) NOT NULL
+        message: VARCHAR(500) NOT NULL
+        rating: TINYINT
+        request_id: CHAR(36) NOT NULL
+        created_at: DATETIME(3) NOT NULL
+        updated_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(outing_photo, "OUTING_PHOTO\n(사진 키)") {
+        PK(FK(outing_id: CHAR(36)))
+        PK(photo_id: VARCHAR(64))
+        --
+        uploader_id: VARCHAR(64) NOT NULL
+        UNIQUE(photo_key: VARCHAR(160)) NOT NULL
+        size_bytes: INT NOT NULL
+        registered_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(survey_answer, "SURVEY_ANSWER\n(질문 답)") {
+        PK(FK(outing_id: CHAR(36)))
+        PK(person_id: VARCHAR(64))
+        --
+        skipped: BOOLEAN NOT NULL
+        walked_together_to_end: BOOLEAN
+        held_back: BOOLEAN
+        held_back_reason: VARCHAR(24)
+        satisfaction: TINYINT
+        answered_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(course_like, "COURSE_LIKE\n(코스 좋아요)") {
+        PK(person_id: VARCHAR(64))
+        PK(course_id: CHAR(36))
+        --
+        FK(outing_id: CHAR(36)) NOT NULL
+        liked_at: DATETIME(3) NOT NULL
+    }
+}
+
+package "응원포인트 묶음(cheerpoint)" {
+    TABLE(cheer, "CHEER\n(자녀 응원)") {
+        PK(cheer_id: VARCHAR(64))
+        --
+        UNIQUE(request_id: CHAR(36)) NOT NULL
+        couple_id: CHAR(36) NOT NULL
+        child_id: VARCHAR(64) NOT NULL
+        sender_title: VARCHAR(20) NOT NULL
+        recipient_parent_id: VARCHAR(64) NOT NULL
+        preset_phrase_id: VARCHAR(64)
+        message: VARCHAR(200)
+        status: VARCHAR(10) NOT NULL
+        opened_outing_id: CHAR(36)
+        opened_rest_id: VARCHAR(64)
+        opened_at: DATETIME(3)
+        points: INT
+    }
+
+    TABLE(point_entry, "POINT_ENTRY\n(포인트 통장 원장)") {
+        PK(entry_id: VARCHAR(64))
+        --
+        couple_id: CHAR(36) NOT NULL
+        outing_id: CHAR(36) NOT NULL
+        reason: VARCHAR(12) NOT NULL
+        UNIQUE(unique_key: VARCHAR(128)) NOT NULL
+        points: INT NOT NULL
+        capped: BOOLEAN NOT NULL
+        earned_at: DATETIME(3) NOT NULL
+    }
+
+    TABLE(point_summary, "POINT_SUMMARY\n(포인트 요약 표)") {
+        PK(couple_id: CHAR(36))
+        --
+        total_points: INT NOT NULL
+        updated_at: DATETIME(3) NOT NULL
+    }
+}
+
+package "공통" {
+    TABLE(outbox, "OUTBOX\n(아웃박스)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(64) NOT NULL
+        schema_version: INT NOT NULL
+        occurred_at: DATETIME(3) NOT NULL
+        channel: VARCHAR(16) NOT NULL
+        payload: JSON
+        status: VARCHAR(10) NOT NULL
+        attempt_count: INT NOT NULL
+        sent_at: DATETIME(3)
+        last_error: VARCHAR(500)
+        notification_id: VARCHAR(64) PERSISTENT
+        received_at: DATETIME(3)
+    }
+
+    TABLE(processed_event, "PROCESSED_EVENT\n(처리한 사건 번호)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(64) NOT NULL
+        processed_at: DATETIME(3) NOT NULL
+    }
+}
+
+' 관계(서비스 안, 같은 묶음 안에서만 FK)
+outing ||--|{ outing_participant : "참여"
+outing_participant ||--o{ participant_pause_window : "멈춤 구간"
+outing ||--o{ outing_rest : "쉼"
+outing ||--o{ rest_alert : "알림"
+outing ||--o{ rest_signal : "신호"
+
+outing_record ||--o{ outing_review : "후기"
+outing_record ||--o{ outing_photo : "사진 키"
+outing_record ||--o{ survey_answer : "질문 답"
+outing_record ||--o{ course_like : "좋아요"
+
+' FK 없는 논리 연결(점선): 묶음 경계 · 파티션 표 · 덧붙이기 전용 표
+outing .. location_point : "outing_id 값(FK 없음)"
+outing .. location_audit : "outing_id 값(FK 없음)"
+outing .. schedule_job : "outing_id 값(FK 없음)"
+outing .. outing_record : "WalkEnded · WalkStopped 안쪽 사건"
+outing .. cheer : "RestStarted 안쪽 사건"
+cheer .. point_entry : "CHILD_CHEER 적립"
+point_entry .. point_summary : "적립 때 함께 갱신"
+
+note bottom of outing
+  uk_outing_open_couple = (couple_id, open_flag)
+  open_flag는 진행 중(WAITING_PARTNER · WAITING_READY · IN_PROGRESS)이면 1, 끝나면 NULL.
+  NULL은 고유 키에서 겹쳐도 되므로 부부당 진행 중 나들이 1건만 허용
+end note
+
+note bottom of location_point
+  좌표는 coord_cipher(앱 암호화)로만 저장, 따로 된 DB 계정으로만 접근
+  RANGE(TO_DAYS(recorded_at)) 월 파티션, 매일 밤 expires_on 기준 묶음 삭제
+  expires_on 빈 값 금지: 저장 때 기록일 + 90일, 종료 · 추억 지도 동의 때 늘리기만 함
+end note
+@enduml

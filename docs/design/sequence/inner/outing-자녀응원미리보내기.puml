@@ -1,0 +1,76 @@
+@startuml
+!theme mono
+
+title outing - 자녀 응원 미리 보내기 (UFR-WALK-330)
+
+participant "자녀 문자 링크 웹(E)" as web
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 응원포인트 묶음" #DDDDDD
+participant "Router\n(cheer_router)" as router
+participant "CheerSendService" as svc
+participant "domain\n(응원 규칙)" as dom
+participant "CheerRepositoryPort\n(MariaDbCheerRepository)" as cheerp
+participant "ConfigPort\n(ConfigStoreReader)" as configp
+end box
+database "outing_db(E)" as db
+
+note over web, db
+  자녀는 앱 설치 없이 문자 링크 화면에서 보냄. 연결된 부모님이 없을 때의 연결 요청과
+  '수락한 분 · 아직 안 한 분' 나눠 보이기는 회원 서비스 몫(UFR-MEMB-100, 시나리오 1).
+  API Gateway가 링크 열쇠(72시간, 다른 휴대폰은 번호 재확인, NFR-S04)를 검증하고
+  클레임(자녀 번호 · 부부 번호 · 수락한 부모님 번호 목록)을 넘긴다고 가정함(외부 시퀀스 10과 같음).
+  나들이는 회원 DB를 읽지 않고 이 클레임만 씀
+end note
+
+== 응원 미리 보내기 ==
+
+web -> gw : POST 응원 보내기(받을 부모님 번호, 고른 문구 또는 한 줄, 보낸 사람 호칭, 요청 번호)
+gw -> router : 링크 열쇠 검증 뒤 전달(클레임: 자녀 번호 · 부부 번호 · 수락한 부모님 목록)
+activate router
+router -> router : 형식 검사(문구 길이 · 호칭 필수, 돈 · 선물 칸 없음)
+router -> svc : 응원 DTO + 링크 클레임
+activate svc
+svc -> dom : 받을 분 확인
+note right of dom
+  받을 부모님이 '수락한 부모님 목록'에 없으면 거절(미수락 부모님께는 보낼 수 없음)
+end note
+dom --> svc : 확인 결과
+alt 미수락 부모님
+  svc --> router : 보낼 수 없음
+  router --> gw : 403 "아직 연결을 수락하지 않으셨어요"
+else 수락한 부모님
+  svc -> cheerp : 그 부모님 앞 '다음 나들이에 열릴' 대기 응원 수 · 같은 요청 번호 조회
+  cheerp -> db : 받을 사람 번호 · 상태 '대기'인 응원 수, 요청 번호 조회
+  db --> cheerp : 결과
+  cheerp --> svc : 대기 응원 수 · 중복 여부
+  svc -> configp : 다음 나들이 응원 개수 한도(설정값)
+  configp --> svc : 한도
+  svc -> dom : 한도 판정
+  note right of dom
+    한도 −1 · 딱 → 저장, +1 → "다음 나들이에 열릴 응원이 가득 찼어요"
+  end note
+  dom --> svc : 저장 가능 여부
+  alt 같은 요청 번호 이미 있음
+    svc --> router : 이미 저장됨
+    router --> gw : 200 '응원 메시지가 저장됨'
+  else 한도 초과
+    svc --> router : 가득 참
+    router --> gw : 409 "다음 나들이에 열릴 응원이 가득 찼어요"
+  else 저장 가능
+    svc -> cheerp : 응원 저장(보낸 자녀 · 호칭 · 받을 부모님 · 문구, 상태: 대기)
+    cheerp -> db : 응원 행 추가(요청 번호 고유 키)
+    svc --> router : 저장됨
+    router --> gw : 201 '응원 메시지가 저장됨'
+  end
+end
+deactivate svc
+gw --> web : 응답(큰 글씨 화면, NFR-U06)
+deactivate router
+
+note over cheerp
+  저장된 응원은 다음 나들이의 쉼에서 열림(outing-쉼시작응원열림 2단계).
+  자녀 화면 응답에 부모님 위치 · 화장실 · 체력 0건(NFR-C06).
+  E-2(철회 · 탈퇴) 뒤 대기 응원은 보유 기간 규칙대로 정리(outing-위치기록삭제 2단계와 같은 사건)
+end note
+
+@enduml

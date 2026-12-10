@@ -1,0 +1,106 @@
+@startuml
+!theme mono
+
+title outing - 응답 없을 때 확인 · 중단 (UFR-WALK-120b 시나리오 2)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 걷기 묶음" #EEEEEE
+participant "Router\n(walk_router)" as router
+participant "Worker 진입점\n(ScheduleWorker)" as schedw
+participant "InactivityCheckService" as svc
+participant "domain\n(무응답 규칙)" as dom
+participant "OutingRepositoryPort\n(MariaDbOutingRepository)" as repo
+participant "SchedulePort\n(MariaDbScheduleTable)" as sched
+participant "LocationAuditPort\n(MariaDbLocationAuditLog)" as audit
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  잊고 귀가해도 확인한 뒤에만 끝냄(확인 없이 갑작스럽게 끝난 건수 0건, U8).
+  '움직임 없음 · 코스 밖' 판정은 휴대폰이 하고 위치 묶음에 '활동 표시'로 실어 보냄(Edge).
+  서버는 참여자별 '마지막 활동 시각'(움직임 · 코스 안 표시가 붙은 마지막 위치, 또는 마지막 응답)만 봄.
+  위치 보고 자체가 끊긴 경우도 같은 기준에 걸림. 기준 시간(예: 60분) · 질문 뒤 기다림은 설정 판 값
+end note
+
+== 1. 무응답 찾기(예약 작업자 주기 실행) ==
+
+loop 정해진 주기(설정값)
+  schedw -> svc : 무응답 검사 시작
+  activate svc
+  svc -> repo : 진행 중 나들이 가운데 마지막 활동 시각이 기준을 넘은 참여자 조회
+  repo -> db : 진행 중 · 미질문 참여자를 잠그며 조회(다른 작업자가 잡은 행은 건너뜀)
+  db --> repo : 대상 목록
+  repo --> svc : 대상 나들이 목록
+  loop 대상마다
+    svc -> dom : 질문 필요 판정
+    note right of dom
+      경계: 59분 질문 없음 · 60분 질문 · 61분 질문(기준 60분일 때).
+      이미 질문 중이면 다시 묻지 않음
+    end note
+    dom --> svc : 질문 대상
+    group 한 트랜잭션
+      svc -> repo : 참여자 상태 '확인 질문 중'
+      repo -> db : 참여자 행 수정
+      svc -> outbox : 두 분 휴대폰 "아직 걷고 계세요?" 푸시 사건 기록
+      outbox -> db : 아웃박스 행 추가
+      svc -> sched : 응답 기다림 예약 저장(질문 시각 + 기다림 시간)
+      sched -> db : 예약 표 행 추가(종류: 무응답 중단)
+    end
+  end
+  deactivate svc
+end
+
+== 2. "계속 걷고 있어요" 응답 ==
+
+-> gw : POST 계속 걷고 있어요(나들이 번호)
+gw -> router : 전달(클레임: 사람 번호)
+activate router
+router -> svc : 응답 DTO
+activate svc
+group 한 트랜잭션
+  svc -> repo : 참여자 상태 '진행 중' · 마지막 활동 시각 = 지금
+  repo -> db : 참여자 행 수정
+  svc -> sched : 무응답 중단 예약 취소
+  sched -> db : 예약 행 상태 '취소'
+end
+svc --> router : 계속 진행
+deactivate svc
+router --> gw : 200 걷는 화면 유지
+deactivate router
+
+== 3. 기다림이 끝나도 응답 없음 → 중단 ==
+
+schedw -> svc : 만기 '무응답 중단' 예약 처리
+activate svc
+svc -> sched : 만기 예약 가져오기(잠그며, 건너뛰기)
+sched -> db : 만기 · 대기 예약 조회
+db --> sched : 예약 목록
+sched --> svc : 예약 목록
+svc -> repo : 나들이 · 참여자 조회(잠금)
+repo -> db : 나들이 행 잠금 조회
+db --> repo : 나들이
+repo --> svc : 나들이 엔티티
+svc -> dom : 중단 처리(응답 없는 참여자만 '중단', 남은 참여자 없으면 나들이 닫음)
+dom --> svc : 갱신된 나들이
+group 한 트랜잭션
+  svc -> sched : 예약 상태 '처리됨'
+  sched -> db : 예약 행 수정
+  svc -> repo : 참여자 '중단' · 수집 멈춤 시각 저장(나들이 닫힘이면 '중단 종료')
+  repo -> db : 참여자 · 나들이 행 수정
+  svc -> audit : 확인자료 '수집 멈춤' 추가
+  audit -> db : 확인자료 칸에 덧붙이기
+  opt 나들이 닫힘
+    svc -> outbox : 서비스 안 사건 WalkStopped 기록(끝까지 여부: 아니오)
+    outbox -> db : 아웃박스 행 추가
+  end
+end
+deactivate svc
+
+note over outbox
+  WalkStopped 뒤 기록 자동 저장 · E-5 발행 · 위치 만료일 확정은 outing-나들이마치기 2 ~ 3단계와 같음.
+  중단 뒤 위치 수집 0건(NFR-C03). 결과 화면을 못 본 나들이의 통보 한 줄은 outing-나들이결과조회 2단계.
+  안내 문구에 '완주 실패' · '포기' 등 금지어 0건(PRD 14.4)
+end note
+
+@enduml

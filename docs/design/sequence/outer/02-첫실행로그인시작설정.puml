@@ -1,0 +1,152 @@
+@startuml 02-첫실행로그인시작설정
+!theme mono
+
+title 02. 앱 첫 연결 · 간편 핀 로그인 - 외부 시퀀스\n(UFR-MEMB-060 · 070 · 080 · 090)
+
+actor "부모님(각자)" as parent
+participant "부모님 앱(모바일)" as app
+participant "자녀 문자 링크 웹" as web
+participant "API Gateway" as gw
+participant "회원 서비스" as member
+database "member_db" as mdb
+queue "사건 주제" as topic
+queue "재계산 대기열" as rq
+participant "AI 추천 서비스" as ai
+box "외부 시스템" #FFFFFF
+  participant "문자 발송" as sms
+end box
+
+legend top left
+  실선(->): 동기 요청 · 점선(-->): 동기 응답
+  점선 열린 화살촉(-->>): 비동기(아웃박스 → 사건 주제 → 구독 대기열, 작업자 호출)
+  AI 추천 서비스는 화면 경로에 없음. 이 흐름에서는 E-1 사건을 받기만 함
+end legend
+
+autonumber
+
+parent -> app : 앱 아이콘으로 앱 실행
+
+alt 이 휴대폰에 계정 연결 · 간편 핀 설정이 끝남(다음 실행)
+  app --> parent : 간편 핀 입력 화면(앱 소개 생략)
+  parent -> app : 간편 핀 입력
+  app -> gw : 간편 핀 로그인 요청(기기 갱신 토큰, 핀)
+  gw -> gw : 기기 폐기 목록 확인 · 요청 횟수 제한
+  gw -> member : 로그인 요청 전달
+  member -> mdb : 기기 연결 · 핀 · 잠김 계수 조회
+  mdb --> member : 조회 결과
+  alt 핀 일치
+    member -> mdb : 잠김 계수 초기화
+    member --> gw : 짧은 접근 토큰 + 갱신 토큰(부부 번호 · 역할 클레임)
+    gw --> app : 로그인 성공
+    app --> parent : 메인으로 이동 → 03
+  else 핀 불일치
+    member -> mdb : 틀린 횟수 기록(5회 10분, 누적 10 · 15회 더 길게 잠김)
+    member --> gw : 실패 + 남은 횟수 또는 잠김 풀리는 시각
+    gw --> app : 로그인 실패
+    app --> parent : 다시 입력 안내(메인으로 가지 않음)
+  end
+
+else 첫 설치 · 재설치 · 다른 휴대폰(연결 필요)
+  == 앱 소개 (UFR-MEMB-060) ==
+  app --> parent : 앱 소개 3장("이 서비스는 의료 서비스가 아니에요" 고정 안내)
+  parent -> app : 넘기기 · [건너뛰기] · [닫기]
+  app --> parent : '시작하기' 화면
+
+  == 시작번호로 첫 연결 (UFR-MEMB-070) ==
+  parent -> app : 내 휴대폰 번호 · 개인별 시작번호 입력(문자 숫자 자동 채움)
+  app -> gw : 첫 연결 요청(휴대폰 번호, 시작번호, 기기 정보)
+  gw -> gw : 공개 경로 요청 횟수 제한
+  gw -> member : 첫 연결 요청 전달
+  member -> mdb : 시작번호 · 유효기간 · 사용 여부 · 잠김 계수 조회
+  mdb --> member : 조회 결과
+  alt 만료 · 이미 사용 · 5회 틀려 잠김
+    member --> gw : 재발급 안내 또는 잠김 풀리는 시각
+    gw --> app : 연결 실패
+    app --> parent : "자녀분께 시작번호를 다시 받아 주세요" · 전화 문의 안내
+  else 번호 또는 시작번호 불일치
+    member -> mdb : 틀린 횟수 기록
+    member --> gw : 불일치
+    gw --> app : 연결 실패
+    app --> parent : "문자에 적힌 번호를 다시 확인해 주세요"
+  else 일치
+    member --> gw : 연결 준비 완료 + 동의 단계용 짧은 토큰
+    gw --> app : 연결 준비 완료
+
+    == 각자 직접 동의 · 본인 정보 확인 (UFR-MEMB-080) ==
+    app -> gw : 동의 화면 자료 요청(동의 단계 토큰)
+    gw -> member : 요청 전달
+    member -> mdb : 약관 · 동의 판, 자녀가 준비한 본인 정보(본인 것만) 조회
+    mdb --> member : 조회 결과
+    member --> gw : 동의 항목(일반 · 체력 구분) + 본인 걸음 빠르기 · 연령대 · 부부 닉네임
+    gw --> app : 동의 화면 자료
+    app --> parent : 개인정보 동의 · 체력 정보 동의(따로), 본인 정보 '맞아요 / 고칠게요'
+    alt '고칠게요'
+      parent -> app : 본인 걸음 빠르기 · 연령대 · 닉네임 고치기(배우자 정보는 안 보임)
+      app --> parent : 고친 정보 다시 확인(닉네임 10자 규칙)
+    end
+    parent -> app : 동의 여부 선택
+    app -> gw : 동의 결과 · 본인 정보 확인 결과 저장 요청
+    gw -> member : 저장 요청 전달
+    alt 필요한 동의를 마침
+      member -> mdb : 동의 기록(동의한 사람 · 시각 · 동의 판, 일반 · 체력 따로) + 고친 정보 저장
+      member --> gw : 동의 완료
+      gw --> app : 동의 완료
+      app --> parent : 간편 핀 정하기 안내
+      parent -> app : 간편 핀 입력(6자리 권장)
+      app -> gw : 간편 핀 설정 · 기기 연결 완료 요청
+      gw -> member : 요청 전달
+      member -> mdb : 기기 연결 완료 · 시작번호 폐기 · 앞 휴대폰 연결 끊기\n+ 준비된 부부 연결 · 시작 설정 적용\n+ 아웃박스(E-1 CoupleProfileChanged, 시작 소식 문자)
+      mdb --> member : 저장 완료
+      member --> gw : 접근 토큰 + 기기에 묶인 갱신 토큰
+      gw --> app : 첫 로그인 완료
+      app --> parent : 메인으로 이동 → 03
+      alt 배우자가 아직 체력 정보 동의 전
+        member -> member : 약한 쪽 체력 단계 = 가장 보수적인 단계(S-1 폴백과 같은 값)\n(배우자 임시 정보는 쓰지 않음)
+      else 배우자도 동의를 마침(나중에 동의한 분의 동의 때)
+        member -> member : 약한 쪽 체력 단계 = 두 분 중 낮은 단계
+      end
+      member -->> topic : [사건 E-1] CoupleProfileChanged\n(가명 번호, 약한 쪽 체력 단계, 연령대, 추천 지역, 동의 판, 프로필 판 번호)
+      topic -->> rq : AI 추천 구독 대기열로 전달
+      rq -->> ai : 그 부부 추천 계산 요청 적재\n(사건 ID로 중복 제거 · 프로필 판 번호로 순서 판단. 계산 · 결과 전달은 03 참조)
+      note right of member
+        [결정 H2] 배우자가 아직 동의 전이면 약한 쪽 체력 단계를
+        가장 보수적인 단계로 계산해 E-1을 보냄.
+        배우자가 동의하면 프로필 판 번호를 올려 E-1을 다시 발행함
+        (센 쪽만 동의해도 약한 쪽 기준 추천이 무너지지 않게)
+      end note
+      opt 그 부모님이 자녀 연결 수락 · 시작 알림 공개를 모두 허용함(UFR-MEMB-050, 핀 설정 완료 때 한 번만 판단)
+        member -->> sms : 자녀에게 "부모님이 시작하셨어요" 문자 발송 요청
+      end
+    else 필요한 동의를 하지 않음
+      member --> gw : 동의 필요 이유 안내
+      gw --> app : 동의 미완료
+      app --> parent : 왜 필요한지 쉬운 말로 안내(메인으로 가지 않음)
+    else 동의하지 않겠다고 밝힘
+      member -> mdb : 그 부모님 임시 정보(번호 · 연령대 · 체력) 바로 삭제 + 삭제 기록
+      member --> gw : 처리 완료(자녀에게는 "아직 시작하지 않으셨어요"만 보임)
+      gw --> app : 처리 결과
+    end
+  end
+end
+
+== 잃어버린 휴대폰 연결 끊기 (UFR-MEMB-090) ==
+alt 배우자 앱에서 끊기
+  parent -> app : 잃어버린 휴대폰 [연결 끊기]
+  app -> gw : 기기 연결 끊기 요청(부모님 토큰, 끊을 기기)
+else 자녀 문자 링크 화면에서 끊기
+  web -> gw : 기기 연결 끊기 요청(자녀 링크 열쇠, 끊을 기기)
+  note right of web : 자녀는 연결을 수락받은 부모님 휴대폰만 끊을 수 있음
+end
+gw -> gw : 토큰 · 링크 열쇠 검증
+gw -> member : 끊기 요청 전달
+member -> mdb : 기기 연결 해제 · 갱신 토큰 폐기 기록
+member --> gw : 끊기 완료 + 기기 폐기 목록 반영(1분 안)
+gw --> app : 끊기 결과(자녀 링크 화면에서 요청했으면 그 화면으로)
+note over gw
+  끊긴 휴대폰의 다음 요청(메인 · 기록 · 위치)은
+  API Gateway 기기 폐기 목록에서 막힘(401). 걷는 중이면 위치 수집도 멈춤.
+  끊긴 휴대폰은 다음 실행 때 휴대폰 안 위치 대기열 · 내려받은 길 정보를 지우고,
+  새 휴대폰은 시작번호 첫 연결 절차로 다시 연결함
+end note
+
+@enduml

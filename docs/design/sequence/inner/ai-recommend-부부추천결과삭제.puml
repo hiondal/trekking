@@ -1,0 +1,104 @@
+@startuml
+!theme mono
+
+title ai-recommend - 부부 추천 결과 삭제(동의 철회 · 탈퇴)
+
+' 관련 스토리: UFR-MEMB-130('내 정보' 그만두기 · 탈퇴), AFR-MEMB-010(권리 요청 삭제 · 처리정지), NFR-C03, NFR-C07
+' 근거: docs/design/logical-architecture.md 사건 E-2 · E-8, '경계 — 입력 데이터와 민감 정보 규칙'
+' 화살표: 동기 호출 ->, 비동기 보내기 -->>, 응답 -->
+
+queue "재계산 대기열(E)" as rq
+participant "EventConsumer\n(presentation 작업자 진입점)" as cons
+participant "AIService\n(application)" as svc
+participant "ProcessedEventPort\n(SqlProcessedEventRepository)" as pep
+participant "RecommendRepositoryPort\n(SqlRecommendRepository)" as repo
+participant "OutboxPort\n(SqlOutboxRepository)" as outbox
+participant "RecomputeQueuePort\n(BrokerRecomputeQueue)" as rqp
+database "ai_recommend_db(E)" as db
+
+note over rq, db
+  회원 서비스가 동의 철회 · 탈퇴 때 E-2 CoupleConsentWithdrawn을 발행함(코스 · 나들이도 함께 구독).
+  AI 추천 서비스는 철회 종류별로 처리 범위를 나눔(DA-13). 전부 삭제 갈래만 E-8을 내보내 코스 추천 사본도 지우게 함.
+  이유 문장 표는 조합 키(코스 · 날씨 구간 · 단계 · 계절)라 부부 정보가 없어 지우지 않음
+end note
+
+rq -->> cons : E-2 전달(사건 번호, 가명 번호, 철회 · 탈퇴 구분, 동의 판)
+activate cons
+cons -> svc : 부부 결과 삭제 요청(사건 DTO)
+activate svc
+svc -> pep : 이 사건 번호를 처리한 적 있는지 확인
+activate pep
+pep -> db : 처리한 사건 번호 표에서 사건 번호 조회
+db --> pep : 조회 결과
+pep --> svc : 처리 여부
+deactivate pep
+
+alt 이미 처리한 사건
+  svc --> cons : 건너뜀
+else 처음 받은 사건
+  svc -> svc : 처리 범위 판정(recommend_rules.decide_withdrawal_scope, DA-13)
+  alt ALL — 탈퇴 · 삭제 요청 · 처리정지 · 체력 동의 철회
+    group 한 트랜잭션
+      svc -> repo : 그 부부 데이터 삭제(가명 번호)
+      activate repo
+      repo -> db : 부부 입력 표에서 가명 번호 행 삭제
+      repo -> db : 걷기 이력 표에서 가명 번호 행 삭제
+      repo -> db : 결과 표에서 가명 번호의 모든 지역 결과 삭제
+      repo -> db : 비교 묶음 배정 표에서 가명 번호 행 삭제
+      repo -> db : 철회 기록 표에 (가명 번호, 철회한 동의 판) 저장
+      repo --> svc : 삭제 건수
+      deactivate repo
+      note right of repo
+        철회 기록은 늦게 도착한 옛 E-1을 걸러 내기 위한 것으로
+        가명 번호 · 동의 판 외 다른 값은 남기지 않음.
+        E-2 동의 판은 철회 순서 판단용(확정). 프로필 순서는 E-1 프로필 판 번호로 따로 판단
+      end note
+      svc -> outbox : E-8 RecommendationDeleted 적기
+      activate outbox
+      outbox -> db : 아웃박스 표에 사건 저장(사건 번호, 가명 번호)
+      deactivate outbox
+      svc -> pep : 사건 번호 처리 완료 기록
+      activate pep
+      pep -> db : 처리한 사건 번호 표에 사건 번호 저장
+      deactivate pep
+    end
+  else WALK_HISTORY — 위치 동의 철회
+    group 한 트랜잭션
+      svc -> repo : 그 부부 걷기 이력만 삭제(가명 번호)
+      activate repo
+      repo -> db : 걷기 이력 표에서 가명 번호 행 삭제
+      repo -> db : 부부 입력 표의 이력 판 + 1
+      repo --> svc : 삭제 건수
+      deactivate repo
+      svc -> pep : 사건 번호 처리 완료 기록
+      activate pep
+      pep -> db : 처리한 사건 번호 표에 사건 번호 저장
+      deactivate pep
+    end
+    svc -> rqp : 그 부부 지역별 재계산 작업 넣기(가명 번호)
+    note right of rqp
+      걷기 이력은 개인위치정보로 볼 여지가 커서 위치 동의 철회 때 지체 없이 파기
+      (인사이트 법률 검토, 위치정보법 제24조제4항). 부부 입력 · 결과 · 비교 묶음은 유지,
+      철회 기록 · E-8 없음(체력 동의가 살아 있는 부부의 추천이 멈추지 않게 함).
+      이력 판 + 1로 재계산이 같은 입력으로 보여 건너뛰지 않게 함
+    end note
+  else NONE — 선택 동의 철회
+    svc -> pep : 사건 번호 처리 완료 기록(데이터 변경 없음)
+    activate pep
+    pep -> db : 처리한 사건 번호 표에 사건 번호 저장
+    deactivate pep
+  end
+  svc --> cons : 처리 완료
+end
+deactivate svc
+cons -->> rq : 처리 완료 알림(ack)
+deactivate cons
+
+note over rq, db
+  이미 대기열에 들어가 있던 그 부부의 재계산 작업은 꺼낼 때 '부부 입력 없음'으로 끝남
+  (부부 추천 순위 계산 시나리오). 결과 저장 직전에도 부부 입력을 다시 확인해 철회 뒤 E-7 발행 0건.
+  E-8은 아웃박스 중계로 사건 주제에 나가고, 코스 서비스가 그 부부 추천 사본을 지움(NFR-C03).
+  코스 쪽에서 E-8보다 늦게 온 옛 E-7을 막는 처리는 코스 서비스 내부 시퀀스 몫
+end note
+
+@enduml

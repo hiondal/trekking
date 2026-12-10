@@ -1,0 +1,185 @@
+@startuml
+!theme mono
+
+title ai-recommend - RAG 색인 만들기 · 게시 (인덱서 배치)
+
+' 관련 스토리: UFR-CRSE-030b(이유 문장 미리 만들기), NFR-C08(LLM에 보내는 근거는 공개 · 운영 문서 조각만), NFR-D01(출처 표시)
+' 근거: .temp/design/rag-design-draft.md(RAG 설계 초안), rag-indexing-retrieval.md 4장 인덱싱 파이프라인,
+'       .temp/design/rag-source-review.md(원천 검토: 라이선스 관문 · 메타데이터)
+' 사용자 결정으로 변경(2026-12-11): 이유 문장에 RAG 적용. 이 흐름은 API · 작업자와 분리된 배치 명령
+' 화살표: 동기 호출 ->, 비동기 보내기 -->>, 응답 -->
+
+actor "운영자 · 배포 Job(E)" as op
+participant "rag_index_cli\n(presentation 배치 진입점)" as cli
+participant "RagIndexService\n(application)" as svc
+participant "DocumentIndexerPort\n(RagIndexer)" as idx
+participant "rag_rules\n(domain 규칙)" as ragrules
+participant "rag_loader · rag_chunker\n(infrastructure 모듈)" as prep
+participant "RagEmbeddings\n(infrastructure)" as embd
+participant "RagStore\n(infrastructure)" as store
+participant "SentenceRepositoryPort\n(MariaDbSentenceRepository)" as srepo
+participant "RecomputeQueuePort\n(BrokerRecomputeQueue)" as rqp
+database "rag-source(E)\nsources.yaml · 원본" as src
+database "rag-index 볼륨(E)\n세대 · 포인터" as ridx
+participant "임베딩 API(E)" as emb
+database "ai_recommend_db(E)" as db
+queue "재계산 대기열(E)" as rq
+
+note over op, rq
+  실행: python -m app.presentation.rag_index_cli [--full] [--dry-run]
+  배포 후 1회 · 원본 갱신 때 · 매주 정기. 서버 · 작업자 기동 때 색인하지 않음.
+  벡터 색인과 BM25 색인은 같은 청크 집합으로 만들고 둘 다 검증된 뒤 한 번에 게시
+end note
+
+op -> cli : 색인 실행(--full · --dry-run 선택)
+activate cli
+cli -> svc : 색인 · 게시 요청(full, dry_run)
+activate svc
+svc -> idx : 전체 색인(full, dry_run)
+activate idx
+
+== 원천 확인 ==
+
+idx -> store : 활성 세대 manifest · 청크 읽기
+activate store
+store -> ridx : 포인터 → 활성 세대 폴더
+ridx --> store : manifest(문서별 지문 · 청크 ID · 임베딩 설정), chunks.jsonl(없으면 빈 값)
+store --> idx : 이전 manifest · 청크
+deactivate store
+idx -> src : sources.yaml · 사용자 사전(dictionary.yaml) 읽기
+src --> idx : 문서 목록(파일 · 확보 방법 · 라이선스 · 출처 · doc_type · 등급 · 범위 키)
+
+loop sources.yaml 문서마다
+  idx -> ragrules : 라이선스 관문(license)
+  activate ragrules
+  ragrules --> idx : 색인 가능 여부
+  deactivate ragrules
+  note right of ragrules
+    공공누리 0 · 1유형 · AI유형 · '이용허락범위 제한 없음' · 자체 저작물만 통과.
+    3 · 4유형 · 미확인은 제외(요약 · 재서술이 '변경'에 해당할 소지, 원천 검토)
+  end note
+  alt 라이선스 제외
+    idx -> idx : 이 문서 건너뜀, 요약에 '라이선스 제외' 기록
+  else 색인 가능
+    idx -> src : 원본 파일 SHA-256 지문 계산
+    src --> idx : 지문
+    alt 지문 · 처리 정책 · 문서 프로필 같음, --full 아님
+      idx -> idx : 이전 세대 청크 재사용(로드 ~ 청킹 생략)
+    else 변경 · 신규
+      idx -> prep : 문서 로드(JSON 서술 필드 · Markdown/텍스트, PDF는 pdfplumber)
+      activate prep
+      prep -> src : 원본 읽기
+      src --> prep : 원문
+      alt 추출된 텍스트 없음
+        prep --> idx : 오류(OCR 필요)
+        idx --> svc : 색인 실패(포인터 유지)
+        svc --> cli : 실패
+        cli --> op : 종료 코드 1, 실패 사유
+      else 텍스트 있음
+        prep -> prep : 정제(반복 머리말 · 꼬리말, 쪽 번호, 사진 캡션 제거)
+        prep -> prep : 가명처리(전화 · 이메일 · 확인자 이름 → 유형 토큰)
+        prep -> prep : 청킹(1순위: 코스 · 길 · 조항 · 확인 항목 단위, 512 · 128 토큰)
+        prep -> prep : 메타데이터(source · doc_type · access_level · license · source_url ·\nattribution · collected_at · scope_key · page · section · chunk_id · text_hash)
+        prep --> idx : 청크 목록
+      end
+      deactivate prep
+    end
+  end
+end
+idx -> idx : manifest에는 있으나 파일 없는 문서 = 삭제로 표시
+
+alt --dry-run
+  idx --> svc : 변경 판정 요약(바뀐 문서 · 삭제 · 라이선스 제외), 게시 없음
+else 바뀐 문서 · 삭제 없음, 임베딩 설정 같음
+  idx --> svc : 요약(no-op), 게시 없음
+else 새 세대 만들기
+
+  == 임베딩(같은 본문 벡터 재사용) ==
+
+  idx -> store : 활성 세대에서 text_hash별 벡터 읽기(임베딩 설정이 같을 때만)
+  activate store
+  store -> ridx : Chroma 벡터 · 메타데이터 읽기
+  ridx --> store : 벡터
+  store --> idx : 재사용 벡터
+  deactivate store
+  loop 새로 임베딩할 청크 64개 묶음마다
+    idx -> embd : 문서 임베딩(본문 목록)
+    activate embd
+    embd -> emb : 임베딩 요청(모델 · 차원 설정값)
+    alt 성공
+      emb --> embd : 벡터 목록
+      embd --> idx : 벡터 목록
+    else 재시도 뒤에도 실패
+      emb --> embd : 오류
+      embd --> idx : 오류
+      idx --> svc : 색인 실패(일부만 임베딩된 세대는 게시하지 않음, 포인터 유지)
+      svc --> cli : 실패
+      cli --> op : 종료 코드 1
+    end
+    deactivate embd
+  end
+
+  == 적재 · 검증 · 게시 ==
+
+  idx -> idx : BM25 토큰 만들기(Kiwi + 사용자 사전: 코스 · 길 · 산 · 숲길 · 시설 이름, 질문과 같은 토크나이저)
+  idx -> store : 새 세대 쓰기(청크, 벡터, 토큰, manifest, 범위 표)
+  activate store
+  store -> ridx : 새 세대 폴더 만들기(g-날짜-시각)
+  store -> ridx : Chroma 컬렉션 upsert(코사인 HNSW, 64개씩, 메타데이터 스칼라만)
+  store -> ridx : BM25 색인 저장(bm25s lucene, k1 1.5 · b 0.75)
+  store -> ridx : chunks.jsonl · manifest.json · scope_map.json 저장
+  store --> idx : 저장 완료
+  deactivate store
+  idx -> store : 새 세대 검증(기대 차원)
+  activate store
+  store -> ridx : 벡터 ID · BM25 문서 수 · 청크 목록 · 차원 읽기
+  ridx --> store : 값
+  store --> idx : 오류 목록(벡터 ID = 청크 ID = BM25 문서 수, 차원 일치, 청크 1개 이상)
+  deactivate store
+  alt 검증 실패
+    idx --> svc : 색인 실패(게시 중단, 포인터는 이전 세대 유지)
+    svc --> cli : 실패
+    cli --> op : 종료 코드 1, 검증 오류
+  else 통과
+    idx -> store : 게시(새 세대)
+    activate store
+    store -> ridx : 임시 파일에 포인터 쓰고 os.replace로 교체(원자적)
+    store -> ridx : 보관 3세대를 넘는 옛 세대 삭제
+    deactivate store
+    idx --> svc : 요약(바뀐 문서 · 삭제 · 라이선스 제외 · 청크 수 · 새 임베딩 수 · 게시 세대 · 바뀐 코스 번호 · 공통 문서 변경 여부)
+  end
+end
+deactivate idx
+
+== 영향 받은 이유 문장 다시 만들기 ==
+
+opt 새 세대 게시됨
+  svc -> srepo : 다시 볼 조합 키 조회(바뀐 코스 번호 목록, 공통 문서 변경 여부)
+  activate srepo
+  srepo -> db : 이유 문장 표 · 후보 표에서 해당 코스(공통 문서가 바뀌면 전체) 조합 키 조회
+  db --> srepo : 조합 키 목록
+  srepo --> svc : 조합 키 목록
+  deactivate srepo
+  loop 조합 키마다
+    svc -> rqp : 문장 만들기 작업 넣기(조합 키)
+    activate rqp
+    rqp -->> rq : 작업 보내기(종류: 문장 만들기)
+    deactivate rqp
+  end
+  note right of rqp
+    작업자는 작업마다 근거를 다시 찾아 입력 지문(근거 지문 포함)을 비교함.
+    근거가 그대로면 재사용(LLM 0회), 바뀐 조합만 다시 만듦('이유 문장 만들기' 참조).
+    작업은 조합 키 단위 멱등이라 인덱서를 두 번 돌려도 결과가 같음
+  end note
+end
+svc --> cli : 요약 + 넣은 작업 수
+deactivate svc
+cli --> op : JSON 요약 출력, 종료 코드 0
+deactivate cli
+
+note over op, rq
+  작업자(RagRetriever)는 문장 작업마다 포인터를 확인해 세대가 바뀌면 새 세대를 다시 엶.
+  색인 중에는 이전 세대로 검색하므로 문장 만들기는 멈추지 않음
+end note
+
+@enduml

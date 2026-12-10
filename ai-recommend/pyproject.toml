@@ -1,0 +1,47 @@
+[project]
+name = "ai-recommend-service"
+version = "0.1.0"
+description = "쉬엄쉬엄 AI 추천 서비스: 규칙 점수 순위 + 근거(RAG) 기반 이유 문장"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi>=0.167",
+    "uvicorn[standard]>=0.56",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2.1",
+    "pymysql>=1.2",
+    "cryptography>=51",
+    "boto3>=1.44",
+    "httpx>=0.29",
+    "pyjwt>=2.15",
+    "tenacity>=9.2",
+    "structlog>=26.1",
+    "pyyaml>=6.0",
+    "groq",
+    "openai",
+    "chromadb>=1.5,<1.6",
+    "bm25s>=0.3,<0.4",
+    "kiwipiepy>=0.25,<0.26",
+    "langchain-text-splitters",
+    "tiktoken",
+    "alembic>=1.20",
+    "pdfplumber>=0.11",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "pytest-cov>=7.1",
+    "ruff>=0.17",
+    "mypy>=2.4",
+    "import-linter>=2.17",
+    "moto[server]>=5.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120

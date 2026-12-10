@@ -1,0 +1,101 @@
+@startuml
+!theme mono
+
+title member - 기기 연결 끊기 (UFR-MEMB-090)
+
+participant "API Gateway(E)" as gw
+participant "Router\n(device_router)" as router
+participant "DeviceService" as svc
+participant "CoupleRepositoryPort\n(MariaDbCoupleRepository)" as couple
+participant "ChildRepositoryPort\n(MariaDbChildRepository)" as child
+participant "DeviceRepositoryPort\n(MariaDbDeviceRepository)" as device
+participant "RevocationListPort\n(GatewayRevocationAdapter)" as revoke
+participant "AuditLogRepositoryPort\n(MariaDbAuditLogRepository)" as audit
+database "member_db(E)" as db
+participant "API Gateway 폐기 목록(E)" as gwlist
+
+note over gw, router
+  배우자 부모님 앱(부모님 토큰) 또는 자녀 문자 링크 웹(자녀 링크 열쇠) 요청.
+  API Gateway가 토큰을 검증하고 사람 번호 · 역할 클레임만 넘김
+end note
+
+== 1. 끊을 수 있는 휴대폰 보기 ==
+[-> gw : 연결된 휴대폰 목록 요청
+activate gw
+gw -> router : 요청 전달(요청한 사람 번호 · 역할)
+activate router
+router -> svc : 끊을 수 있는 기기 조회
+activate svc
+alt 부모님(배우자)
+  svc -> couple : 같은 부부의 배우자 조회
+  activate couple
+  couple -> db : 부부 표 · 사람 표 조회
+  db --> couple : 배우자
+  couple --> svc : 배우자
+  deactivate couple
+else 자녀
+  svc -> child : 연결 수락받은 부모님 조회
+  activate child
+  child -> db : 자녀 연결 표에서 '수락' 행만 조회
+  db --> child : 수락한 부모님
+  child --> svc : 수락한 부모님
+  deactivate child
+end
+svc -> device : 대상 사람들의 연결된 기기 조회
+activate device
+device -> db : 기기 표 조회
+db --> device : 기기 목록(기기 이름, 마지막 사용일)
+device --> svc : 기기 목록
+deactivate device
+svc --> router : 끊을 수 있는 기기 목록
+deactivate svc
+router --> gw : 200 기기 목록
+deactivate router
+[<-- gw : 휴대폰마다 [연결 끊기]
+deactivate gw
+
+== 2. 연결 끊기 ==
+[-> gw : 연결 끊기 요청(기기 번호)
+activate gw
+gw -> router : 요청 전달(요청한 사람 번호 · 역할)
+activate router
+router -> svc : 기기 연결 끊기(요청한 사람, 기기 번호)
+activate svc
+svc -> svc : 끊기 권한 판단(domain 규칙)\n- 배우자: 같은 부부의 기기\n- 자녀: 연결을 수락받은 부모님 기기만
+alt 권한 없음
+  svc --> router : 권한 없음
+  router --> gw : 403 권한 없음
+  [<-- gw : 끊을 수 없음 안내
+else 권한 있음
+  svc -> device : 기기 상태 '끊김', 갱신 토큰 폐기
+  activate device
+  device -> db : 기기 표 수정
+  deactivate device
+  svc -> revoke : 기기 번호를 폐기 목록에 등록
+  activate revoke
+  revoke -> gwlist : 폐기 목록 반영
+  gwlist --> revoke : 반영 결과
+  deactivate revoke
+  note right of revoke
+    1분 안 반영(NFR-S08). 이후 그 기기 접근 토큰은 API Gateway에서 막힘.
+    걷는 중이면 그 기기의 위치 묶음도 Gateway에서 막혀 수집이 멈춤
+    (나들이 서비스 호출 없음)
+  end note
+  svc -> audit : 끊기 기록(요청한 사람 · 끊긴 기기 · 시각, 반영 시간 측정용)
+  activate audit
+  audit -> db : 감사 기록 표에 추가
+  deactivate audit
+  svc --> router : 끊기 완료
+  router --> gw : 200 끊기 완료
+  [<-- gw : "연결을 끊었어요. 새 휴대폰은 시작번호로 다시 연결해 주세요"
+end
+note over gw, svc
+  끊긴 휴대폰이 다음에 켜져 서버에 요청하면 401 연결 끊김을 받고,
+  앱이 휴대폰 안 위치 대기열 · 내려받은 길 정보를 지움.
+  새 휴대폰은 member-휴대폰첫연결 절차로 다시 연결함
+end note
+deactivate svc
+deactivate router
+deactivate gw
+
+@enduml

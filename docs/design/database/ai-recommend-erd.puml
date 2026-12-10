@@ -1,0 +1,223 @@
+@startuml
+!theme mono
+
+title AI 추천 서비스(ai-recommend) - Entity Relationship Diagram (ai_recommend_db, MariaDB 11.4)
+
+' 근거: docs/design/class/ai-recommend.puml, docs/design/class/common-base.puml
+' 서비스 간 FK 없음. 코스 번호 · 나들이 번호 · 가명 번호는 다른 서비스 발급 값(참조 무결성은 사건으로 맞춤)
+' UUID 칸 CHAR(36)은 CHARACTER SET ascii(4개 서비스 같은 형식). RAG 색인(Chroma · BM25)은 DB 밖 rag-index 볼륨
+
+!define TABLE(name,desc) class name as "desc" << (T,#FFAAAA) >>
+!define PK(x) <b>x</b>
+!define FK(x) <i>x</i>
+!define UNIQUE(x) <u>x</u>
+
+hide methods
+hide stereotypes
+
+package "부부 입력 (가명 번호만)" {
+    TABLE(couple_input, "COUPLE_INPUT\n(부부 순위 입력)") {
+        PK(pseudonym_id: VARCHAR(64))
+        --
+        weaker_fitness_level: TINYINT NOT NULL
+        age_band: VARCHAR(20) NOT NULL
+        region_code: VARCHAR(40)
+        consent_version: INT NOT NULL
+        profile_version: INT NOT NULL
+        history_version: INT NOT NULL
+        --
+        created_at: DATETIME(6)
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(consent_withdrawal, "CONSENT_WITHDRAWAL\n(철회 기록)") {
+        PK(pseudonym_id: VARCHAR(64))
+        --
+        withdrawn_consent_version: INT NOT NULL
+        withdrawn_at: DATETIME(6) NOT NULL
+    }
+
+    TABLE(walk_record, "WALK_RECORD\n(걷기 이력)") {
+        PK(outing_id: CHAR(36))
+        --
+        FK(pseudonym_id: VARCHAR(64)) NOT NULL
+        course_id: CHAR(36) NOT NULL
+        completed_to_end: BOOLEAN
+        rest_count: SMALLINT
+        liked: BOOLEAN NOT NULL
+        --
+        recorded_at: DATETIME(6)
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(comparison_group_assignment, "COMPARISON_GROUP_ASSIGNMENT\n(비교 묶음 배정)") {
+        PK(FK(pseudonym_id: VARCHAR(64)))
+        --
+        in_comparison_group: BOOLEAN NOT NULL
+        assigned_at: DATETIME(6)
+    }
+}
+
+package "지역 입력 (코스 사건 사본)" {
+    TABLE(course_candidate, "COURSE_CANDIDATE\n(지역별 후보 코스)") {
+        PK(region_code: VARCHAR(40))
+        PK(course_id: CHAR(36))
+        --
+        distance_km: DECIMAL(6,2)
+        standard_walk_minutes: SMALLINT
+        ascent_level: VARCHAR(20)
+        stair_level: VARCHAR(20)
+        shelter_count: SMALLINT NOT NULL
+        average_shelter_interval_minutes: DECIMAL(6,1)
+        max_shelter_interval_minutes: SMALLINT
+        last_checked_date: DATE
+        facility_names: JSON NOT NULL
+        --
+        received_at: DATETIME(6)
+    }
+
+    TABLE(region_weather_band, "REGION_WEATHER_BAND\n(지역 단위 표: 날씨 구간 · 후보 판)") {
+        PK(region_code: VARCHAR(40))
+        --
+        weather_band: ENUM
+        season: ENUM
+        base_time: DATETIME(6)
+        candidate_version: INT NOT NULL
+        updated_at: DATETIME(6)
+    }
+}
+
+package "결과 (Materialized View 원본)" {
+    TABLE(recommendation_result, "RECOMMENDATION_RESULT\n(부부 · 지역별 순위 결과)") {
+        PK(FK(pseudonym_id: VARCHAR(64)))
+        PK(region_code: VARCHAR(40))
+        --
+        .. 재계산 멱등 키 (UK) ..
+        UNIQUE(profile_version: INT) NOT NULL
+        UNIQUE(candidate_version: INT) NOT NULL
+        UNIQUE(weather_band_at: DATETIME(6)) NOT NULL
+        UNIQUE(history_version: INT) NOT NULL
+        --
+        weight_version: VARCHAR(40) NOT NULL
+        computed_at: DATETIME(6) NOT NULL
+    }
+
+    TABLE(ranked_course, "RANKED_COURSE\n(결과 안 순위)") {
+        PK(FK(pseudonym_id: VARCHAR(64)))
+        PK(FK(region_code: VARCHAR(40)))
+        PK(rank_no: SMALLINT)
+        --
+        UNIQUE(course_id: CHAR(36)) NOT NULL
+        score: DECIMAL(5,4) NOT NULL
+        .. 문장 조합 키 ..
+        weather_band: ENUM NOT NULL
+        stage: TINYINT NOT NULL
+        season: ENUM NOT NULL
+        --
+        sentence_type: ENUM NOT NULL
+    }
+}
+
+package "AI 문장 · 사용량" {
+    TABLE(reason_sentence, "REASON_SENTENCE\n(이유 문장 = AI 응답 재사용 저장소)") {
+        PK(course_id: CHAR(36))
+        PK(weather_band: ENUM)
+        PK(stage: TINYINT)
+        PK(season: ENUM)
+        --
+        sentence: VARCHAR(80)
+        sentence_type: ENUM NOT NULL
+        template_reason: ENUM
+        input_fingerprint: CHAR(64) NOT NULL
+        .. RAG 근거 추적 ..
+        evidence_chunk_id: VARCHAR(120)
+        evidence_quote: VARCHAR(100)
+        evidence_source: VARCHAR(200)
+        evidence_fingerprint: CHAR(64)
+        rag_generation: VARCHAR(40)
+        prompt_version: VARCHAR(40)
+        --
+        generated_at: DATETIME(6) NOT NULL
+        updated_at: DATETIME(6)
+    }
+
+    TABLE(llm_usage_monthly, "LLM_USAGE_MONTHLY\n(월 LLM 사용량)") {
+        PK(month: CHAR(7))
+        --
+        call_count: INT NOT NULL
+        prompt_tokens: BIGINT NOT NULL
+        completion_tokens: BIGINT NOT NULL
+        cost_usd: DECIMAL(12,6) NOT NULL
+        latency_avg_ms: INT NOT NULL
+        latency_p95_ms: INT NOT NULL
+        request_count: INT NOT NULL
+        reuse_count: INT NOT NULL
+        updated_at: DATETIME(6)
+    }
+}
+
+package "공통 (common-base)" {
+    TABLE(outbox, "OUTBOX\n(아웃박스)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(60) NOT NULL
+        schema_version: SMALLINT NOT NULL
+        occurred_at: DATETIME(6) NOT NULL
+        channel: ENUM NOT NULL
+        payload: JSON
+        status: ENUM NOT NULL
+        attempt_count: SMALLINT NOT NULL
+        sent_at: DATETIME(6)
+        last_error: VARCHAR(500)
+        created_at: DATETIME(6)
+    }
+
+    TABLE(processed_event, "PROCESSED_EVENT\n(처리한 사건 번호)") {
+        PK(event_id: CHAR(36))
+        --
+        event_type: VARCHAR(60) NOT NULL
+        processed_at: DATETIME(6)
+    }
+}
+
+' 서비스 안 관계(FK, ON DELETE CASCADE)
+couple_input ||--o{ walk_record : "pseudonym_id"
+couple_input ||--o| comparison_group_assignment : "pseudonym_id"
+couple_input ||--o{ recommendation_result : "pseudonym_id"
+recommendation_result ||--|{ ranked_course : "pseudonym_id, region_code"
+
+' 논리 연결(FK 없음, 조회 조건으로만 사용)
+couple_input .. consent_withdrawal : "pseudonym_id\n(입력 삭제 뒤에도 남음)"
+course_candidate .. region_weather_band : "region_code"
+ranked_course .. reason_sentence : "조합 키\n(course_id, weather_band, stage, season)"
+
+note bottom of recommendation_result
+  재계산 멱등 키(클로니 결정 ⑤)
+  UK uk_recommendation_result_input =
+  (pseudonym_id, region_code, profile_version,
+   candidate_version, weather_band_at, history_version)
+  - 같은 키면 계산 · 저장 · E-7 발행을 건너뜀
+end note
+
+note bottom of reason_sentence
+  부부 정보 없음 → 동의 철회 때 지우지 않음
+  - 재사용 조건: 같은 조합 키 + 같은 입력 지문 + AI
+  - 입력 지문 = SHA-256(코스 재료 · 지시문 판 · 근거 지문 · 임베딩 설정)
+    색인 세대(rag_generation)는 지문 · 키에 넣지 않고 칸에만 둠(DA-9)
+  - AI 행은 evidence_* · rag_generation 필수(CHECK)
+  - TEMPLATE 행은 template_reason 필수(밤 재시도 대상 3종,
+    NO_EVIDENCE · CITATION_FAILED는 재시도 제외)
+end note
+
+note bottom of region_weather_band
+  지역 단위 표(DA-7)
+  - candidate_version: E-3 지역 후보 판. 후보 0개여도 행이 남아 판 유지
+  - E-3이 E-4보다 먼저 오면 날씨 3칸은 NULL(셋 다 NULL 또는 셋 다 값, CHECK)
+end note
+
+note top of outbox
+  ai-recommend는 channel = SERVICE_EVENT만 사용
+  (E-7 · E-8 · E-9 · 측정 사건)
+end note
+
+@enduml

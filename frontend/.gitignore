@@ -1,0 +1,5 @@
+node_modules
+dist
+*.local
+# 실행할 때마다 tools/generate-runtime-env.sh 가 만듦
+public/runtime-env.js

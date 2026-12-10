@@ -1,0 +1,46 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="outing" type="PythonConfigurationType" factoryName="Python">
+    <module name="outing" />
+    <option name="PARENT_ENVS" value="true" />
+    <!-- 비밀 값(DB_PASSWORD · 서명 키 · API 키 등)은 넣지 않음: 설정 로더가 루트 .env와 outing/.env에서 읽음 -->
+    <envs>
+      <env name="PYTHONUNBUFFERED" value="1" />
+      <env name="SERVER_PORT" value="8083" />
+      <env name="APP_PORT" value="8083" />
+      <env name="APP_HOST" value="0.0.0.0" />
+      <env name="APP_ENV" value="local" />
+      <env name="AUTH_MODE" value="local_jwt" />
+      <env name="LOG_LEVEL" value="INFO" />
+      <env name="CONFIG_CACHE_TTL_SECONDS" value="60" />
+      <env name="DB_HOST" value="localhost" />
+      <env name="DB_PORT" value="3306" />
+      <env name="AWS_REGION" value="ap-northeast-2" />
+      <env name="AWS_ENDPOINT_URL" value="http://localhost:5000" />
+      <env name="EVENT_TOPIC_ARN" value="arn:aws:sns:ap-northeast-2:123456789012:trekking-events" />
+      <env name="DB_NAME" value="outing_db" />
+      <env name="DB_USER" value="outing_app" />
+      <env name="DB_MIGRATION_USER" value="outing_migrator" />
+      <env name="LOCATION_DB_USER" value="outing_location" />
+      <env name="CORS_ALLOWED_ORIGINS" value="http://localhost:3000" />
+      <env name="SUBSCRIPTION_QUEUE_URL" value="http://localhost:5000/123456789012/outing-sub" />
+      <env name="LOCATION_QUEUE_URL" value="http://localhost:5000/123456789012/location-queue" />
+      <env name="MEMBER_SERVICE_URL" value="http://localhost:8081" />
+      <env name="COURSE_SERVICE_URL" value="http://localhost:8082" />
+      <env name="PHOTO_BUCKET" value="trekking-photo" />
+      <env name="PUSH_MODE" value="web_feed" />
+    </envs>
+    <option name="SDK_HOME" value="" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/outing" />
+    <option name="IS_MODULE_SDK" value="false" />
+    <option name="ADD_CONTENT_ROOTS" value="true" />
+    <option name="ADD_SOURCE_ROOTS" value="true" />
+    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/outing/run_api.py" />
+    <option name="PARAMETERS" value="" />
+    <option name="SHOW_COMMAND_LINE" value="false" />
+    <option name="EMULATE_TERMINAL" value="false" />
+    <option name="MODULE_MODE" value="false" />
+    <option name="REDIRECT_INPUT" value="false" />
+    <option name="INPUT_FILE" value="" />
+    <method v="2" />
+  </configuration>
+</component>

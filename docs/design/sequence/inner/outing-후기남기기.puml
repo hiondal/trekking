@@ -1,0 +1,71 @@
+@startuml
+!theme mono
+
+title outing - 서로에게 쓰는 한줄 후기 · 별점 남기기 (UFR-WALK-190 · 200)
+
+participant "API Gateway(E)" as gw
+box "나들이 서비스 - 기록 묶음" #DDDDDD
+participant "Router\n(record_router)" as router
+participant "ReviewService" as svc
+participant "domain\n(후기 규칙)" as dom
+participant "RecordRepositoryPort\n(MariaDbRecordRepository)" as recp
+participant "OutboxPort\n(MariaDbOutbox)" as outbox
+end box
+database "outing_db(E)" as db
+
+note over gw, db
+  결과 화면 또는 추억에서 배우자에게 한 줄을 쓰고 별점은 원할 때만 매김.
+  고르는 문구 · [말로 쓰기]는 휴대폰에서 한 줄 칸을 채우는 일이라 서버는 완성된 글만 받음(UFR-WALK-200).
+  말로 쓰기를 휴대폰 안에서 처리할지 바깥 업체로 보낼지는 프론트엔드 설계에서 확정
+  (바깥 업체면 처리방침에 국외 이전 항목, NFR-COMM-100). 부부가 쓴 글이라 금지어 검사는 하지 않음
+end note
+
+== 후기 남기기 · 고치기 ==
+
+-> gw : PUT 내 후기(나들이 번호, 한 줄, 별점(선택), 요청 번호)
+gw -> router : 전달(클레임: 부부 번호 · 사람 번호)
+activate router
+router -> router : 형식 검사(별점 1 ~ 5 또는 없음, 6 이상 입력 불가)
+router -> svc : 후기 DTO
+activate svc
+svc -> recp : 나들이 기록 · 이 사람의 기존 후기 조회
+recp -> db : 나들이 번호로 기록 조회 + (나들이, 쓴 사람) 후기 조회
+db --> recp : 결과
+recp --> svc : 기록 · 기존 후기(있으면)
+svc -> dom : 후기 검증 · 등록 또는 고치기 판정
+note right of dom
+  - 한 줄이 있어야 후기로 봄, 별점은 선택(11.2의 8)
+  - 받는 사람 = 같은 나들이의 배우자
+  - 한 사람 후기 1개: 같은 사람 두 번째 → 고치기.
+    두 휴대폰에서 동시에 써도 각자 1개씩
+  - 기록이 없는 나들이(남의 나들이 · 없는 번호) → 거절
+end note
+dom --> svc : 등록 · 고치기 결과
+
+alt 검증 실패(한 줄 없음 · 내 나들이 아님)
+  svc --> router : 검증 오류
+  router --> gw : 400 "한 줄을 적어 주세요" 또는 404
+else 처음 등록
+  group 한 트랜잭션
+    svc -> recp : 후기 저장(쓴 사람 · 받는 사람 · 한 줄 · 별점)
+    recp -> db : 후기 행 추가((나들이, 쓴 사람) 고유 키)
+    svc -> outbox : 서비스 안 사건 ReviewPosted 기록(나들이 · 사유: 트래킹 후기)
+    outbox -> db : 아웃박스 행 추가
+  end
+  svc --> router : 등록됨
+  router --> gw : 201 '서로에게 쓴 후기 메시지와 별점이 등록됨'
+else 고치기(이미 내 후기 있음)
+  svc -> recp : 후기 한 줄 · 별점 수정
+  recp -> db : 후기 행 수정
+  svc --> router : 고쳐짐(포인트 사건 다시 내지 않음)
+  router --> gw : 200 고쳐짐
+end
+deactivate svc
+deactivate router
+
+note over outbox
+  ReviewPosted → 응원포인트 묶음의 포인트 적립은 outing-포인트적립 흐름을 따름
+  ((나들이, 사유) 고유 키로 1회). 전파가 없으면 휴대폰 대기열에서 다시 보냄(요청 번호로 중복 막음)
+end note
+
+@enduml

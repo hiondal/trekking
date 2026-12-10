@@ -1,0 +1,94 @@
+@startuml
+!theme mono
+
+title course - 예정 코스 담기 · 조회 (UFR-CRSE-090 · 050)
+
+participant "CourseRouter\n(presentation)" as router
+participant "SavedCourseService\n(application)" as svc
+participant "안전 규칙 · 문장 틀\n(domain 규칙 함수)" as dom
+participant "SavedCourseRepositoryPort\n(MariaDbSavedCourseRepository)" as scp
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "RecommendationViewPort\n(MariaDbRecommendationViewRepository)" as rvp
+participant "WeatherCachePort\n(MariaDbWeatherGridRepository)" as wcp
+database "course_db(E)" as db
+
+== 1. 다음에 갈 길로 담기(UFR-CRSE-090) ==
+[-> router : PUT /courses/{코스ID}/saved\n본문: 예정 날짜(선택)\n(클레임: 부부 번호)
+activate router
+router -> router : 요청 검증(코스ID 형식, 날짜 형식)
+router -> svc : 담기 요청(부부 번호, 코스ID, 예정 날짜)
+activate svc
+svc -> dom : 날짜 검사(오늘 이전 날짜 막기)
+dom --> svc : 검사 결과
+alt 지난 날짜
+  svc --> router : 오류(지난 날짜는 고를 수 없음)
+  [<-- router : 400 날짜 다시 고르기 안내
+end
+svc -> crsp : 코스 존재 · 등록 상태 확인(코스ID)
+activate crsp
+crsp -> db : 코스 등록 상태 읽기
+db --> crsp : 등록 상태
+crsp --> svc : 코스 요약
+deactivate crsp
+svc -> scp : 담은 길 저장 또는 날짜만 변경(부부 번호, 코스ID)
+activate scp
+scp -> db : (부부 번호, 코스ID) 고유 키로 있으면 날짜 · 담은 시각 갱신, 없으면 새로 추가
+note right of scp : 같은 코스 두 번 담기 → 한 건, 날짜만 바꿈.\n부부 단위 저장이라 배우자 메인에도 보임
+db --> scp : 저장 결과
+scp --> svc : 담은 길
+deactivate scp
+svc --> router : 담기 결과 DTO
+deactivate svc
+[<-- router : 200 담음
+deactivate router
+
+== 2. 메인 예정 코스 조회(UFR-CRSE-050) ==
+[-> router : GET /courses/saved\n(클레임: 부부 번호, 메인 병렬 호출 중 하나)
+activate router
+router -> svc : 예정 코스 요청(부부 번호)
+activate svc
+svc -> scp : 담은 길 목록 조회(부부 번호)
+activate scp
+scp -> db : 부부의 담은 길 읽기
+db --> scp : 담은 길 목록
+scp --> svc : 담은 길 목록
+deactivate scp
+
+alt 담은 길 0개
+  svc -> svc : 빈 목록 응답 준비('담은 길이 없어요' 칸)
+  note right of svc
+    첫 나들이 "오늘 걷기 좋은 길" 큰 카드는 휴대폰이 조합함:
+    나들이 서비스 이력 응답(0건)과 메인 추천 조회 1위 카드를 합침.
+    코스 서비스는 나들이 이력을 묻지 않음(서비스 간 동기 호출은 S-1 ~ S-3만)
+  end note
+else 담은 길 있음
+  svc -> crsp : 담은 코스의 통제 상태 · 확인 날짜 · 좋아요 수 조회
+  activate crsp
+  crsp -> db : 코스 요약 · 통제 상태 · 상태 바뀐 시각 읽기
+  db --> crsp : 코스 요약
+  crsp --> svc : 코스 요약
+  deactivate crsp
+  svc -> dom : 통제 상태 확인(안전 필터 규칙 재사용)
+  dom --> svc : 코스별 통제 알림 여부
+  note right of svc : 담은 뒤 통제 상태가 바뀐 코스 → 알림 표시(AFR-CRSE-030).\n목록에서 지우지 않음
+  svc -> wcp : 예정 날짜의 날씨 구간 조회(저장값만)
+  wcp --> svc : 날씨 구간 또는 없음
+  svc -> rvp : 문장 사본 조회(코스 · 날씨 구간 · 단계 · 계절 조합 키)
+  activate rvp
+  rvp -> db : 조합 키별 저장 문장 읽기
+  db --> rvp : 문장 · 종류
+  rvp --> svc : 문장 사본
+  deactivate rvp
+  note right of svc
+    추천 이유는 저장 문장을 그대로 읽음(LLM 호출 0회).
+    예정 날짜 날씨 구간이 바뀌면 그 구간의 저장 문장으로 읽음.
+    없으면 그 카드만 문장 틀
+  end note
+  svc -> svc : 정렬(가까운 날 → 같은 날은 담은 순서 → 날짜 없는 코스는 아래)
+end
+svc --> router : 예정 코스 응답 DTO\n(날짜 · 코스명 · 사진 · 이유 문장 · 좋아요 수 · 통제 알림)
+deactivate svc
+[<-- router : 200 예정 코스
+deactivate router
+
+@enduml

@@ -1,0 +1,119 @@
+@startuml
+!theme mono
+
+title course - 등산로 · 통제 정보 정기 갱신과 수기 확인 (AFR-CRSE-030, NFR-COMM-030b)
+
+participant "ScheduledJob\n(presentation 작업자)" as job
+participant "AdminCourseRouter\n(presentation)" as router
+participant "ControlStatusService\n(application)" as svc
+participant "통제 상태 판정 · 이용 조건 검사\n(domain 규칙 함수)" as dom
+participant "ConfigPort\n(ConfigStoreClient)" as cfgp
+participant "PublicDataPort\n(PublicDataPortalGateway)" as pdp
+participant "NationalParkPort\n(NationalParkGateway)" as npp
+participant "CourseRepositoryPort\n(MariaDbCourseRepository)" as crsp
+participant "OutboxPort\n(OutboxRepository)" as obp
+participant "OperationLogPort\n(MariaDbOperationLogRepository)" as olp
+database "course_db(E)" as db
+participant "공공데이터 포털(E)" as pdata
+participant "국립공원(E)" as npark
+
+== 1. 정기 갱신(Scheduler Agent Supervisor) ==
+job -> svc : 갱신 때 실행(실행 번호)
+activate job
+activate svc
+svc -> cfgp : 갱신 주기 · 산불조심기간 날짜 · 특보일 여부 설정값 조회
+cfgp --> svc : 평소 하루 1번, 산불조심기간 · 특보일 하루 2 ~ 4번(NFR-D04)
+
+group 출처 1: 산림청 계열(산불 입산통제구역)
+  svc -> pdp : 입산통제 · 등산로 정보 요청(제한 3초, 재시도 2회, 차단기)
+  activate pdp
+  pdp -> pdata : 공공 API 조회
+  alt 성공
+    pdata --> pdp : 원문
+    pdp -> pdp : 원문 → 우리 통제 모델 변환(ACL), 공공누리 유형 · 출처 기관명 붙임
+    pdp --> svc : 통제 목록 · 이용 조건
+  else 실패 · 재시도 소진 · 차단기 열림
+    pdp --> svc : 실패
+  end
+  deactivate pdp
+end
+group 출처 2: 국립공원 계열(탐방로 통제)
+  svc -> npp : 탐방로 통제 정보 요청(제한 3초, 재시도 2회, 차단기)
+  activate npp
+  npp -> npark : 통제 정보 조회
+  alt 성공
+    npark --> npp : 원문
+    npp -> npp : 원문 → 우리 통제 모델 변환(ACL), 공공누리 유형 붙임
+    npp --> svc : 통제 목록 · 이용 조건
+  else 실패
+    npp --> svc : 실패
+  end
+  deactivate npp
+end
+note right of svc : 두 출처를 따로 받음. 한 출처 실패 → 그 출처는 마지막 성공값 유지,\n다른 출처는 정상 갱신(재시도는 작업자에서만)
+
+svc -> dom : 이용 조건 검사(출처별 공공누리 유형)
+dom --> svc : 상업적 이용 금지 · 변경 금지 유형은 쓰지 않음(NFR-D06)
+
+svc -> crsp : 코스별 통제 정보 출처 목록 · 현재 통제 상태 · 수기 확인 기록 조회
+activate crsp
+crsp -> db : 코스 · 출처 목록 · 통제 상태 · 출처별 마지막 성공 시각 읽기
+db --> crsp : 코스별 통제 자료
+crsp --> svc : 코스별 통제 자료
+deactivate crsp
+
+svc -> dom : 코스별 통제 상태 판정
+activate dom
+note right of dom
+  세 가지 가운데 하나: 통제 중 · 통제 없음(확인 시각) · 확인 불가
+  기계로 받을 수 없는 출처(지자체 둘레길 폐쇄)는 운영자 수기 확인 값 사용
+  출처 마지막 성공이 3일 넘음 → 그 지역 통제 의심 길은 '확인 불가'로 다룸
+end note
+dom --> svc : 코스별 새 통제 상태 · 바뀐 코스 목록
+deactivate dom
+
+group 한 트랜잭션
+  svc -> crsp : 출처별 '우리 쪽 마지막 성공 시각' · 이용 조건 유형 저장(성공 출처만)
+  crsp -> db : 출처 갱신 기록 저장
+  svc -> crsp : 바뀐 코스 통제 상태 · 바뀐 시각 저장, 운영자 목록 표시
+  crsp -> db : 코스 통제 상태 갱신
+  loop 통제 상태 바뀐 코스마다
+    svc -> obp : CourseChanged 적재(코스ID, 까닭: 통제 상태)
+    obp -> db : 아웃박스에 사건 추가
+  end
+end
+note right of svc
+  CourseChanged → 묶음 다시 발행 + E-3 새 후보 판(통제 길은 후보에서 빠짐).
+  메인 · 예정 코스는 읽을 때 통제 상태를 다시 거르므로 즉시 반영,
+  예정 코스는 '상태 바뀐 시각'으로 알림 표시(UFR-CRSE-050)
+end note
+svc --> job : 완료(출처별 성공 · 실패 기록)
+deactivate svc
+deactivate job
+
+== 2. 수기 확인 등록(기계로 받을 수 없는 출처) ==
+[-> router : POST /admin/courses/{코스ID}/control-checks\n본문: 출처 · 통제 여부 · 확인 시각 · 공식 공지 주소\n(운영자 토큰, 역할 '코스 관리')
+activate router
+router -> router : 요청 검증(출처가 코스 출처 목록 안인지, 주소 형식)
+router -> svc : 수기 확인 등록(DTO, 운영자 ID)
+activate svc
+svc -> crsp : 코스 통제 자료 조회
+crsp -> db : 출처 목록 · 다른 출처 상태 읽기
+db --> crsp : 통제 자료
+crsp --> svc : 통제 자료
+svc -> dom : 통제 상태 판정(수기 확인 포함)
+dom --> svc : 새 통제 상태
+group 한 트랜잭션
+  svc -> crsp : 수기 확인(확인한 사람 · 시각 · 출처 주소) · 새 통제 상태 저장
+  crsp -> db : 수기 확인 기록 추가 · 통제 상태 갱신
+  svc -> obp : 상태가 바뀌었으면 CourseChanged 적재
+  obp -> db : 아웃박스에 사건 추가
+  svc -> olp : 조작 기록(운영자 ID · 시각 · 코스ID · 수기 확인)
+  olp -> db : 조작 기록 추가(덧붙이기만)
+end
+svc --> router : 등록 결과 DTO(코스 통제 상태)
+deactivate svc
+[<-- router : 200 통제 상태 확정
+deactivate router
+
+@enduml
