@@ -1,0 +1,29 @@
+# 같이걷길 로컬 개발용 MariaDB
+# 실행: docker compose up -d   (이 폴더에서)
+name: trekking
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    container_name: trekking-mariadb
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Asia/Seoul
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+09:00
+    ports:
+      - "127.0.0.1:${MARIADB_PORT:-3306}:3306"
+    volumes:
+      - trekking-mariadb-data:/var/lib/mysql
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  trekking-mariadb-data:

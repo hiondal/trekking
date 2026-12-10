@@ -291,8 +291,8 @@ status
 
 ## 환경변수
 - AI_RUNTIME: Claude Code
-- NPD_PLUGIN_DIR: /Users/dreamondal/workspace/npd
-- PROJECT_DIR: /Users/dreamondal/workspace/trekking
+- NPD_PLUGIN_DIR: ~/workspace/npd
+- PROJECT_DIR: ~/workspace/trekking
 
 ## 산출물 작성 지침 추가  
 - 기획 산출물은 IT용어 사용 금지

@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>같이걷길 - 사용자 흐름 따라 보기</title>
+<!-- 만든 곳: .temp/flow/build-animate.js (원본 .temp/flow/flows.js, 그림 animate/*.jpg, 누르는 곳 animate/taps.json) -->
+<style>
+  :root {
+    --bg: #12110F;
+    --panel: #1C1B19;
+    --panel-2: #26241F;
+    --line: #3A372F;
+    --text: #F3EFE6;
+    --text-sub: #C9C3B6;
+    --text-muted: #A59F92;
+    --green: #7CC79E;
+    --green-strong: #1F6B4A;
+    --rest: #F0A374;
+    --blue: #8DB8EC;
+    --focus: #FFD166;
+    --hl: #FFD166;
+    --font: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+    --top-h: 64px;
+    --cap: clamp(22px, 1.75vw, 38px);
+    --body: clamp(18px, 1.3vw, 27px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 400 18px/1.6 var(--font);
+    word-break: keep-all; overflow-wrap: anywhere;
+  }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  svg.ico { width: 24px; height: 24px; flex: none; }
+
+  .app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
+
+  /* 위: 이름 · 지금 흐름 · 흐름 바로가기 */
+  .top {
+    min-height: var(--top-h); display: flex; align-items: center; gap: 16px;
+    padding: 8px 20px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 30;
+  }
+  .top__brand { font-weight: 700; font-size: 20px; color: var(--green); white-space: nowrap; margin: 0; }
+  .top__flow { flex: 1; min-width: 0; margin: 0; font-size: clamp(18px, 1.3vw, 26px); font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top__flow span { color: var(--text-sub); font-weight: 400; margin-right: 8px; }
+  .jump { display: flex; align-items: center; gap: 8px; }
+  .jump label { font-size: 18px; color: var(--text-sub); white-space: nowrap; }
+  .jump select {
+    min-height: 48px; max-width: 320px; font-size: 18px; background: var(--panel-2); color: var(--text);
+    border: 2px solid var(--line); border-radius: 10px; padding: 4px 10px; cursor: pointer;
+  }
+
+  /* 가운데: 휴대폰 무대 + 설명 */
+  .main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); min-height: 0; }
+  .stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 16px 16px 12px; min-width: 0; min-height: 0; overflow: hidden; }
+  .devices { position: relative; flex: none; width: var(--dw, 360px); height: var(--dh, 700px); }
+  .device { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+  .device__tag {
+    height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 18px; margin-bottom: 10px;
+    border-radius: 22px; background: var(--frame); color: #fff; font-weight: 700; font-size: 20px; white-space: nowrap;
+    box-shadow: 0 0 0 2px rgba(255,255,255,0.18);
+  }
+  .device__body {
+    position: relative; background: #0B0B0A; border: 3px solid var(--frame); border-radius: 46px; padding: 14px;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.55), inset 0 0 0 2px #2b2a27;
+  }
+  .device__screen { position: relative; width: var(--sw); height: var(--sh); border-radius: 32px; overflow: hidden; background: #FBF8F1; }
+  .device--laptop .device__body { border-radius: 16px; padding: 14px; }
+  .device--laptop .device__screen { border-radius: 4px; }
+  .device__base { width: calc(var(--sw) + 120px); height: 20px; background: linear-gradient(#45433d, #22211e);
+    border-radius: 0 0 18px 18px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  .layer { position: absolute; inset: 0; }
+  .layer img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+  /* 장면 바뀜: 같은 사람 휴대폰은 옆으로 밀기 */
+  .layer--in-next { animation: inNext .55s cubic-bezier(.2,.8,.2,1) both; }
+  .layer--out-next { animation: outNext .55s cubic-bezier(.2,.8,.2,1) both; }
+  .layer--in-prev { animation: inPrev .55s cubic-bezier(.2,.8,.2,1) both; }
+  .layer--out-prev { animation: outPrev .55s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes inNext { from { transform: translateX(100%); } to { transform: none; } }
+  @keyframes outNext { from { transform: none; opacity: 1; } to { transform: translateX(-35%); opacity: .3; } }
+  @keyframes inPrev { from { transform: translateX(-100%); } to { transform: none; } }
+  @keyframes outPrev { from { transform: none; opacity: 1; } to { transform: translateX(35%); opacity: .3; } }
+  /* 다른 사람 휴대폰으로 바뀜: 휴대폰째 바뀜 */
+  .device--in { animation: devIn .7s cubic-bezier(.2,.8,.2,1) .2s both; }
+  .device--out { animation: devOut .5s ease-in both; }
+  .device--in .device__tag { animation: tagPop .45s cubic-bezier(.3,1.6,.5,1) .7s both; }
+  @keyframes devIn { from { transform: translateY(70px) scale(.9) rotate(-3deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes devOut { from { transform: none; opacity: 1; } to { transform: translateX(-30%) scale(.9) rotate(-6deg); opacity: 0; } }
+  @keyframes tagPop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* 누르는 곳: 손가락 + 동그라미 퍼짐 */
+  .tap { position: absolute; inset: 0; pointer-events: none; }
+  .tap__box { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h);
+    border: 4px solid var(--hl); border-radius: 14px; box-shadow: 0 0 0 3px rgba(0,0,0,.45), 0 0 24px rgba(255,209,102,.6); opacity: 0; }
+  .tap__ring { position: absolute; left: var(--cx); top: var(--cy); width: 64px; height: 64px; margin: -32px 0 0 -32px;
+    border-radius: 50%; border: 5px solid var(--hl); box-shadow: 0 0 0 3px rgba(0,0,0,.35); opacity: 0; }
+  .tap__finger { position: absolute; left: var(--cx); top: var(--cy); width: 68px; height: 68px; opacity: 0; }
+  .tap__finger svg { display: block; width: 68px; height: 68px; transform-origin: 45% 30%;
+    filter: drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
+  .tap.is-show .tap__finger { animation: fingerIn .7s cubic-bezier(.2,.8,.2,1) both; }
+  .tap.is-press .tap__finger svg { animation: press .35s ease-in-out both; }
+  .tap.is-press .tap__box { animation: boxIn .3s ease-out both; }
+  .tap.is-press .tap__ring { animation: ripple .8s ease-out both; }
+  .tap.is-press .tap__ring + .tap__ring { animation-delay: .28s; }
+  @keyframes fingerIn { from { opacity: 0; transform: translate(calc(-31px + 80px), calc(-20px + 120px)); } to { opacity: 1; transform: translate(-31px, -20px); } }
+  @keyframes press { 0% { transform: scale(1); } 45% { transform: scale(.84); } 100% { transform: scale(1); } }
+  @keyframes boxIn { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
+  @keyframes ripple { from { opacity: 1; transform: scale(.25); } to { opacity: 0; transform: scale(2.6); } }
+
+  /* 자막: 아래에서 올라옴 */
+  .subtitle { flex: none; width: min(100%, 980px); margin-top: 14px; text-align: center; min-height: calc(var(--cap) * 2.9 + 34px); }
+  .subtitle__meta { margin: 0; font-size: 18px; color: var(--text-muted); }
+  .subtitle__cap { margin: 4px 0 0; font-size: var(--cap); line-height: 1.45; font-weight: 700; }
+  .subtitle__cap mark { background: none; color: var(--hl); }
+  .is-in-up { animation: capUp .6s cubic-bezier(.2,.8,.2,1) .2s both; }
+  @keyframes capUp { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: none; } }
+
+  /* 오른쪽: 설명 */
+  .panel { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 28px 28px 32px; min-height: 0; }
+  .p-flow { margin: 0; font-size: 18px; color: var(--green); font-weight: 700; }
+  .p-title { margin: 4px 0 0; font-size: clamp(20px, 1.6vw, 34px); line-height: 1.35; }
+  .p-screen { margin: 10px 0 0; font-size: var(--body); color: var(--text-sub); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chip { display: inline-flex; align-items: center; min-height: 36px; padding: 2px 14px; border-radius: 18px;
+    font-size: 18px; border: 2px solid var(--line); color: var(--text-sub); }
+  .chip--who { border-color: var(--blue); color: var(--blue); }
+  .chip--sol { border-color: var(--rest); color: var(--rest); font-weight: 700; }
+  .p-h { margin: 24px 0 6px; font-size: 18px; color: var(--text-muted); font-weight: 700; }
+  .p-narr { margin: 0; font-size: var(--body); line-height: 1.65; }
+  .p-act { margin: 0; display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border-radius: 14px;
+    background: var(--panel-2); border: 2px solid #4a4638; font-size: var(--body); line-height: 1.55; }
+  .p-act svg { width: 28px; height: 28px; color: var(--hl); flex: none; margin-top: 2px; }
+  .p-sol { margin: 18px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .p-sol li { font-size: 18px; color: var(--text-sub); padding-left: 14px; border-left: 4px solid var(--rest); }
+  .p-sol b { color: var(--rest); }
+  .wait { opacity: 0; }
+  .is-fade-in { animation: fadeUp .6s ease-out both; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+  /* 흐름 표지 · 끝 장면 */
+  .cover { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 32px;
+    background: radial-gradient(ellipse at 30% 20%, #1f3a2c 0%, rgba(18,17,15,0) 60%), var(--bg);
+    opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s linear .45s; }
+  .cover.is-on { opacity: 1; visibility: visible; transition: opacity .45s ease, visibility 0s; }
+  .cover__in { max-width: 1000px; width: 100%; }
+  .cover__no { margin: 0; font-size: clamp(20px, 1.5vw, 30px); color: var(--green); font-weight: 700; }
+  .cover__name { margin: 8px 0 0; font-size: clamp(32px, 3.6vw, 72px); line-height: 1.25; }
+  .cover__sum { margin: 18px 0 0; font-size: clamp(20px, 1.8vw, 36px); line-height: 1.5; color: var(--text-sub); }
+  .cover__meta { margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 10px; }
+  .cover__meta .chip { font-size: clamp(18px, 1.2vw, 24px); min-height: 44px; }
+  .cover__bar { margin-top: 30px; display: flex; gap: 6px; }
+  .cover__bar i { flex: 1; height: 8px; border-radius: 4px; background: var(--line); }
+  .cover__bar i.is-done { background: var(--green-strong); }
+  .cover__bar i.is-now { background: var(--green); }
+  .cover.is-on .cover__no { animation: fadeUp .5s ease-out .1s both; }
+  .cover.is-on .cover__name { animation: fadeUp .6s ease-out .25s both; }
+  .cover.is-on .cover__sum { animation: fadeUp .6s ease-out .5s both; }
+  .cover.is-on .cover__meta { animation: fadeUp .6s ease-out .75s both; }
+  .cover.is-on .cover__bar { animation: fadeUp .6s ease-out .9s both; }
+  .cover__again { margin-top: 28px; }
+
+  /* 아래: 조작 */
+  .controls { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel);
+    border-top: 1px solid var(--line); flex-wrap: wrap; z-index: 30; }
+  .cbtn { min-width: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 0 16px; font-size: 18px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel-2);
+    color: var(--text); cursor: pointer; white-space: nowrap; }
+  .cbtn:hover { border-color: var(--text-muted); }
+  .cbtn:disabled { opacity: .45; cursor: default; }
+  .cbtn--play { background: var(--green-strong); border-color: var(--green-strong); color: #fff; font-weight: 700; min-width: 112px; }
+  .speed { display: flex; align-items: center; gap: 6px; }
+  .speed__label { font-size: 18px; color: var(--text-sub); margin-right: 2px; }
+  .speed .cbtn { padding: 0 12px; min-width: 64px; }
+  .speed .cbtn[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 700; }
+  .prog-wrap { flex: 1; min-width: 220px; display: flex; align-items: center; gap: 12px; }
+  .prog { position: relative; flex: 1; height: 44px; cursor: pointer; display: flex; align-items: center; }
+  .prog__track { position: relative; width: 100%; height: 12px; background: var(--panel-2); border-radius: 6px; border: 1px solid var(--line); }
+  .prog__fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: left center; transform: scaleX(0);
+    background: var(--green); border-radius: 6px; transition: transform .5s ease; }
+  .prog__tick { position: absolute; top: -5px; width: 3px; height: 20px; background: var(--text-muted); border-radius: 2px; }
+  .prog__text { font-size: 18px; color: var(--text-sub); white-space: nowrap; min-width: 92px; text-align: right; }
+  .vbar { display: none; }
+  .speed-sel { display: none; }
+  .speed-sel select { min-height: 48px; font-size: 18px; background: var(--panel-2); color: var(--text);
+    border: 2px solid var(--line); border-radius: 12px; padding: 4px 8px; cursor: pointer; }
+
+  /* 녹화용(?video=1): 조작 숨김, 얇은 진행 막대만 */
+  html.is-video .controls, html.is-video .jump { display: none; }
+  html.is-video .app { grid-template-rows: auto minmax(0, 1fr); }
+  html.is-video .vbar { display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(255,255,255,.12); z-index: 40; }
+  html.is-video .vbar i { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--green); transition: transform .5s ease; }
+
+  /* 좁은 화면: 위아래로 쌓기 */
+  @media (max-width: 900px) {
+    .app { height: auto; min-height: 100vh; }
+    .top { flex-wrap: wrap; position: sticky; top: 0; gap: 8px 12px; padding: 8px 12px; }
+    .top__flow { flex-basis: 100%; order: 3; white-space: normal; }
+    .jump { margin-left: auto; }
+    .jump select { max-width: 200px; }
+    .main { grid-template-columns: minmax(0, 1fr); }
+    .stage { padding: 14px 12px 6px; overflow: visible; }
+    .subtitle { min-height: 0; }
+    .panel { border-left: 0; border-top: 1px solid var(--line); padding: 18px 16px 24px; overflow: visible; }
+    .cover { position: fixed; inset: 0; padding: 120px 20px 200px; z-index: 25; }
+    .controls { position: sticky; bottom: 0; gap: 8px; padding: 8px 12px; }
+    .prog-wrap { order: -1; flex-basis: 100%; }
+  }
+  @media (max-width: 480px) {
+    :root { --cap: 20px; }
+    .top__brand { font-size: 18px; }
+    .speed { display: none; }
+    .speed-sel { display: inline-flex; margin-left: auto; }
+    .cbtn__txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .device__tag { margin-bottom: 6px; }
+    .jump label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .jump select { max-width: 170px; }
+    .cbtn { padding: 0 10px; }
+    .cbtn--play { min-width: 96px; }
+    .device__tag { font-size: 18px; height: 40px; }
+    .device__body { padding: 10px; border-radius: 36px; }
+    .device__screen { border-radius: 26px; }
+  }
+
+  /* 움직임 줄이기: 밀기 · 튀어나오기 대신 부드럽게 나타나기만 */
+  @media (prefers-reduced-motion: reduce) {
+    .layer--in-next, .layer--in-prev, .device--in { animation: fadeOnly .5s ease both; }
+    .layer--out-next, .layer--out-prev, .device--out { animation: fadeAway .4s ease both; }
+    .device--in .device__tag { animation: none; }
+    .tap.is-show .tap__finger { animation: fadeOnly .4s ease both; transform: translate(-31px, -20px); }
+    .tap.is-press .tap__finger svg { animation: none; }
+    .tap.is-press .tap__box { animation: fadeOnly .3s ease both; }
+    .tap.is-press .tap__ring { animation: none; }
+    .is-in-up, .is-fade-in, .cover.is-on .cover__no, .cover.is-on .cover__name, .cover.is-on .cover__sum,
+    .cover.is-on .cover__meta, .cover.is-on .cover__bar { animation: fadeOnly .5s ease both; }
+    .prog__fill, html.is-video .vbar i { transition: none; }
+  }
+  @keyframes fadeOnly { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeAway { from { opacity: 1; } to { opacity: 0; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <p class="top__brand">같이걷길 흐름 보기</p>
+    <p class="top__flow" id="topFlow"></p>
+    <div class="jump">
+      <label for="jump">흐름 바로가기</label>
+      <select id="jump"></select>
+    </div>
+  </header>
+
+  <div class="main" id="main">
+    <main class="stage" aria-label="화면">
+      <div class="devices" id="devices"></div>
+      <div class="subtitle" id="subtitle" aria-live="off">
+        <p class="subtitle__meta" id="sMeta"></p>
+        <p class="subtitle__cap" id="sCap"></p>
+      </div>
+    </main>
+    <aside class="panel" aria-label="장면 설명">
+      <p class="p-flow" id="pFlow"></p>
+      <h1 class="p-title" id="pTitle"></h1>
+      <p class="p-screen" id="pScreen"></p>
+      <div class="chips" id="pChips"></div>
+      <div id="pNarrBox" class="wait">
+        <h2 class="p-h">이 장면에서</h2>
+        <p class="p-narr" id="pNarr"></p>
+      </div>
+      <div id="pActBox" class="wait">
+        <h2 class="p-h">이렇게 해요</h2>
+        <p class="p-act"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 11.24V7.5C9 6.12 10.12 5 11.5 5S14 6.12 14 7.5v3.74c1.21-.81 2-2.18 2-3.74C16 5.01 13.99 3 11.5 3S7 5.01 7 7.5c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26c-.17-.07-.35-.11-.54-.11H13v-6c0-.83-.67-1.5-1.5-1.5S10 6.67 10 7.5v10.74l-3.43-.72c-.08-.01-.15-.03-.24-.03-.31 0-.59.13-.79.33l-.79.8 4.94 4.94c.27.27.65.44 1.06.44h6.79c.75 0 1.33-.55 1.44-1.28l.75-5.27c.01-.07.02-.14.02-.2 0-.62-.38-1.16-.91-1.38z"/></svg><span id="pAct"></span></p>
+        <ul class="p-sol" id="pSol"></ul>
+      </div>
+    </aside>
+    <section class="cover" id="cover" aria-live="polite">
+      <div class="cover__in" id="coverIn"></div>
+    </section>
+  </div>
+
+  <footer class="controls" aria-label="재생 조작">
+    <button type="button" class="cbtn" id="prev" aria-label="이전 장면">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg><span class="cbtn__txt">이전</span>
+    </button>
+    <button type="button" class="cbtn cbtn--play" id="play" aria-label="멈춤">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" id="playIco"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg><span id="playText">멈춤</span>
+    </button>
+    <button type="button" class="cbtn" id="next" aria-label="다음 장면">
+      <span class="cbtn__txt">다음</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+    </button>
+    <div class="speed" role="group" aria-label="빠르기">
+      <span class="speed__label">빠르기</span>
+      <button type="button" class="cbtn" data-speed="0.75" aria-pressed="false">0.75배</button>
+      <button type="button" class="cbtn" data-speed="1" aria-pressed="true">1배</button>
+      <button type="button" class="cbtn" data-speed="1.5" aria-pressed="false">1.5배</button>
+    </div>
+    <label class="speed-sel"><span class="sr-only">빠르기</span>
+      <select id="speedSel" aria-label="빠르기">
+        <option value="0.75">0.75배</option><option value="1" selected>1배</option><option value="1.5">1.5배</option>
+      </select>
+    </label>
+    <div class="prog-wrap">
+      <div class="prog" id="prog" role="slider" tabindex="0" aria-label="전체 진행" aria-valuemin="1" aria-valuemax="73" aria-valuenow="1">
+        <div class="prog__track" id="progTrack"><div class="prog__fill" id="progFill"></div></div>
+      </div>
+      <span class="prog__text" id="progText"></span>
+    </div>
+  </footer>
+</div>
+<div class="vbar" aria-hidden="true"><i id="vbarFill"></i></div>
+
+<script>
+var FLOWS = [{"key":"signup","name":"자녀가 대신 가입","summary":"휴대폰 가입이 낯선 부모님 대신, 자녀가 문자 링크로 두 분 자리를 먼저 만들어 둠","tag":"","steps":[{"no":"01","id":"40","screen":"부모님 번호 등록","label":"두 분 번호 넣음","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/01.jpg","title":"자녀가 문자 링크를 열고 엄마 · 아빠 번호와 내 번호를 넣음","action":"두 분 호칭과 휴대폰 번호, 내 번호를 넣고 [다음]을 누름","narration":"부모님이 혼자 가입하다 멈추는 일이 많아 자녀가 먼저 시작함. 위쪽 1/4 표시로 남은 단계가 보임. 이미 가입된 번호는 그 번호만 멈추고 알려 줌.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"다음"},"dwell":7700},{"no":"02","id":"41","screen":"번호 다시 확인","label":"엄마 번호 확인","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/02.jpg","title":"번호마다 한 번 더 확인함, '맞아요'를 눌러야만 다음으로 감","action":"엄마 번호를 다시 보고 [맞아요]를 누름(틀리면 [아니에요, 고칠게요])","narration":"번호 한 자리 실수로 엉뚱한 사람에게 문자가 가는 일을 막음. 가운데 번호는 별표로 가려 다른 사람이 옆에서 봐도 괜찮음.","tap":{"x":0.0533,"y":0.8079,"w":0.8933,"h":0.069,"label":"맞아요"},"dwell":7400},{"no":"03","id":"42","screen":"문자 확인번호 넣기","label":"엄마만 확인","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/03.jpg","title":"엄마만 확인되고 아빠가 남으면 다음으로 넘어가지 않음","action":"부모님이 읽어 준 문자 속 숫자 6자리를 자녀가 넣음","narration":"두 휴대폰이 정말 두 분 것인지 확인하는 단계. 한 분만 끝나면 [다음] 아래에 무엇이 남았는지 한 줄로 알려 줌. 다시 보내기는 하루 3번까지.","tap":null,"dwell":7300},{"no":"04","id":"42","screen":"문자 확인번호 넣기","label":"두 분 확인 완료","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/04.jpg","title":"두 분 모두 '문자 수신 확인 완료'가 되어야 다음으로 감","action":"아빠 확인번호까지 넣은 뒤 [다음]을 누름","narration":"두 분이 함께 걷는 서비스라 한 분만으로는 시작하지 않음. 2/4 단계가 끝남.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"다음"},"dwell":5800},{"no":"05","id":"43","screen":"두 분 정보 준비","label":"두 분 정보 채움","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/05.jpg","title":"부부 이름 · 나이대 · 걸음 빠르기 · 지역을 자녀가 미리 채워 둠","action":"두 분 정보를 고르고 [준비 끝]을 누름","narration":"부모님이 다시 넣지 않게 미리 준비함. 걸음 빠르기는 두 분 걸음에 맞는 길을 고를 때만 씀. 7일 안에 부모님이 시작하지 않으면 넣은 정보는 저절로 지워짐.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"준비 끝"},"dwell":7600},{"no":"06","id":"44","screen":"시작 문자 결과","label":"아빠 못 받음","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/06.jpg","title":"받지 못한 번호는 '발송 완료'로 보이지 않고 [다시 보내기]가 나옴","action":"결과를 보고 아빠 번호에 [다시 보내기], 이어 [연결 요청하러 가기]","narration":"실패를 감추지 않고 번호별로 그대로 보여 줌. 부모님은 문자 속 링크로 앱을 깔고 시작함(다음 플로우). 응원을 보내려면 연결 요청이 따로 필요함(자녀 응원 플로우).","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"연결 요청하러 가기"},"dwell":8500}]},{"key":"first","name":"부모님 첫 연결","summary":"자녀가 보낸 문자로 앱을 열고, 아이디 · 비밀번호 없이 숫자만으로 시작함","tag":"","steps":[{"no":"07","id":"01","screen":"앱 소개","label":"1장 쉼터","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/07.jpg","title":"첫 장부터 '쉼터가 길에 미리 들어 있어요'를 보여 줌","action":"자녀가 보낸 문자 속 링크로 앱을 깔고 처음 엶","narration":"이 서비스가 무엇을 덜어 주는지 첫 장에서 바로 말함. 누구도 먼저 쉬자고 말하지 않아도 됨. 바쁘면 [건너뛰기]로 넘어감.","tap":null,"dwell":6800},{"no":"08","id":"01","screen":"앱 소개","label":"3장 추억","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/08.jpg","title":"셋째 장 '함께 걸은 날이 추억으로 남아요' 뒤에 [시작하기]","action":"그림 3장을 넘기고 [시작하기]를 누름","narration":"그림은 쉼터 · 같은 길 · 추억 3장뿐. 아래에 의료 서비스가 아니라는 한 줄이 늘 붙음.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"시작하기"},"dwell":6000},{"no":"09","id":"02","screen":"휴대폰 연결","label":"시작번호 넣기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/09.jpg","title":"자녀가 보낸 문자 속 시작번호 6자리로 휴대폰을 연결함","action":"내 번호를 넣으면 문자 속 숫자가 저절로 채워지고 [연결하기]를 누름","narration":"아이디 · 비밀번호를 만들지 않음. 5번 틀리면 10분 잠기고 풀리는 시각을 보여 줌. 기한이 지나면 \"자녀분께 다시 받아 주세요\"로 안내함.","tap":{"x":0.0533,"y":0.5931,"w":0.8933,"h":0.069,"label":"연결하기"},"dwell":7600},{"no":"10","id":"03","screen":"개인정보 동의","label":"꼭 필요한 동의","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/10.jpg","title":"꼭 필요한 동의 하나만 받음, 위치 동의는 걷기 시작할 때 따로","action":"동의 칸을 누르고 [동의하고 다음]","narration":"여러 동의를 한꺼번에 몰아 묻지 않음. 동의하지 않으면 자녀가 넣어 둔 임시 정보를 바로 지우고 처음으로 돌아감.","tap":{"x":0.0533,"y":0.8374,"w":0.8933,"h":0.069,"label":"동의하고 다음"},"dwell":6400},{"no":"11","id":"04","screen":"내 정보 확인","label":"자녀가 준비한 정보","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/11.jpg","title":"자녀가 준비한 정보를 '맞나요?'로 확인만 함","action":"부부 이름 · 나이대 · 걸음 빠르기를 보고 [맞아요]","narration":"다시 입력하지 않고 눈으로 확인만 함. 틀린 곳이 있으면 [고칠게요]로 고칠 것만 골라 고침.","tap":{"x":0.0533,"y":0.8276,"w":0.8933,"h":0.069,"label":"맞아요"},"dwell":6100},{"no":"12","id":"05","screen":"간편 핀 만들기","label":"한 번 더 넣기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/12.jpg","title":"다음부터 쓸 숫자 6자리를 두 번 넣음, \"거의 다 됐어요!\"","action":"숫자 6자리를 정하고 한 번 더 넣음","narration":"큰 숫자판으로 누르기 쉬움. 1 · 2 · 3 같은 쉬운 숫자는 다른 숫자를 권함.","tap":null,"dwell":5800},{"no":"13","id":"07","screen":"메인","label":"첫 메인","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/13.jpg","title":"연결이 끝나면 메인, '오늘 걷기 좋은 길' 큰 카드 하나가 먼저 보임","action":"첫 연결을 마치고 메인을 봄","narration":"고를 것이 많으면 헤매므로 오늘 길 하나를 크게 보여 줌. 지난 나들이 · 다음에 갈 길 · 포인트가 그 아래에 이어짐.","tap":null,"dwell":6600},{"no":"14","id":"06","screen":"간편 핀 입력","label":"다음 실행","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/14.jpg","title":"다음에 열 때는 숫자 6자리만 넣으면 바로 메인","action":"다음 날 앱을 열고 숫자 6자리를 넣음","narration":"숫자를 잊으면 자녀에게 새 시작번호를 받아 다시 연결하는 길을 화면에 적어 둠.","tap":null,"dwell":5500}]},{"key":"child","name":"자녀 연결 · 응원","summary":"부모님이 수락한 만큼만 자녀에게 보이고, 자녀 응원은 다음 나들이에서 쉴 때 열림(자식들의 적립금)","tag":"S-29","steps":[{"no":"15","id":"45","screen":"부모님 연결 요청","label":"연결 요청 보내기","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/15.jpg","title":"자녀가 연결할 부모님과 내 호칭을 고르고 연결 요청을 보냄","action":"엄마 · 아빠를 고르고 [연결 요청 보내기]","narration":"연결해야 응원을 보낼 수 있음. 부모님이 직접 수락해야만 연결됨.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"연결 요청 보내기"},"dwell":5500},{"no":"16","id":"07","screen":"메인","label":"연결 요청 띠","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/16.jpg","title":"부모님 메인 위쪽에 '딸이 연결을 요청했어요' 띠가 뜸","action":"메인 띠의 [보기]를 누름","narration":"특보가 있는 날에는 특보 띠가 맨 위에 먼저 나옴. 요청은 놓쳐도 메인에 남아 있음.","tap":{"x":0.6945,"y":0.2525,"w":0.2095,"h":0.069,"label":"보기"},"dwell":5500},{"no":"17","id":"09","screen":"자녀 연결 요청","label":"수락 전 안내","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/17.jpg","title":"수락하면 할 수 있는 것과 수락해도 보이지 않는 것을 나눠 보여 줌","action":"내용을 읽고 [수락하기]","narration":"지금 어디 있는지, 누가 먼저 쉬자고 했는지는 수락해도 자녀에게 보이지 않음. 자녀는 응원 한 줄과 두 분이 켜 둔 것만 봄.","tap":{"x":0.0533,"y":0.8276,"w":0.8933,"h":0.069,"label":"수락하기"},"dwell":6600},{"no":"18","id":"10","screen":"자녀에게 보이는 것","label":"응원 받기만 켬","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/18.jpg","title":"자녀에게 보일 것은 부모님이 직접 고름, 처음엔 모두 꺼짐","action":"'응원 받기'만 켜고 [다 됐어요]","narration":"위치 · 걸은 길, 누가 쉬자고 했는지, 화장실을 찾았는지, 걸음 빠르기는 늘 보이지 않음. 켜고 끄는 것은 언제든 내 정보에서 바꿈.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"다 됐어요"},"dwell":6800},{"no":"19","id":"45","screen":"부모님 연결 요청","label":"엄마 연결됨","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/19.jpg","title":"자녀 화면에 '엄마 연결됨'이 뜨고 [응원 보내기]가 열림","action":"연결 결과 문자를 받고 같은 화면에서 [응원 보내기]","narration":"아빠는 아직 고르지 않으셨다고 그대로 보여 줌. 서두르게 하는 말은 쓰지 않음.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"응원 보내기"},"dwell":6000},{"no":"20","id":"46","screen":"응원 보내기","label":"응원 고르기","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/20.jpg","title":"응원 한 줄을 고르거나 직접 써서 보냄, 다음 나들이에서 쉴 때 열림","action":"\"천천히, 재밌게 다녀오세요\" 같은 문구를 고르고 [보내기]","narration":"한 번 나들이에 열릴 응원 수에 한도가 있음. 많이 쌓으려고 무리해서 걷지 않게 하려는 장치.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"보내기"},"dwell":6700},{"no":"21","id":"47","screen":"응원 저장 완료","label":"응원 담음","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/21.jpg","title":"\"응원을 담았어요\" 다음 나들이에서 쉴 때 열림","action":"저장 완료를 보고 필요하면 [응원 하나 더 보내기]","narration":"응원은 쉼터에서 쉴 때 하나씩 열림(함께 걷기 플로우의 쉬는 중 화면). 쉬는 일이 미안함이 아니라 자녀의 응원을 여는 일이 됨.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"응원 하나 더 보내기"},"dwell":6800},{"no":"22","id":"49","screen":"내 번호 확인","label":"다른 휴대폰","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/22.jpg","title":"처음과 다른 휴대폰으로 링크를 열면 내 번호부터 확인함","action":"문자로 받은 숫자 6자리를 넣고 [확인]","narration":"링크가 다른 사람에게 넘어가도 부모님 정보가 보이지 않게 막음.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"확인"},"dwell":5300},{"no":"23","id":"48","screen":"링크 만료","label":"새 링크 보냄","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/23.jpg","title":"72시간이 지난 링크는 열리지 않고 새 링크를 문자로 보냄","action":"[새 링크를 문자로 받기]를 누름","narration":"오래된 링크로는 부모님 정보에 닿지 않음. 새 링크 받기는 한 번 누르면 끝.","tap":null,"dwell":5500},{"no":"24","id":"50","screen":"부모님 휴대폰 연결 끊기","label":"연결 끊기","who":"자녀 휴대폰","tag":"","device":"mobile","image":"animate/24.jpg","title":"부모님이 휴대폰을 잃어버리면 자녀가 그 휴대폰 연결을 끊음","action":"끊을 분을 고르고 [연결 끊기]","narration":"끊으면 잃어버린 휴대폰에서 같이걷길이 보이지 않음. 새 휴대폰은 시작번호로 다시 연결함.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"연결 끊기"},"dwell":5700}]},{"key":"course","name":"길 고르기 · 쉼터 미리 보기","summary":"길을 버스 노선표처럼 쉼터 순서로 보고, 걷기 전에 두 분이 함께 쉼터를 확인함(쉼 정류장 길)","tag":"S-01","steps":[{"no":"25","id":"08","screen":"지역 고르기","label":"지역 고르기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/25.jpg","title":"메인에서 [지역 바꾸기], 어느 쪽에서 걸을지 고름","action":"서울 북부를 고르고 [이 지역으로]","narration":"지역은 큰 글씨 여섯 개 중에서 고름. 고른 지역에 맞춰 메인 추천이 바뀜.","tap":{"x":0.0533,"y":0.8227,"w":0.8933,"h":0.069,"label":"이 지역으로"},"dwell":5400},{"no":"26","id":"07","screen":"메인","label":"오늘 길","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/26.jpg","title":"\"쉼터 4곳이 20분 안팎마다 있어 두 분 걸음에 맞춘 길\"을 크게 추천함","action":"'오늘 걷기 좋은 길' 큰 카드를 누름","narration":"추천 이유에 누가 더 약한지는 쓰지 않음. 둘 다 무리 없는 길이라고만 말함. 다른 추천 길은 아래에 이어짐.","tap":{"x":0.0533,"y":0.1904,"w":0.8933,"h":0.4527,"label":"'오늘 걷기 좋은 길' 큰 카드"},"dwell":6700},{"no":"27","id":"11","screen":"코스 상세","label":"이유 문장","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/27.jpg","title":"거리 · 쉬는 시간을 넣은 예상 시간 · 오르막과 계단, 그리고 \"왜 이 길이에요?\"","action":"지도와 이유 문장을 보고 [쉼터 목록 보기]","narration":"쉬는 시간을 처음부터 걷는 시간에 넣어 셈함. 통제 정보는 확인한 시각과 \"최종 확인은 직접 해 주세요\"를 함께 보여 줌.","tap":null,"dwell":7300},{"no":"28","id":"12","screen":"쉼터 목록","label":"쉼터 순서","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/28.jpg","title":"쉼터를 걷는 순서대로, 앞 쉼터에서 몇 분인지와 확인 날짜를 보여 줌","action":"화장실 · 벤치 · 그늘 · 찻집 순서를 함께 봄","narration":"쉼이 누가 부탁하는 일이 아니라 길에 원래 정해진 정류장이 됨. 확인됨(✓) · 다시 확인 중(⟳) · 미확인(?)을 모양으로도 구분해 색을 못 봐도 알 수 있음.","tap":null,"dwell":7900},{"no":"29","id":"13","screen":"쉼터 상세","label":"들머리 화장실","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/29.jpg","title":"들머리 화장실 이용 시간과 마지막 확인 날짜를 미리 봄","action":"쉼터 하나를 눌러 자세히 봄","narration":"운영자가 현장에서 직접 확인한 날짜가 붙음. 가 보니 달랐으면 [잠겼어요] · [없어졌어요]로 바로 알릴 수 있음.","tap":null,"dwell":6100},{"no":"30","id":"14","screen":"다음에 갈 길 담기","label":"날짜 고르기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/30.jpg","title":"[다음에 갈 길로 담기] 언제 갈지 고르면 배우자 메인에도 보임","action":"[이번 주말]을 고르고 [담기]","narration":"말로 약속하지 않아도 두 분 메인에 같은 길이 뜸. 날짜 없이 담아도 됨.","tap":{"x":0.0533,"y":0.8227,"w":0.8933,"h":0.069,"label":"담기"},"dwell":5500},{"no":"31","id":"15","screen":"길 정보 내려받기","label":"다 받음","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/31.jpg","title":"산에서 전파가 약해도 길과 쉼터를 볼 수 있게 미리 받아 둠","action":"[길 정보 받기]로 받고 휴대폰 준비 칸을 확인","narration":"준비 칸 넷이 '됨 / 덜 됨'으로 보이고, 덜 된 칸은 [바꾸러 가기]로 고칠 곳에 바로 감.","tap":null,"dwell":6300}]},{"key":"walk","name":"함께 걷기 · 쉼 정류장","summary":"같은 길을 같은 시각에 시작하고, 약한 쪽 걸음 기준으로 다음 쉼터를 알려 줌. 쉬면 자녀 응원이 열림","tag":"S-01 · S-29","steps":[{"no":"32","id":"16","screen":"함께 걷기 요청","label":"배우자 기다림","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/32.jpg","title":"엄마가 [함께 걷기 시작]을 누르면 아빠 휴대폰에 함께 걷자고 알림","action":"코스 상세에서 [함께 걷기 시작]을 누르고 기다림","narration":"지금 누구를 기다리는지 두 분 상태로 보여 줌. 기다리는 동안 코스를 다시 볼 수 있음.","tap":null,"dwell":6300},{"no":"33","id":"17","screen":"함께 걷기 참여 요청","label":"참여 요청","who":"아빠 휴대폰","tag":"","device":"mobile","image":"animate/33.jpg","title":"아빠 휴대폰에 \"같은 길을 함께 걸어요\" 참여 요청이 옴","action":"[참여할게요]를 누름","narration":"알림을 놓쳐도 앱을 열면 이 화면이 먼저 보임.","tap":{"x":0.0533,"y":0.8079,"w":0.8933,"h":0.069,"label":"참여할게요"},"dwell":4600},{"no":"34","id":"18","screen":"위치 동의","label":"처음 받는 동의","who":"아빠 휴대폰","tag":"","device":"mobile","image":"animate/34.jpg","title":"위치 동의는 이때 처음, 두 분이 각자 받음","action":"왜 · 얼마나 · 누구에게 보이는지 읽고 [동의하고 다음]","narration":"'배우자에게 내 위치 보임'은 꺼진 채 시작함. 동의하지 않아도 코스 보기는 계속 쓸 수 있음.","tap":{"x":0.0533,"y":0.8374,"w":0.8933,"h":0.069,"label":"동의하고 다음"},"dwell":6100},{"no":"35","id":"19","screen":"시작 확인","label":"두 분 준비","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/35.jpg","title":"두 분 모두 준비되면 같은 나들이를 같은 시각에 시작함","action":"[함께 걷기 시작]","narration":"해 지는 시각과 남은 시간이 늘 한 줄로 보임.","tap":{"x":0.0533,"y":0.9064,"w":0.8933,"h":0.0739,"label":"함께 걷기 시작"},"dwell":4500},{"no":"36","id":"20","screen":"함께 걷기","label":"다음 쉴곳","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/36.jpg","title":"걷는 중 두 휴대폰에 다음 쉴곳 이름과 남은 시간이 똑같이 뜸","action":"걸으면서 다음 쉴곳까지 남은 시간을 봄","narration":"아래 큰 단추 넷(쉬고 싶어요 · 화장실 · 마치기 · 119)은 어느 화면에서도 자리가 바뀌지 않음. 장갑 낀 손으로도 누르기 쉬운 크기.","tap":null,"dwell":7100},{"no":"37","id":"20","screen":"함께 걷기","label":"곧 쉼터예요","who":"걷기 센 쪽 휴대폰","tag":"S-01","device":"mobile","image":"animate/37.jpg","title":"쉼터 10분 전, 걷기 센 쪽 휴대폰에 먼저 \"곧 쉼터예요\"가 옴","action":"센 쪽이 알림을 보고 \"저기서 쉬었다 가요\" 하며 먼저 쉼을 꺼냄","narration":"도착 시간은 약한 쪽 걸음으로 셈함. 5분 동안 확인하지 않으면 두 휴대폰 모두에 옴. 몸 상태는 묻지도 재지도 않음.","tap":null,"dwell":7200},{"no":"38","id":"21","screen":"쉬는 중","label":"응원 열림","who":"두 분 휴대폰","tag":"S-29","device":"mobile","image":"animate/38.jpg","title":"쉼터에 머무르면 저절로 '쉬는 중', 딸이 보낸 응원이 열리고 +10점","action":"쉼터 벤치에 앉아 쉼","narration":"쉬는 일이 미안함이 아니라 자녀 응원을 여는 일이 됨. 다시 움직이면 저절로 걷는 화면으로 돌아감.","tap":null,"dwell":6000},{"no":"39","id":"21","screen":"쉬는 중","label":"포인트 한도","who":"두 분 휴대폰","tag":"S-29","device":"mobile","image":"animate/39.jpg","title":"하루 받을 포인트를 다 받으면 더 쌓이지 않음, 응원 글은 그대로 열림","action":"그날 여러 번 쉰 뒤 다시 쉼","narration":"더 쌓으려고 무리해서 걷지 않게 한도를 둠. 포인트는 돈이 아님.","tap":null,"dwell":5500}]},{"key":"ourrest","name":"'우리 쉼' 신호 · 화장실","summary":"말 대신 단추 한 번으로 둘이 함께 쉼. 누가 · 왜 눌렀는지는 보이지 않고, 화장실 길은 누른 사람에게만 뜸","tag":"S-02","steps":[{"no":"40","id":"22","screen":"'우리 쉼' 보냄","label":"누른 사람 화면","who":"누른 사람 휴대폰","tag":"S-02","device":"mobile","image":"animate/40.jpg","title":"[쉬고 싶어요]를 누른 사람에게만 \"알렸어요\"와 3초 되돌리기가 보임","action":"걷다가 큰 단추 [쉬고 싶어요]를 누름","narration":"잘못 눌렀으면 3초 안에 되돌림. 1분 안에 또 누르면 \"이미 보냈어요\"로 두 번 가지 않음.","tap":{"x":0.0533,"y":0.7537,"w":0.4307,"h":0.1059,"label":"쉬고 싶어요"},"dwell":6200},{"no":"41","id":"22","screen":"'우리 쉼' 보냄","label":"두 분 같은 문구","who":"두 분 휴대폰","tag":"S-02","device":"mobile","image":"animate/41.jpg","title":"3초 뒤 두 휴대폰에 같은 문구 \"우리 잠깐 쉬어 가요 · 쉴 곳까지 120m\"","action":"두 분이 같은 문구를 보고 [알겠어요]","narration":"누가 눌렀는지, 왜 눌렀는지는 어디에도 나오지 않음. 쉬자는 말을 막던 미안함 · 자존심 · 창피함을 단추 한 번이 대신함.","tap":{"x":0.576,"y":0.2273,"w":0.32,"h":0.069,"label":"알겠어요"},"dwell":7100},{"no":"42","id":"22","screen":"'우리 쉼' 보냄","label":"전파 없음","who":"누른 사람 휴대폰","tag":"S-02","device":"mobile","image":"animate/42.jpg","title":"전파가 없으면 이 휴대폰만 진동으로 알리고, 전파가 돌아오면 저절로 다시 보냄","action":"산속 전파가 끊긴 곳에서 누름","narration":"\"연결 실패\" 같은 말 대신 지금 일어난 일과 다음 일을 쉬운 말로 알려 줌.","tap":null,"dwell":5900},{"no":"43","id":"23","screen":"가까운 쉼터 · 화장실 길","label":"가까운 화장실","who":"누른 사람 휴대폰","tag":"S-02","device":"mobile","image":"animate/43.jpg","title":"[화장실]을 누르면 가장 가까운 화장실과 걸음 시간, 확인 날짜가 뜸","action":"큰 단추 [화장실]을 누르거나 신호 뒤 [화장실이 급해요]","narration":"화장실 길은 누른 사람 휴대폰에만 뜸. 확인된 곳이 없으면 없다고 정직하게 말함.","tap":null,"dwell":6400},{"no":"44","id":"24","screen":"걷는 길 보기","label":"화장실 가는 길","who":"누른 사람 휴대폰","tag":"S-02","device":"mobile","image":"animate/44.jpg","title":"확인한 걷는 길로 화장실까지 안내함 \"오른쪽 나무 계단으로 내려가요\"","action":"[길 보기]를 누르고 안내대로 걸음","narration":"다녀오면 [걷는 화면으로 돌아가기] 한 번으로 원래 화면에 돌아옴.","tap":null,"dwell":5600},{"no":"45","id":"20","screen":"함께 걷기","label":"배우자 화면 그대로","who":"배우자 휴대폰","tag":"S-02","device":"mobile","image":"animate/45.jpg","title":"그동안 배우자 화면은 걷는 화면 그대로, 화장실 말은 나오지 않음","action":"배우자는 평소처럼 다음 쉴곳을 보며 기다림","narration":"화장실은 배우자 화면 · 알림 · 자녀 화면 · 포인트 사유 어디에도 드러나지 않음.","tap":null,"dwell":6000}]},{"key":"safety","name":"걷는 중 안전","summary":"특보 · 해 질 녘 · 길 벗어남 · 위급 상황에서 막지 않고 다음 행동을 알려 줌","tag":"","steps":[{"no":"46","id":"19","screen":"시작 확인","label":"특보 날","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/46.jpg","title":"특보가 있는 날엔 막지 않고 '오늘은 쉬어 가요'로 한 번 더 물음","action":"[다른 날 갈래요] 또는 [그래도 시작]을 고름","narration":"통제 중인 길은 시작을 막고 안내함. 특보는 두 분이 정하도록 한 번 더 여쭘.","tap":{"x":0.0533,"y":0.8276,"w":0.8933,"h":0.069,"label":"다른 날 갈래요"},"dwell":6100},{"no":"47","id":"20","screen":"함께 걷기","label":"하산 안내","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/47.jpg","title":"\"남은 길 50분, 해 지기 전에 내려가려면 지금 내려가요\" 하산 안내 띠","action":"띠의 [내려가는 길 보기]를 누름","narration":"해 지는 시각과 약한 쪽 걸음으로 남은 시간을 셈함. 띠는 지도만 덮고 큰 단추 넷은 가리지 않음.","tap":{"x":0.08,"y":0.2007,"w":0.4653,"h":0.069,"label":"내려가는 길 보기"},"dwell":6300},{"no":"48","id":"24","screen":"걷는 길 보기","label":"내려가는 길","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/48.jpg","title":"가장 가까운 내려가는 길과 걸음 시간을 지도로 보여 줌","action":"지도를 보며 내려감","narration":"운영자가 확인한 걷는 길만 안내함.","tap":null,"dwell":4500},{"no":"49","id":"20","screen":"함께 걷기","label":"길 벗어남","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/49.jpg","title":"\"길에서 벗어났어요\" 띠와 [돌아가는 길 보기]","action":"띠의 [돌아가는 길 보기]를 누름","narration":"갈림길에서 헤매도 탓하는 말 없이 돌아갈 길만 알려 줌.","tap":{"x":0.08,"y":0.1638,"w":0.4653,"h":0.069,"label":"돌아가는 길 보기"},"dwell":4900},{"no":"50","id":"24","screen":"걷는 길 보기","label":"돌아가는 길","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/50.jpg","title":"코스로 돌아가는 길, 지금 걸음으로 4분","action":"안내대로 코스로 돌아감","narration":"돌아오면 [걷는 화면으로 돌아가기]로 원래 화면에 감.","tap":null,"dwell":4500},{"no":"51","id":"25","screen":"119","label":"119 전화","who":"누른 사람 휴대폰","tag":"","device":"mobile","image":"animate/51.jpg","title":"[119]를 누르면 휴대폰 전화로 119, 내 위치와 국가지점번호를 크게 보여 줌","action":"위급할 때 큰 단추 [119]를 누름","narration":"전화 중 구조대에 불러 줄 주소 · 번호 · 가까운 쉼터가 큰 글씨로 보임. 전파가 약하면 문자 안내로 바뀜.","tap":{"x":0.0533,"y":0.8916,"w":0.8933,"h":0.0887,"label":"119"},"dwell":6800},{"no":"52","id":"26","screen":"마치기 확인","label":"아직 걷고 계세요?","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/52.jpg","title":"정한 시간이 지나도 마치지 않으면 \"아직 걷고 계세요?\"를 물음","action":"[계속 걷고 있어요] 또는 [여기서 마치기]","narration":"답이 없으면 나들이를 멈추고, 다음에 앱을 열 때 메인에 한 줄로 알려 줌.","tap":{"x":0.1173,"y":0.4968,"w":0.7653,"h":0.069,"label":"계속 걷고 있어요"},"dwell":5800}]},{"key":"memory","name":"마치고 남기기 · 추억","summary":"결과를 먼저 보여 주고, 후기 · 사진은 원할 때만 남김. 남긴 만큼 포인트와 추억이 쌓임","tag":"S-29","steps":[{"no":"53","id":"26","screen":"마치기 확인","label":"여기서 마칠까요?","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/53.jpg","title":"도착점 전에 [마치기]를 누르면 \"여기까지도 좋은 나들이예요\"","action":"[여기서 마치기] 또는 [더 걷기]를 고름","narration":"\"완주 실패\" 같은 말은 쓰지 않음. 중간에 마쳐도 좋은 나들이로 남김.","tap":{"x":0.1173,"y":0.5484,"w":0.7653,"h":0.069,"label":"여기서 마치기"},"dwell":5700},{"no":"54","id":"27","screen":"나들이 결과","label":"결과 먼저","who":"두 분 휴대폰","tag":"","device":"mobile","image":"animate/54.jpg","title":"결과 먼저, 걸은 시간 · 거리를 보여 주고 남기기는 고르게 함","action":"[후기 남기기] · [사진 남기기] · [나중에 남기기] 중 고름","narration":"지친 몸으로 쓰기를 강요하지 않음. 남기기는 추억 화면에서 언제든 다시 할 수 있음.","tap":{"x":0.0533,"y":0.6752,"w":0.8933,"h":0.069,"label":"후기 남기기"},"dwell":6500},{"no":"55","id":"28","screen":"한 줄 후기 쓰기","label":"배우자에게 한 줄","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/55.jpg","title":"배우자에게 쓰는 한 줄 후기, 별점은 고르고 싶을 때만","action":"\"아빠에게 한 줄\"을 쓰고 [남기기]","narration":"60자 안에서 짧게 씀. 쓴 한 줄은 추억에서 서로 볼 수 있음.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"남기기"},"dwell":5300},{"no":"56","id":"29","screen":"사진 남기기","label":"사진 모으기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/56.jpg","title":"두 분 사진이 한 나들이에 모임, 사진 속 위치 정보는 지우고 올림","action":"사진첩에서 고르고 [다 골랐어요]","narration":"전파가 약하면 대기 중으로 두었다가 나중에 저절로 올림. 올리는 중 2/3처럼 진행을 보여 줌.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"다 골랐어요"},"dwell":6100},{"no":"57","id":"27","screen":"나들이 결과","label":"남김 표시","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/57.jpg","title":"남긴 것에는 '남김' 표시, 이제 [다 남겼어요]","action":"[다 남겼어요]를 누름","narration":"무엇을 했고 무엇이 남았는지 한눈에 보임.","tap":{"x":0.0533,"y":0.8276,"w":0.8933,"h":0.069,"label":"다 남겼어요"},"dwell":4500},{"no":"58","id":"30","screen":"세 가지 질문","label":"질문 1/3","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/58.jpg","title":"세 가지 질문, 답은 배우자 · 자녀에게 보이지 않고 건너뛰어도 됨","action":"\"오늘 정한 끝까지 함께 걸으셨어요?\"에 답함","narration":"서비스가 정말 도움이 되었는지 확인하려는 질문. 포인트는 주지 않아 억지로 답하지 않게 함.","tap":null,"dwell":6300},{"no":"59","id":"30","screen":"세 가지 질문","label":"질문 2/3","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/59.jpg","title":"\"말 못 하고 참은 일이 있었나요?\" 둘째 질문","action":"있었다 · 없었다 중 고르거나 [건너뛰기]","narration":"이 답이 줄어드는지가 이 서비스가 덜어 주려는 마음을 재는 기준이 됨.","tap":{"x":0.0533,"y":0.9212,"w":0.8933,"h":0.0591,"label":"건너뛰기"},"dwell":5300},{"no":"60","id":"31","screen":"남기기 완료","label":"포인트 받음","who":"엄마 휴대폰","tag":"S-29","device":"mobile","image":"animate/60.jpg","title":"\"오늘 이만큼 걸었어요\" 후기 · 사진으로 +40점, 포인트는 돈이 아님","action":"[추억 보기] 또는 [메인으로]","narration":"받은 까닭은 후기 · 사진처럼 보여도 되는 것만 적음.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"추억 보기"},"dwell":5300},{"no":"61","id":"32","screen":"추억 상세","label":"사진 · 한 줄 · 응원","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/61.jpg","title":"추억에는 두 분 사진 · 서로에게 쓴 한 줄 · 자녀 응원이 함께 남음","action":"메인의 [추억 보기]로 지난 나들이를 다시 봄","narration":"\"오늘 쉬어 가자고 해 줘서 고마웠어요\" 같은 한 줄이 다음 나들이로 이어지는 까닭이 됨.","tap":null,"dwell":6300},{"no":"62","id":"33","screen":"포인트 이력","label":"까닭 보기","who":"엄마 휴대폰","tag":"S-29","device":"mobile","image":"animate/62.jpg","title":"포인트 이력에는 자녀 응원 · 후기 · 사진만 적힘","action":"메인의 [포인트 이력]을 누름","narration":"화장실처럼 드러나기 싫은 일은 포인트 까닭에 남지 않음. 바꾸거나 남에게 줄 수 없음.","tap":null,"dwell":5500}]},{"key":"myinfo","name":"내 정보 · 지키는 장치","summary":"동의한 것을 다시 보고, 보이는 범위 · 요청 · 연결 끊기 · 탈퇴를 스스로 정함","tag":"","steps":[{"no":"63","id":"34","screen":"내 정보","label":"동의한 것","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/63.jpg","title":"내 정보에서 언제 무엇에 동의했는지와 위치 기록 보관 기간을 봄","action":"메인의 [내 정보]를 누름","narration":"위치 기록은 나들이가 끝난 뒤 90일 두고, 추억 지도로 남기기를 고르면 1년 둠.","tap":null,"dwell":5600},{"no":"64","id":"10","screen":"자녀에게 보이는 것","label":"처음엔 모두 꺼짐","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/64.jpg","title":"[자녀에게 보이는 것] 처음엔 모두 꺼짐, 언제든 바꿈","action":"켜고 끌 것을 고르고 [다 됐어요]","narration":"부모님이 켜 둔 것만 자녀에게 보임.","tap":{"x":0.0533,"y":0.9113,"w":0.8933,"h":0.069,"label":"다 됐어요"},"dwell":4600},{"no":"65","id":"35","screen":"전화로 요청하기","label":"요청 고르기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/65.jpg","title":"[전화로 요청하기] 고치기 · 지우기 · 쓰지 않게 하기를 골라 전화로 요청함","action":"요청 항목을 고르고 [전화 걸기]","narration":"글로 쓰기 어려운 분도 전화 한 통으로 요청함. 10일 안에 처리함.","tap":{"x":0.0533,"y":0.9074,"w":0.8933,"h":0.0739,"label":"전화 걸기"},"dwell":5800},{"no":"66","id":"37","screen":"배우자 휴대폰 연결 끊기","label":"한 번 더 묻기","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/66.jpg","title":"배우자가 휴대폰을 잃어버리면 그 휴대폰 연결을 끊음, 한 번 더 물음","action":"[연결 끊기]를 누르고 확인 창에서 한 번 더 [연결 끊기]","narration":"끊으면 1분 안에 잃어버린 휴대폰에서 같이걷길이 보이지 않음.","tap":{"x":0.1173,"y":0.4542,"w":0.7653,"h":0.069,"label":"연결 끊기"},"dwell":6000},{"no":"67","id":"36","screen":"탈퇴하기","label":"남는 것 · 지우는 것","who":"엄마 휴대폰","tag":"","device":"mobile","image":"animate/67.jpg","title":"탈퇴 전 남는 것과 지우는 것을 보여 주고 한 번 더 물음","action":"[탈퇴할게요]를 누르고 확인 창에서 고름","narration":"함께 쓴 후기 · 사진은 '탈퇴한 분'으로 남고, 내 위치 기록 · 내 정보는 지움.","tap":null,"dwell":5800}]},{"key":"admin","name":"운영자 코스 · 쉼터 관리","summary":"쉼 정류장 길의 밑천인 쉼터 정보를 운영자가 현장에서 확인하고 낡지 않게 관리함","tag":"S-01","steps":[{"no":"68","id":"60","screen":"운영자 로그인","label":"역할별 메뉴","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/68.jpg","title":"회사 계정으로 들어가면 역할에 따라 보이는 메뉴가 달라짐","action":"[회사 계정으로 로그인]","narration":"코스 관리 역할은 코스 · 쉼터 · 통제 정보만, 개인정보 열람 역할은 권리 요청만 봄.","tap":{"x":0.332,"y":0.428,"w":0.3359,"h":0.06,"label":"회사 계정으로 로그인"},"dwell":5500},{"no":"69","id":"61","screen":"코스 등록","label":"쉴곳 순서","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/69.jpg","title":"걸은 길 파일을 올리고 쉴곳 순서와 쉴곳 사이 표준시간을 넣음","action":"쉴곳마다 종류 · 시간 · 사진을 넣고 [등록]","narration":"부부 화면의 쉼터 순서와 \"앞 쉼터에서 18분\"이 여기서 나옴. 확인한 사람과 날짜가 저절로 붙음.","tap":{"x":0.0156,"y":0.1063,"w":0.1555,"h":0.06,"label":"등록"},"dwell":6400},{"no":"70","id":"61","screen":"코스 등록","label":"40분 넘음","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/70.jpg","title":"쉴곳 사이가 40분을 넘으면 등록이 막히고 사이에 쉴곳을 넣으라고 알림","action":"빨간 안내를 보고 쉴곳을 더함","narration":"쉼 없이 오래 걷는 구간이 생기지 않게 막는 장치. 쉼 정류장 길의 약속을 운영에서 지킴.","tap":null,"dwell":6000},{"no":"71","id":"62","screen":"쉼터 확인 목록","label":"제보 맨 위","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/71.jpg","title":"3개월 안에 확인한 쉼터 비율과 제보 들어온 쉼터를 맨 위에 보여 줌","action":"제보 2건(잠겼어요)인 화장실을 현장에서 다시 확인하고 사진과 함께 저장","narration":"부부가 누른 [잠겼어요]가 여기로 모임. 저장하면 부부 화면의 확인 날짜도 바뀜.","tap":null,"dwell":6700},{"no":"72","id":"63","screen":"통제 정보 관리","label":"통제 바뀜","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/72.jpg","title":"통제 정보가 바뀐 길을 맨 위에 알리고, 출처별 마지막 확인 시각을 보여 줌","action":"통제 중인 길을 직접 확인하고 [등록]","narration":"3일 넘게 확인 못 한 출처의 길은 추천에서 잠시 뺌.","tap":{"x":0.0156,"y":0.1063,"w":0.1555,"h":0.06,"label":"등록"},"dwell":5500},{"no":"73","id":"64","screen":"권리 요청 목록","label":"기한 순서","who":"운영자 컴퓨터","tag":"","device":"desktop","image":"animate/73.jpg","title":"부부가 전화로 한 요청을 기한 임박 순서로 처리함","action":"본인 확인을 하고 처리 내용을 적은 뒤 [처리 완료 · 결과 알리기]","narration":"본인 확인 없이는 처리가 막힘. 보관 기간이 지난 걸은 길 기록은 한 번에 지움.","tap":{"x":0.2227,"y":0.8455,"w":0.1469,"h":0.06,"label":"처리 완료 · 결과 알리기"},"dwell":6200}]}];
+var SOLUTIONS = {"S-01":"쉼 정류장 길 — 약한 쪽 걸음 기준으로 다음 쉼터 시간을 알려 줌","S-02":"'우리 쉼' 신호 — 단추 한 번, 누가 눌렀는지 보이지 않음","S-29":"자식들의 적립금 — 쉴 때 자녀 응원이 열리고 포인트가 쌓임"};
+var WHO_COLOR = {"자녀 휴대폰":"#2C5A8F","엄마 휴대폰":"#1F6B4A","아빠 휴대폰":"#7A4A1E","두 분 휴대폰":"#5A4A85","걷기 센 쪽 휴대폰":"#1F6B4A","누른 사람 휴대폰":"#A8481A","배우자 휴대폰":"#7A4A1E","운영자 컴퓨터":"#3F4A55"};
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var params = new URLSearchParams(location.search);
+  var VIDEO = params.get('video') === '1';
+  if (VIDEO) document.documentElement.classList.add('is-video');
+
+  // 장면 목록: 흐름마다 표지 1개 + 스텝들, 마지막에 끝 장면
+  var scenes = [];
+  var totalSteps = 0;
+  FLOWS.forEach(function (f, fi) {
+    scenes.push({ type: 'cover', fi: fi, dur: 2800 });
+    f.steps.forEach(function (s, si) {
+      totalSteps++;
+      scenes.push({ type: 'step', fi: fi, si: si, gi: totalSteps, s: s, dur: s.dwell });
+    });
+  });
+  scenes.push({ type: 'end', dur: 4000 });
+
+  var st = { idx: -1, elapsed: 0, playing: false, speed: 1, fired: {}, who: null, device: null, ended: false };
+  var log = [];
+  window.__log = log;
+  window.__done = false;
+
+  // 흐름 바로가기 · 진행 막대 눈금
+  var jump = $('jump');
+  FLOWS.forEach(function (f, fi) {
+    var o = document.createElement('option');
+    o.value = String(fi);
+    o.textContent = (fi + 1) + '. ' + f.name;
+    jump.appendChild(o);
+    var first = scenes.filter(function (x) { return x.type === 'step' && x.fi === fi; })[0];
+    if (fi > 0) {
+      var t = document.createElement('span');
+      t.className = 'prog__tick';
+      t.style.left = ((first.gi - 1) / totalSteps * 100) + '%';
+      $('progTrack').appendChild(t);
+    }
+  });
+
+  // 크기 맞추기: 무대 크기에 맞춰 휴대폰 · 노트북 화면 크기 계산
+  function layout() {
+    var stage = document.querySelector('.stage');
+    var narrow = innerWidth <= 900;
+    var sc = scenes[st.idx];
+    var desktop = st.device === 'desktop' || (sc && sc.type === 'step' && sc.s.device === 'desktop');
+    var tagH = 54, bez = innerWidth <= 480 ? 26 : 34;
+    var availW = stage.clientWidth - 32;
+    var availH;
+    if (narrow) {
+      // 자막까지 한 화면에 보이게: 위 · 아래 막대와 자막 3줄 자리를 빼고 남은 높이
+      var capPx = parseFloat(getComputedStyle($('sCap')).fontSize) || 20;
+      var subReserve = 18 * 1.6 + capPx * 1.45 * 3 + 22;
+      var free = innerHeight - document.querySelector('.top').offsetHeight - document.querySelector('.controls').offsetHeight - subReserve - 24;
+      availH = Math.max(340, Math.min(free, 700));
+    }
+    else {
+      var sub = $('subtitle').offsetHeight + 14;
+      availH = stage.clientHeight - 28 - sub;
+    }
+    var sw, sh, dw, dh;
+    if (desktop) {
+      sh = Math.min(availH - tagH - bez - 20, (availW - 120) * 800 / 1280);
+      sw = sh * 1280 / 800;
+      dw = sw + 120; dh = sh + tagH + bez + 20;
+    } else {
+      sh = Math.min(availH - tagH - bez, (availW - bez) * 812 / 375);
+      sw = sh * 375 / 812;
+      dw = Math.max(sw + bez, 200); dh = sh + tagH + bez;
+    }
+    var box = $('devices').style;
+    box.setProperty('--sw', Math.floor(sw) + 'px');
+    box.setProperty('--sh', Math.floor(sh) + 'px');
+    box.setProperty('--dw', Math.ceil(dw) + 'px');
+    box.setProperty('--dh', Math.ceil(dh) + 'px');
+  }
+
+  var FINGER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#FFFFFF" stroke="#1C1B19" stroke-width="1.1" paint-order="stroke" stroke-linejoin="round" d="M9 11.24V7.5C9 6.12 10.12 5 11.5 5S14 6.12 14 7.5v3.74c1.21-.81 2-2.18 2-3.74C16 5.01 13.99 3 11.5 3S7 5.01 7 7.5c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26c-.17-.07-.35-.11-.54-.11H13v-6c0-.83-.67-1.5-1.5-1.5S10 6.67 10 7.5v10.74l-3.43-.72c-.08-.01-.15-.03-.24-.03-.31 0-.59.13-.79.33l-.79.8 4.94 4.94c.27.27.65.44 1.06.44h6.79c.75 0 1.33-.55 1.44-1.28l.75-5.27c.01-.07.02-.14.02-.2 0-.62-.38-1.16-.91-1.38z"/></svg>';
+  var ICON_PHONE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zm-2 20h-4v-1h4v1zm3.25-3H6.75V4h10.5v14z"/></svg>';
+  var ICON_LAPTOP = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 18c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>';
+
+  function layerHtml(s) {
+    var h = '<img src="' + esc(s.image) + '" alt="' + esc('화면 ' + s.id + ' ' + s.screen + ' · ' + s.label) + '" draggable="false">';
+    if (s.tap) {
+      var t = s.tap;
+      var style = '--x:' + (t.x * 100) + '%;--y:' + (t.y * 100) + '%;--w:' + (t.w * 100) + '%;--h:' + (t.h * 100) + '%;' +
+        '--cx:' + ((t.x + t.w / 2) * 100) + '%;--cy:' + ((t.y + t.h / 2) * 100) + '%';
+      h += '<div class="tap" style="' + style + '" aria-hidden="true"><div class="tap__box"></div><div class="tap__ring"></div><div class="tap__ring"></div><div class="tap__finger">' + FINGER + '</div></div>';
+    }
+    return h;
+  }
+
+  function later(fn, ms) { setTimeout(fn, ms); }
+
+  // 휴대폰 화면 바꾸기: 같은 사람이면 옆으로 밀기, 다른 사람이면 휴대폰째 바꾸기
+  function showDevice(s, dir) {
+    var wrap = $('devices');
+    var cur = wrap.querySelector('.device:not(.device--out)');
+    var sameDevice = cur && st.who === s.who && st.device === s.device;
+    if (sameDevice) {
+      var screen = cur.querySelector('.device__screen');
+      var old = screen.querySelector('.layer:not([class*="--out"])');
+      var lay = document.createElement('div');
+      lay.className = 'layer layer--in-' + dir;
+      lay.innerHTML = layerHtml(s);
+      screen.appendChild(lay);
+      if (old) {
+        old.className = 'layer layer--out-' + dir;
+        later(function () { old.remove(); }, 650);
+      }
+      return;
+    }
+    st.who = s.who; st.device = s.device;
+    layout();
+    var d = document.createElement('div');
+    var desk = s.device === 'desktop';
+    d.className = 'device device--' + (desk ? 'laptop' : 'phone') + (cur ? ' device--in' : '');
+    d.style.setProperty('--frame', WHO_COLOR[s.who] || '#3F4A55');
+    d.innerHTML = '<div class="device__tag">' + (desk ? ICON_LAPTOP : ICON_PHONE) + esc(s.who) + '</div>' +
+      '<div class="device__body"><div class="device__screen"><div class="layer">' + layerHtml(s) + '</div></div></div>' +
+      (desk ? '<div class="device__base"></div>' : '');
+    if (cur) {
+      cur.classList.add('device--out');
+      later(function () { cur.remove(); }, 560);
+    }
+    wrap.appendChild(d);
+  }
+
+  function setProgress(done) {
+    var r = done / totalSteps;
+    $('progFill').style.transform = 'scaleX(' + r + ')';
+    $('vbarFill').style.transform = 'scaleX(' + r + ')';
+    $('progText').textContent = done + ' / ' + totalSteps;
+    $('prog').setAttribute('aria-valuenow', String(Math.max(done, 1)));
+    $('prog').setAttribute('aria-valuetext', '장면 ' + done + ' / ' + totalSteps);
+  }
+
+  function setTop(fi) {
+    var f = FLOWS[fi];
+    $('topFlow').innerHTML = '<span>흐름 ' + (fi + 1) + ' / ' + FLOWS.length + '</span>' + esc(f.name);
+    jump.value = String(fi);
+  }
+
+  function solChips(tag) {
+    return tag ? tag.split(' · ').map(function (t) { return '<span class="chip chip--sol">' + esc(t) + '</span>'; }).join('') : '';
+  }
+
+  function showCover(sc) {
+    var f = FLOWS[sc.fi];
+    var bar = FLOWS.map(function (_, i) { return '<i class="' + (i < sc.fi ? 'is-done' : i === sc.fi ? 'is-now' : '') + '"></i>'; }).join('');
+    $('coverIn').innerHTML =
+      '<p class="cover__no">흐름 ' + (sc.fi + 1) + ' / ' + FLOWS.length + '</p>' +
+      '<h2 class="cover__name">' + esc(f.name) + '</h2>' +
+      '<p class="cover__sum">' + esc(f.summary) + '</p>' +
+      '<div class="cover__meta"><span class="chip">장면 ' + f.steps.length + '개</span>' + solChips(f.tag) + '</div>' +
+      '<div class="cover__bar" aria-hidden="true">' + bar + '</div>';
+    var c = $('cover');
+    c.classList.remove('is-on');
+    void c.offsetWidth;
+    c.classList.add('is-on');
+  }
+
+  function showEnd() {
+    $('coverIn').innerHTML =
+      '<p class="cover__no">끝</p>' +
+      '<h2 class="cover__name">다 봤어요</h2>' +
+      '<p class="cover__sum">흐름 ' + FLOWS.length + '개 · 장면 ' + totalSteps + '개를 처음부터 끝까지 따라왔어요.</p>' +
+      (VIDEO ? '' : '<button type="button" class="cbtn cbtn--play cover__again" id="again">처음부터 다시 보기</button>');
+    var c = $('cover');
+    c.classList.remove('is-on'); void c.offsetWidth; c.classList.add('is-on');
+    var a = $('again');
+    if (a) a.addEventListener('click', function () { st.ended = false; go(0, 'next'); setPlaying(true); });
+  }
+
+  function showStep(sc, dir) {
+    var s = sc.s, f = FLOWS[sc.fi];
+    $('cover').classList.remove('is-on');
+    showDevice(s, dir);
+    $('sMeta').textContent = '장면 ' + sc.gi + ' / ' + totalSteps + ' · ' + s.who;
+    var cap = $('sCap');
+    cap.textContent = s.title;
+    cap.classList.remove('is-in-up'); void cap.offsetWidth; cap.classList.add('is-in-up');
+    $('pFlow').textContent = '흐름 ' + (sc.fi + 1) + ' · ' + f.name;
+    $('pTitle').textContent = s.label;
+    $('pScreen').textContent = '화면 ' + s.id + ' ' + s.screen;
+    var tag = s.tag || f.tag;
+    $('pChips').innerHTML = '<span class="chip chip--who">' + esc(s.who) + '</span>' + solChips(tag);
+    $('pNarr').textContent = s.narration;
+    $('pAct').textContent = s.action;
+    $('pSol').innerHTML = tag ? tag.split(' · ').map(function (t) {
+      var d = SOLUTIONS[t] || '';
+      var k = d.indexOf(' — ');
+      return '<li><b>' + esc(t) + ' ' + esc(k > 0 ? d.slice(0, k) : d) + '</b>' + (k > 0 ? ' — ' + esc(d.slice(k + 3)) : '') + '</li>';
+    }).join('') : '';
+    ['pNarrBox', 'pActBox'].forEach(function (id) { $(id).className = 'wait'; });
+  }
+
+  function reveal(id) { var e = $(id); if (e.className !== 'is-fade-in') e.className = 'is-fade-in'; }
+  function curTap(cls) {
+    var e = document.querySelector('.device:not(.device--out) .layer:not([class*="--out"]) .tap');
+    if (e) e.classList.add(cls);
+  }
+
+  function go(i, dir) {
+    if (i < 0 || i >= scenes.length) return;
+    var prevIdx = st.idx;
+    st.idx = i; st.elapsed = 0; st.fired = {};
+    var sc = scenes[i];
+    dir = dir || (i >= prevIdx ? 'next' : 'prev');
+    log.push({ i: i, type: sc.type, fi: sc.fi, gi: sc.gi || 0, t: Math.round(performance.now()) });
+    if (sc.type === 'cover') { showCover(sc); setTop(sc.fi); }
+    else if (sc.type === 'step') { showStep(sc, dir); setTop(sc.fi); }
+    else showEnd();
+    var done = sc.type === 'step' ? sc.gi : sc.type === 'end' ? totalSteps :
+      (function () { var n = 0; for (var k = 0; k < i; k++) if (scenes[k].type === 'step') n++; return n; })();
+    setProgress(done);
+    $('prev').disabled = i === 0;
+    $('next').disabled = i === scenes.length - 1;
+    $('subtitle').setAttribute('aria-live', st.playing ? 'off' : 'polite');
+    if (!st.playing && sc.type === 'step') { reveal('pNarrBox'); reveal('pActBox'); }
+  }
+
+  // 시간 흐름: 재생 중일 때만 쌓이고, 빠르기만큼 빨리 쌓임
+  function phase(sc) {
+    var e = st.elapsed, F = st.fired;
+    if (sc.type !== 'step') return;
+    if (!F.narr && e >= 900) { F.narr = 1; reveal('pNarrBox'); }
+    if (!F.act && e >= 1700) { F.act = 1; reveal('pActBox'); }
+    if (sc.s.tap) {
+      if (!F.show && e >= sc.dur - 1500) { F.show = 1; curTap('is-show'); }
+      if (!F.press && e >= sc.dur - 800) { F.press = 1; curTap('is-press'); }
+    }
+  }
+  var last = performance.now();
+  function tick() {
+    var now = performance.now();
+    var dt = Math.min(now - last, 250);
+    last = now;
+    if (st.playing && st.idx >= 0) {
+      var sc = scenes[st.idx];
+      st.elapsed += dt * st.speed;
+      phase(sc);
+      if (st.elapsed >= sc.dur) {
+        if (st.idx < scenes.length - 1) go(st.idx + 1, 'next');
+        else { setPlaying(false); st.ended = true; window.__done = true; }
+      }
+    }
+    setTimeout(tick, 40);
+  }
+
+  function setPlaying(on) {
+    st.playing = on;
+    $('playText').textContent = on ? '멈춤' : '재생';
+    $('play').setAttribute('aria-label', on ? '멈춤' : '재생');
+    $('playIco').innerHTML = on ? '<path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>' : '<path fill="currentColor" d="M8 5v14l11-7z"/>';
+    $('subtitle').setAttribute('aria-live', on ? 'off' : 'polite');
+    if (on && st.idx === scenes.length - 1) go(0, 'next');
+    if (!on && scenes[st.idx] && scenes[st.idx].type === 'step') { reveal('pNarrBox'); reveal('pActBox'); }
+  }
+  function setSpeed(v) {
+    st.speed = v;
+    document.querySelectorAll('[data-speed]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v)); });
+    $('speedSel').value = String(v);
+  }
+
+  $('play').addEventListener('click', function () { setPlaying(!st.playing); });
+  $('prev').addEventListener('click', function () { go(st.idx - 1, 'prev'); });
+  $('next').addEventListener('click', function () { go(st.idx + 1, 'next'); });
+  document.querySelectorAll('[data-speed]').forEach(function (b) {
+    b.addEventListener('click', function () { setSpeed(Number(b.dataset.speed)); });
+  });
+  $('speedSel').addEventListener('change', function () { setSpeed(Number(this.value)); });
+  jump.addEventListener('change', function () {
+    var fi = Number(jump.value);
+    for (var k = 0; k < scenes.length; k++) if (scenes[k].type === 'cover' && scenes[k].fi === fi) { go(k); break; }
+  });
+  function seekRatio(r) {
+    var gi = Math.min(totalSteps, Math.max(1, Math.floor(r * totalSteps) + 1));
+    for (var k = 0; k < scenes.length; k++) if (scenes[k].gi === gi) { go(k); break; }
+  }
+  $('prog').addEventListener('click', function (e) {
+    var r = $('progTrack').getBoundingClientRect();
+    seekRatio((e.clientX - r.left) / r.width);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && e.target.tagName === 'SELECT') return;
+    if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); setPlaying(!st.playing); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); go(st.idx + 1, 'next'); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(st.idx - 1, 'prev'); }
+  });
+  document.addEventListener('keyup', function (e) { if (e.key === ' ') e.preventDefault(); });
+  addEventListener('resize', layout);
+
+  // 녹화용 장치: 화면이 바뀌었는지 · 움직임이 남았는지 알려 줌
+  var dirty = true;
+  new MutationObserver(function () { dirty = true; }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  var vt = new WeakMap();
+  window.__advance = function (dt) {
+    var active = 0;
+    document.getAnimations().forEach(function (a) {
+      var t = vt.has(a) ? vt.get(a) + dt : 0;
+      vt.set(a, t);
+      a.pause();
+      var end = a.effect ? a.effect.getComputedTiming().endTime : 0;
+      if (isFinite(end) && t >= end) a.finish();
+      else { a.currentTime = t; active++; }
+    });
+    var d = dirty; dirty = false;
+    return { dirty: d, active: active, idx: st.idx, done: window.__done };
+  };
+
+  // 그림 미리 불러오기
+  var imgs = [];
+  scenes.forEach(function (sc) { if (sc.type === 'step') imgs.push(sc.s.image); });
+  window.__ready = Promise.all(imgs.map(function (src) {
+    var im = new Image();
+    im.src = src;
+    return (im.decode ? im.decode() : Promise.resolve()).then(function () { return im.naturalWidth > 0; }, function () { return false; });
+  })).then(function (r) { return r.filter(function (x) { return !x; }).length; });
+
+  window.FA = {
+    scenes: scenes, totalSteps: totalSteps, go: go, setPlaying: setPlaying, setSpeed: setSpeed,
+    state: function () { return { idx: st.idx, elapsed: st.elapsed, playing: st.playing, speed: st.speed, type: scenes[st.idx] && scenes[st.idx].type }; },
+    start: function () { go(0, 'next'); setPlaying(true); }
+  };
+
+  setSpeed(Number(params.get('speed')) || 1);
+  layout();
+  if (!VIDEO) {
+    var startStep = Number(params.get('step'));
+    var startIdx = 0;
+    if (startStep) for (var k = 0; k < scenes.length; k++) if (scenes[k].gi === startStep) { startIdx = k; break; }
+    go(startIdx, 'next');
+    setPlaying(params.get('play') !== '0');
+  } else {
+    setPlaying(false);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
