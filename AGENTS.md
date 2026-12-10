@@ -310,7 +310,10 @@ status
 - 설계 아키텍처 패턴: 전 서비스 Layered Architecture (DIP) 고정 (Python 스택 규칙)
 - 서비스 구성: 회원 · 코스 · 나들이 + AI 추천 서비스(사용자 결정 2026-12-11: 추천 코스는 별도 AI 서비스).  
   MVP 순위는 규칙 점수, LLM은 추천 이유 문장만(마법사 권고, 기본값). 미리 계산 + 결과 사본, 실패 시 규칙 순서 폴백  
-- 마지막 완료 Phase/Step: Phase 1/Step 1 (아키텍처 패턴 선정 — 아키 + 마법사 병렬. Mermaid 5개 통과(클로니 재검사).  
+- 마지막 완료 Phase/Step: Phase 1/Step 3 (논리 아키텍처 — 아키 + 마법사 AI 절 병렬. 서비스 간 동기 호출 3개(S-1 ~ S-3),  
+  사건 9종(E-1 ~ E-9), 유저스토리 84개 배정 누락 0, Mermaid 4개 통과(클로니 재검사). 가정 L-1 ~ L-6.  
+  산출물: docs/design/logical-architecture.md, docs/design/logical-architecture.mmd)  
+- 이전 Phase 1/Step 1 (아키텍처 패턴 선정 — 아키 + 마법사 병렬. Mermaid 5개 통과(클로니 재검사).  
   Step 2 패턴 리뷰는 자동 진행 모드라 건너뜀. 기획 문서 개정 확인 R-1 ~ R-7은 pattern-definition.md에 모음.  
   산출물: docs/design/pattern-definition.md, 보조 .temp/design/pattern-ai-evaluation.md)
 ### plan
