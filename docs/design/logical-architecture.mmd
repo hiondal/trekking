@@ -1,0 +1,131 @@
+graph TB
+    %% 쉬엄쉬엄 논리 아키텍처 - Context Map (Phase 1 MVP)
+    %% 실선: 동기 호출 / 점선: 비동기 사건 · 대기열
+    %% S-n: 서비스 간 동기 호출 번호, E-n: 서비스 간 사건 번호 (logical-architecture.md 통신 전략 표)
+
+    %% Client Layer
+    subgraph CL["Client Layer"]
+        APP["부모님 앱 (모바일)<br/>• 휴대폰 안 판정 · 로컬 알림<br/>• 코스 · 설정 묶음 보관<br/>• 위치 · 신호 · 사진 대기열"]
+        CHILD["자녀 문자 링크 웹<br/>• 대리가입 · 연결 요청<br/>• 응원 미리 보내기"]
+        OPS["운영자 웹<br/>• 코스 · 쉼터 등록<br/>• 확인 기한 · 제보 · 설정값"]
+    end
+
+    %% Static / Edge Delivery
+    subgraph STL["Static Delivery"]
+        CDN["CDN + 객체 저장소<br/>• 코스 묶음 vN · 설정 묶음<br/>• 자녀 링크 웹 · 운영자 웹 파일"]
+        PHOTO["사진 저장소<br/>• 짧은 기한 열쇠로 직접 올리기"]
+    end
+
+    %% Gateway Layer
+    subgraph GL["Gateway Layer"]
+        GW["API Gateway<br/>• 경로 나눔<br/>• 토큰 검증 3종<br/>• 요청 횟수 제한"]
+        IDP["운영자 로그인<br/>• 외부 인증 · 역할"]
+    end
+
+    %% Service Layer
+    subgraph SL["Service Layer - Python/FastAPI Layered DIP"]
+        MEMB["회원 서비스<br/>• 대리가입 · 시작번호 · 핀<br/>• 동의 · 기기 · 자녀 연결<br/>• 문자 발송"]
+        CRSE["코스 서비스<br/>• 코스 정보 합치기 · 안전 규칙 필터<br/>• 추천 사본 · 규칙 순서 폴백<br/>• 코스 · 설정 묶음 발행"]
+        OUT["나들이 서비스<br/>• 걷기: 함께 시작 · 위치 · 알림 중계<br/>• 기록: 후기 · 사진 · 추억<br/>• 응원포인트: 응원 · 포인트"]
+        AIR["AI 추천 서비스<br/>• 후보 안 부부별 순위<br/>• 이유 문장 미리 만들기 · 검사<br/>• 내부 창구만"]
+    end
+
+    %% Messaging Layer
+    subgraph ML["Messaging Layer"]
+        TOPIC["사건 주제<br/>• 받는 서비스별 구독 대기열<br/>• 실패 대기열"]
+        QRE["재계산 대기열<br/>• AI 추천 구독"]
+        QLOC["위치 대기열<br/>• 몰림 흡수 · 유실 0"]
+    end
+
+    %% Common
+    subgraph CM["Common"]
+        CFG["설정 저장소<br/>• 정책 숫자 · 가중치 · 금칙어"]
+        MET["측정 저장소<br/>• 시범 판정 측정"]
+    end
+
+    %% External Systems
+    subgraph EXT["External Systems"]
+        SMS["문자 발송"]
+        PUSH["앱 푸시"]
+        LLM["LLM Groq"]
+        KMA["기상청 날씨"]
+        PUB["공공데이터 포털 · 국립공원"]
+        MAP["네이버 지도 SDK"]
+    end
+
+    %% Client to Gateway (클라이언트마다 단일 연결)
+    APP -->|HTTPS| GW
+    CHILD -->|HTTPS| GW
+    OPS -->|HTTPS| GW
+
+    %% Client to Static / External (서비스 거치지 않음)
+    APP -.->|"묶음 vN 내려받기"| CDN
+    APP -.->|"사진 직접 올리기"| PHOTO
+    APP -.->|"지도 그림"| MAP
+    OPS -.->|"로그인"| IDP
+
+    %% Gateway to Services (동기)
+    GW -->|"가입 · 로그인 · 동의 · 연결"| MEMB
+    GW -->|"메인 · 코스 상세 · 운영 코스"| CRSE
+    GW -->|"함께 걷기 · 위치 · 기록 · 응원"| OUT
+
+    %% Service to Service (동기, 3개)
+    CRSE -->|"[동기 S-1] 부부 걷기 조건"| MEMB
+    OUT -->|"[동기 S-2] 출발 가능 여부"| CRSE
+    OUT -->|"[동기 S-3] 기기 알림 주소"| MEMB
+
+    %% Events (비동기)
+    MEMB -.->|"[사건 E-1 · E-2] 추천 조건 · 동의 철회"| TOPIC
+    CRSE -.->|"[사건 E-3 · E-4] 후보 목록 · 날씨 구간"| TOPIC
+    OUT -.->|"[사건 E-5 · E-6] 나들이 마침 · 좋아요"| TOPIC
+    AIR -.->|"[사건 E-7 · E-8 · E-9] 추천 결과 · 삭제 · 이유 문장"| TOPIC
+    TOPIC -.->|"재계산 신호"| QRE
+    QRE -.->|"차례로 처리"| AIR
+    TOPIC -.->|"결과 · 문장 · 좋아요 · 철회 구독"| CRSE
+    TOPIC -.->|"마침 구독: 자녀 문자"| MEMB
+    TOPIC -.->|"철회 구독: 기록 삭제"| OUT
+
+    %% Location ingestion
+    OUT -.->|"위치 묶음 적재"| QLOC
+    QLOC -.->|"꺼내 멱등 저장"| OUT
+
+    %% Static publish / keys
+    CRSE -.->|"코스 · 설정 묶음 발행"| CDN
+    OUT -.->|"올리기 · 보기 열쇠 발급"| PHOTO
+
+    %% Config / Metrics
+    MEMB -.->|"설정 읽기"| CFG
+    CRSE -.->|"설정 읽기"| CFG
+    OUT -.->|"설정 읽기"| CFG
+    AIR -.->|"가중치 · 비용 상한"| CFG
+    TOPIC -.->|"측정 사건"| MET
+
+    %% External dependencies (어댑터 한 곳 + 제한 시간 · 차단기 · 재시도)
+    MEMB -.->|"작업자 발송"| SMS
+    OUT -.->|"작업자 발송"| PUSH
+    AIR -.->|"작업자 호출 · 허용 목록만 · 차단기 · 재시도"| LLM
+    CRSE -.->|"격자 저장 Cache-Aside"| KMA
+    CRSE -.->|"통제 정기 갱신"| PUB
+
+    %% Styling
+    classDef client fill:#BFDBFE,stroke:#3B82F6,stroke-width:2px
+    classDef static fill:#E0F2FE,stroke:#0284C7,stroke-width:2px
+    classDef gateway fill:#2E86AB,stroke:#1E3A8A,stroke-width:2px,color:#fff
+    classDef member fill:#4ECDC4,stroke:#14B8A6,stroke-width:2px
+    classDef course fill:#F18F01,stroke:#F97316,stroke-width:2px
+    classDef outing fill:#8B5CF6,stroke:#7C3AED,stroke-width:2px,color:#fff
+    classDef ai fill:#10B981,stroke:#059669,stroke-width:2px
+    classDef queue fill:#EC4899,stroke:#DB2777,stroke-width:2px,color:#fff
+    classDef common fill:#F59E0B,stroke:#F97316,stroke-width:2px
+    classDef external fill:#E5E7EB,stroke:#9CA3AF,stroke-width:2px
+
+    class APP,CHILD,OPS client
+    class CDN,PHOTO static
+    class GW,IDP gateway
+    class MEMB member
+    class CRSE course
+    class OUT outing
+    class AIR ai
+    class TOPIC,QRE,QLOC queue
+    class CFG,MET common
+    class SMS,PUSH,LLM,KMA,PUB,MAP external

@@ -291,7 +291,7 @@ status
 
 ## 환경변수
 - AI_RUNTIME: Claude Code
-- NPD_PLUGIN_DIR: ~/workspace/npd
+- NPD_PLUGIN_DIR: ~/plugins/npd
 - PROJECT_DIR: ~/workspace/trekking
 
 ## 산출물 작성 지침 추가  
@@ -302,6 +302,17 @@ status
 
 ## 워크플로우 진행상황
 - create: Done
+### design
+- 진행 모드: 자동 진행 (2026-12-11 사용자 선택)
+- BACKEND_STACK: Python/FastAPI (Phase 0 / Step 1에서 기록)
+- ORG: unicorn, ROOT: trekking (Phase 0 / Step 2에서 기록. 컨테이너 이미지·배포 리소스 이름용, 예: unicorn/trekking-member)
+- CLOUD: AWS (Phase 0 / Step 3에서 기록)
+- 설계 아키텍처 패턴: 전 서비스 Layered Architecture (DIP) 고정 (Python 스택 규칙)
+- 서비스 구성: 회원 · 코스 · 나들이 + AI 추천 서비스(사용자 결정 2026-12-11: 추천 코스는 별도 AI 서비스).  
+  MVP 순위는 규칙 점수, LLM은 추천 이유 문장만(마법사 권고, 기본값). 미리 계산 + 결과 사본, 실패 시 규칙 순서 폴백  
+- 마지막 완료 Phase/Step: Phase 1/Step 1 (아키텍처 패턴 선정 — 아키 + 마법사 병렬. Mermaid 5개 통과(클로니 재검사).  
+  Step 2 패턴 리뷰는 자동 진행 모드라 건너뜀. 기획 문서 개정 확인 R-1 ~ R-7은 pattern-definition.md에 모음.  
+  산출물: docs/design/pattern-definition.md, 보조 .temp/design/pattern-ai-evaluation.md)
 ### plan
 - 진행 모드: 자동 진행 (2026-12-07 사용자 지시: 유저스토리 완료 후 자동 승인, 기획 완료까지)
 - 상태: Done (2026-12-08 기획 완료 보고)  
