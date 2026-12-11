@@ -1,4 +1,5 @@
 """이용권 기능 관심 기록 서비스(UFR-CRSE-070). 결제 화면 · 결제 정보 입력 0건."""
+
 from __future__ import annotations
 
 from app.application.models.api import PassInterestResponse

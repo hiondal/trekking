@@ -1,4 +1,5 @@
 """코스 등록 검사 규칙(AFR-CRSE-010). 모자란 값을 구간 단위로 모두 모아 돌려줌."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -69,9 +70,13 @@ def validate_registration(draft: RegistrationDraft, max_segment_minutes: int) ->
     """
     found: list[Deficiency] = []
     if not draft.gpx_valid:
-        found.append(Deficiency(None, "gpx_file", DeficiencyReason.GPX_INVALID, draft.gpx_error or "경로 파일을 읽지 못함"))
+        found.append(
+            Deficiency(None, "gpx_file", DeficiencyReason.GPX_INVALID, draft.gpx_error or "경로 파일을 읽지 못함")
+        )
     if _blank(draft.checked_by) or draft.checked_date is None:
-        found.append(Deficiency(None, "checked_by", DeficiencyReason.CHECKER_OR_DATE_MISSING, "코스 확인한 사람 · 날짜"))
+        found.append(
+            Deficiency(None, "checked_by", DeficiencyReason.CHECKER_OR_DATE_MISSING, "코스 확인한 사람 · 날짜")
+        )
     if draft.same_name_exists and _blank(draft.distinguishing_name):
         found.append(
             Deficiency(
@@ -87,7 +92,9 @@ def validate_registration(draft: RegistrationDraft, max_segment_minutes: int) ->
         name = f"segments[{seg.order}]"
         if seg.standard_minutes is None:
             found.append(
-                Deficiency(seg.order, f"{name}.standard_minutes", DeficiencyReason.STANDARD_TIME_MISSING, "표준시간 없음")
+                Deficiency(
+                    seg.order, f"{name}.standard_minutes", DeficiencyReason.STANDARD_TIME_MISSING, "표준시간 없음"
+                )
             )
         elif seg.standard_minutes > max_segment_minutes:
             found.append(
@@ -106,12 +113,17 @@ def validate_registration(draft: RegistrationDraft, max_segment_minutes: int) ->
         name = f"shelters[{sh.index}]"
         if sh.is_off_course and not sh.has_access_path:
             found.append(
-                Deficiency(None, f"{name}.access_path", DeficiencyReason.ACCESS_PATH_MISSING, f"{sh.client_ref} 접근로 없음")
+                Deficiency(
+                    None, f"{name}.access_path", DeficiencyReason.ACCESS_PATH_MISSING, f"{sh.client_ref} 접근로 없음"
+                )
             )
         if sh.has_access_path and (_blank(sh.access_measured_by) or sh.access_measured_date is None):
             found.append(
                 Deficiency(
-                    None, f"{name}.access_path", DeficiencyReason.CHECKER_OR_DATE_MISSING, f"{sh.client_ref} 접근로 잰 사람"
+                    None,
+                    f"{name}.access_path",
+                    DeficiencyReason.CHECKER_OR_DATE_MISSING,
+                    f"{sh.client_ref} 접근로 잰 사람",
                 )
             )
         if _blank(sh.checked_by) or sh.checked_date is None:

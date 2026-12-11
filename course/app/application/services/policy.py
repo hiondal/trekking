@@ -1,4 +1,5 @@
 """설정 표 값 → 업무 정책 묶음 변환. 설정 키 이름은 이 파일에만 모아 둠(하드코딩 금지)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

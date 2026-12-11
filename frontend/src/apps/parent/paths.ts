@@ -26,4 +26,7 @@ export const P1 = {
   memory: (outingId: string) => `/memories/${e(outingId)}`,
   points: '/points',
   me: '/me',
+  requests: '/me/requests', // 35(내 정보 위 아래 창)
+  withdraw: '/me/withdraw', // 36
+  disconnect: '/me/disconnect', // 37
 } as const

@@ -1,5 +1,5 @@
-/* 운영자 웹(컴퓨터 화면) 공통 모양. 본문 16px 허용(D-15), 누를 곳 높이 48px. 값은 variables.css 토큰만 씀 */
-.ad-root { font: 400 var(--fs-admin)/1.55 var(--font-sans); background: var(--bg); min-height: 100dvh; display: flex; flex-direction: column; color: var(--ink); }
+/* 운영자 웹(컴퓨터 화면) 공통 모양. 설계 D-15는 16px 허용이나 이번 개발은 18px로 올려 씀, 누를 곳 높이 48px. 값은 variables.css 토큰만 씀 */
+.ad-root { --fs-admin: 18px; font: 400 var(--fs-admin)/1.55 var(--font-sans); background: var(--bg); min-height: 100dvh; display: flex; flex-direction: column; color: var(--ink); }
 .ad-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); padding: var(--space-2) var(--space-8); min-height: 64px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .ad-brand { font: 700 22px/1.4 var(--font-sans); color: var(--primary); margin: 0; }
 .ad-top-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }

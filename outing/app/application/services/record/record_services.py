@@ -87,8 +87,10 @@ class RecordSaveService:
             values = merge_measured([p.measured for p in outing.participants])
             finished = [p for p in outing.participants if p.finish_type is not None]
             finish_type = (
-                FinishType.ARRIVAL if any(p.finish_type == FinishType.ARRIVAL for p in finished)
-                else FinishType.MIDWAY if any(p.finish_type == FinishType.MIDWAY for p in finished)
+                FinishType.ARRIVAL
+                if any(p.finish_type == FinishType.ARRIVAL for p in finished)
+                else FinishType.MIDWAY
+                if any(p.finish_type == FinishType.MIDWAY for p in finished)
                 else FinishType.NO_RESPONSE
             )
             started = outing.started_at or outing.requested_at
@@ -113,19 +115,31 @@ class RecordSaveService:
                 minutes = self.config.get_snapshot([ck.SURVEY_REMINDER_MINUTES]).int_value(ck.SURVEY_REMINDER_MINUTES)
                 for p in outing.participants:
                     if p.status in (ParticipantStatus.FINISHED, ParticipantStatus.STOPPED):
-                        self.schedules.add(ScheduleJob(new_id(), ScheduleKind.SURVEY_REMINDER, outing.outing_id,
-                                                       outing.ended_at + timedelta(minutes=minutes),
-                                                       person_id=p.person_id))
-                self.outbox.append(service_event(OUTING_FINISHED, {
-                    "outing_id": outing.outing_id,
-                    "couple_id": outing.couple_id,
-                    "pseudonym_id": outing.pseudonym_id,
-                    "course_id": outing.course_id,
-                    "completed_to_end": record.completed_to_end,
-                    "rest_count": int(event.get("rest_count", values.rest_count or 0)),
-                    "opened_cheer_count": len(self.cheers.opened_in_outing(outing.outing_id)),
-                    "outing_date": record.outing_date.isoformat(),
-                }, now))
+                        self.schedules.add(
+                            ScheduleJob(
+                                new_id(),
+                                ScheduleKind.SURVEY_REMINDER,
+                                outing.outing_id,
+                                outing.ended_at + timedelta(minutes=minutes),
+                                person_id=p.person_id,
+                            )
+                        )
+                self.outbox.append(
+                    service_event(
+                        OUTING_FINISHED,
+                        {
+                            "outing_id": outing.outing_id,
+                            "couple_id": outing.couple_id,
+                            "pseudonym_id": outing.pseudonym_id,
+                            "course_id": outing.course_id,
+                            "completed_to_end": record.completed_to_end,
+                            "rest_count": int(event.get("rest_count", values.rest_count or 0)),
+                            "opened_cheer_count": len(self.cheers.opened_in_outing(outing.outing_id)),
+                            "outing_date": record.outing_date.isoformat(),
+                        },
+                        now,
+                    )
+                )
             self.processed.mark_processed(event_id, str(event["event_type"]), now)
         return True
 
@@ -173,7 +187,9 @@ class ReviewService:
     outbox: OutboxPort
     clock: ClockPort
 
-    def upsert(self, claims: ParentClaims, outing_id: str, request: ReviewUpsertRequest) -> tuple[int, ReviewUpsertResponse]:
+    def upsert(
+        self, claims: ParentClaims, outing_id: str, request: ReviewUpsertRequest
+    ) -> tuple[int, ReviewUpsertResponse]:
         """처음이면 201 + ReviewPosted, 있으면 200으로 고치고 포인트 사건 없음."""
         now = self.clock.now()
         with self.uow.transaction():
@@ -193,12 +209,22 @@ class ReviewService:
             )
             self.records.upsert_review(review)
             if existing is None:
-                self.outbox.append(inner_event(REVIEW_POSTED, {
-                    "outing_id": outing_id, "couple_id": record.couple_id, "reason": "WALK_REVIEW",
-                }, now))
+                self.outbox.append(
+                    inner_event(
+                        REVIEW_POSTED,
+                        {
+                            "outing_id": outing_id,
+                            "couple_id": record.couple_id,
+                            "reason": "WALK_REVIEW",
+                        },
+                        now,
+                    )
+                )
         created = existing is None
         return (201 if created else 200), ReviewUpsertResponse(
-            review_id=review.review_id, outing_id=outing_id, created=created,
+            review_id=review.review_id,
+            outing_id=outing_id,
+            created=created,
             message="후기를 남겼어요" if created else "후기를 고쳤어요",
         )
 
@@ -214,13 +240,16 @@ class PhotoService:
     config: ConfigPort
     clock: ClockPort
 
-    def issue_upload_key(self, claims: ParentClaims, outing_id: str, request: PhotoUploadKeyRequest) -> PhotoUploadKeyResponse:
+    def issue_upload_key(
+        self, claims: ParentClaims, outing_id: str, request: PhotoUploadKeyRequest
+    ) -> PhotoUploadKeyResponse:
         """최대 장수 · 크기 안이면 미리 서명 올리기 주소."""
         owned_record(self.records, claims, outing_id)
         snap = self.config.get_snapshot([ck.PHOTO_MAX_PER_OUTING, ck.PHOTO_MAX_BYTES, ck.PHOTO_UPLOAD_URL_TTL_SECONDS])
         count = len(self.records.photos(outing_id))
-        if not can_issue_upload_key(count, snap.int_value(ck.PHOTO_MAX_PER_OUTING), request.file_size_bytes,
-                                    snap.int_value(ck.PHOTO_MAX_BYTES)):
+        if not can_issue_upload_key(
+            count, snap.int_value(ck.PHOTO_MAX_PER_OUTING), request.file_size_bytes, snap.int_value(ck.PHOTO_MAX_BYTES)
+        ):
             raise OutingError("PHOTO_LIMIT_EXCEEDED", "사진은 더 올릴 수 없어요", 409)
         key = photo_key(outing_id, request.photo_id)
         ttl = snap.int_value(ck.PHOTO_UPLOAD_URL_TTL_SECONDS)
@@ -228,8 +257,9 @@ class PhotoService:
             url = self.storage.upload_url(key, request.content_type, request.file_size_bytes, ttl)
         except DependencyUnavailableError as exc:
             raise OutingError("TEMPORARILY_UNAVAILABLE", "잠시 뒤 다시 올려 주세요", 503) from exc
-        return PhotoUploadKeyResponse(photo_key=key, upload_url=url,
-                                      expires_at=self.clock.now() + timedelta(seconds=ttl))
+        return PhotoUploadKeyResponse(
+            photo_key=key, upload_url=url, expires_at=self.clock.now() + timedelta(seconds=ttl)
+        )
 
     def register(self, claims: ParentClaims, outing_id: str, request: PhotoRegisterRequest) -> PhotoRegisterResponse:
         """파일이 있으면 사진 키 저장 + PhotoPosted(한 트랜잭션), 다시 등록은 건너뜀."""
@@ -247,12 +277,21 @@ class PhotoService:
         with self.uow.transaction():
             added = self.records.add_photo(Photo(outing_id, request.photo_id, claims.person_id, expected, size, now))
             if added:
-                self.outbox.append(inner_event(PHOTO_POSTED, {
-                    "outing_id": outing_id, "couple_id": record.couple_id, "reason": "PHOTO",
-                }, now))
+                self.outbox.append(
+                    inner_event(
+                        PHOTO_POSTED,
+                        {
+                            "outing_id": outing_id,
+                            "couple_id": record.couple_id,
+                            "reason": "PHOTO",
+                        },
+                        now,
+                    )
+                )
             count = len(self.records.photos(outing_id))
-        return PhotoRegisterResponse(photo_id=request.photo_id, outing_id=outing_id, registered_count=count,
-                                     message="사진을 남겼어요")
+        return PhotoRegisterResponse(
+            photo_id=request.photo_id, outing_id=outing_id, registered_count=count, message="사진을 남겼어요"
+        )
 
 
 @dataclass
@@ -273,20 +312,34 @@ class SurveyService:
         now = self.clock.now()
         with self.uow.transaction():
             record = owned_record(self.records, claims, outing_id)
-            answer = SurveyAnswer(outing_id, claims.person_id, request.skipped, now, request.walked_together_to_end,
-                                  request.held_back, request.held_back_reason, request.satisfaction)
+            answer = SurveyAnswer(
+                outing_id,
+                claims.person_id,
+                request.skipped,
+                now,
+                request.walked_together_to_end,
+                request.held_back,
+                request.held_back_reason,
+                request.satisfaction,
+            )
             added = self.records.add_survey(answer)
             self.schedules.cancel(outing_id, ScheduleKind.SURVEY_REMINDER, person_id=claims.person_id)
             if added:
-                self.outbox.append(service_event(SURVEY_ANSWERED, {
-                    "outing_id": outing_id,
-                    "pseudonym_id": record.pseudonym_id,
-                    "skipped": request.skipped,
-                    "walked_together_to_end": request.walked_together_to_end,
-                    "held_back": request.held_back,
-                    "held_back_reason": request.held_back_reason,
-                    "satisfaction": request.satisfaction,
-                }, now))
+                self.outbox.append(
+                    service_event(
+                        SURVEY_ANSWERED,
+                        {
+                            "outing_id": outing_id,
+                            "pseudonym_id": record.pseudonym_id,
+                            "skipped": request.skipped,
+                            "walked_together_to_end": request.walked_together_to_end,
+                            "held_back": request.held_back,
+                            "held_back_reason": request.held_back_reason,
+                            "satisfaction": request.satisfaction,
+                        },
+                        now,
+                    )
+                )
         return SurveyAnswerResponse(first_answer_kept=not added, message="답해 주셔서 고마워요")
 
     def remind_due(self, limit: int) -> int:
@@ -321,10 +374,20 @@ class CourseLikeService:
             record = owned_record(self.records, claims, outing_id)
             created = self.records.add_like(claims.person_id, record.course_id, outing_id, now)
             if created:
-                self.outbox.append(service_event(COURSE_LIKED, {
-                    "outing_id": outing_id, "pseudonym_id": record.pseudonym_id, "course_id": record.course_id,
-                }, now))
+                self.outbox.append(
+                    service_event(
+                        COURSE_LIKED,
+                        {
+                            "outing_id": outing_id,
+                            "pseudonym_id": record.pseudonym_id,
+                            "course_id": record.course_id,
+                        },
+                        now,
+                    )
+                )
         return (201 if created else 200), CourseLikeResponse(
-            outing_id=outing_id, course_id=record.course_id, created=created,
+            outing_id=outing_id,
+            course_id=record.course_id,
+            created=created,
             message="이 길이 좋았다고 남겼어요" if created else "이미 남기셨어요",
         )

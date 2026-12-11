@@ -1,0 +1,22 @@
+[
+  {
+    "region_code": "SEOUL-NORTH",
+    "grid_x": 61,
+    "grid_y": 129
+  },
+  {
+    "region_code": "SEOUL-NORTHEAST",
+    "grid_x": 62,
+    "grid_y": 128
+  },
+  {
+    "region_code": "SEOUL-SOUTH",
+    "grid_x": 59,
+    "grid_y": 125
+  },
+  {
+    "region_code": "GYEONGGI-NORTH",
+    "grid_x": 56,
+    "grid_y": 129
+  }
+]

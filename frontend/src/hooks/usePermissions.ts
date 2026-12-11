@@ -4,12 +4,9 @@ export type PermState = 'granted' | 'denied' | 'prompt' | 'unsupported'
 
 /** 브라우저 위치 권한 상태(웹 대체: 휴대폰 '위치 항상 허용' 대신 브라우저 위치 권한) */
 export function useGeolocationPermission() {
-  const [state, setState] = useState<PermState>('prompt')
+  const [state, setState] = useState<PermState>(typeof navigator !== 'undefined' && !('geolocation' in navigator) ? 'unsupported' : 'prompt')
   useEffect(() => {
-    if (!('geolocation' in navigator)) {
-      setState('unsupported')
-      return
-    }
+    if (!('geolocation' in navigator)) return
     let status: PermissionStatus | null = null
     const onChange = () => status && setState(status.state as PermState)
     navigator.permissions

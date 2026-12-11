@@ -1,4 +1,5 @@
 """코스 서비스 공통 규약: 오류 예외, 오류 응답, API 진입점 설정."""
+
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -60,3 +61,6 @@ class ApiConfig(BaseModel):
     service_name: str = "course"  # /health 응답 서비스 이름
     service_version: str = "0.1.0"  # /health 응답 판
     auth_mode: str = "local_jwt"  # AUTH_MODE: local_jwt(토큰 직접 검증) · gateway_claims(클레임 머리 읽기)
+    bundle_static_enabled: bool = (
+        False  # BUNDLE_STATIC_ENABLED: 로컬만 /bundles/** 정적 파일을 서비스가 직접 내어 줌(G-1)
+    )

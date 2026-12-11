@@ -1,7 +1,7 @@
 """RankingPort 구현(규칙 점수 순위, LLM 사용 안 함)."""
 from app.application.models import RankingWeights
 from app.application.ports import RankingPort
-from app.domain.entities import CourseCandidate, CoupleInput, RankingInput, ScoredCourse
+from app.domain.entities import CoupleInput, CourseCandidate, RankingInput, ScoredCourse
 from app.domain.enums import WeatherBand
 
 # 가중치 사전의 특성 이름(설정 표 ranking.weights). 값이 없으면 0으로 봐 점수에 넣지 않음

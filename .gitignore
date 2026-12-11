@@ -39,3 +39,7 @@ Thumbs.db
 
 # Playwright MCP 콘솔 기록
 .playwright-mcp/
+
+# 실행 로그 · 테스트 커버리지 산출물
+logs/
+.coverage

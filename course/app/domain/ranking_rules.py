@@ -1,4 +1,5 @@
 """규칙 순서(FR-014). 약한 쪽에게 편한 길 → 좋아요 수 → 코스명 · 구별 이름 순."""
+
 from __future__ import annotations
 
 from app.domain.entities import Course

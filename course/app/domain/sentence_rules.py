@@ -1,4 +1,5 @@
 """이유 문장 규칙(FR-017). 문장 틀은 확인된 수치만 씀(지어낸 값 0건)."""
+
 from __future__ import annotations
 
 from app.domain.entities import ReasonSentence

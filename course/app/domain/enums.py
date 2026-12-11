@@ -1,4 +1,5 @@
 """코스 서비스 도메인 열거형. 값 이름은 API 계약 · DB CHECK 값과 같음."""
+
 from enum import StrEnum
 
 

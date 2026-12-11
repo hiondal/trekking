@@ -63,8 +63,13 @@ class MemoryQueryService:
         for record in self.records.list_by_couple(claims.couple_id, limit):
             photos = self.records.photos(record.outing_id)
             reviews = self.records.reviews(record.outing_id)
-            source = MemorySource(record, photos[0].photo_key if photos else None,
-                                  reviews[0].message if reviews else None, len(photos), len(reviews))
+            source = MemorySource(
+                record,
+                photos[0].photo_key if photos else None,
+                reviews[0].message if reviews else None,
+                len(photos),
+                len(reviews),
+            )
             kind = cover_type(source)
             url = None
             if source.first_photo_key:
@@ -72,11 +77,17 @@ class MemoryQueryService:
                     url = self.storage.view_url(source.first_photo_key, ttl)
                 except DependencyUnavailableError:
                     url = None
-            cards.append(MemoryCard(
-                outing_id=record.outing_id, course_id=record.course_id, course_name=record.course_name,
-                outing_date=record.outing_date, cover_type=kind.value,  # type: ignore[arg-type]
-                cover_photo_url=url, cover_text=source.first_review_message if kind.value == "REVIEW" else None,
-            ))
+            cards.append(
+                MemoryCard(
+                    outing_id=record.outing_id,
+                    course_id=record.course_id,
+                    course_name=record.course_name,
+                    outing_date=record.outing_date,
+                    cover_type=kind.value,  # type: ignore[arg-type]
+                    cover_photo_url=url,
+                    cover_text=source.first_review_message if kind.value == "REVIEW" else None,
+                )
+            )
         return MemorySummaryResponse(total_points=self.points.total(claims.couple_id), outings=cards)
 
     def detail(self, claims: ParentClaims, outing_id: str) -> MemoryDetailResponse:
@@ -92,21 +103,35 @@ class MemoryQueryService:
         expires = self.clock.now() + timedelta(seconds=ttl)
         try:
             for p in photo_rows:
-                photos.append(PhotoItem(photo_id=p.photo_id, view_url=self.storage.view_url(p.photo_key, ttl),
-                                        expires_at=expires))
+                photos.append(
+                    PhotoItem(photo_id=p.photo_id, view_url=self.storage.view_url(p.photo_key, ttl), expires_at=expires)
+                )
         except DependencyUnavailableError:
             photos, unavailable = [], True
         opened = self.cheers.opened_in_outing(outing_id)
-        visible = [CheerItem(sender_title=c.sender_title, message=cheer_text(c, phrases), points=c.points)
-                   for c in opened if c.recipient_parent_id == claims.person_id]
+        visible = [
+            CheerItem(sender_title=c.sender_title, message=cheer_text(c, phrases), points=c.points)
+            for c in opened
+            if c.recipient_parent_id == claims.person_id
+        ]
         return MemoryDetailResponse(
-            outing_id=record.outing_id, course_id=record.course_id, course_name=record.course_name,
-            outing_date=record.outing_date, walked_minutes=record.values.walked_minutes,
-            distance_meters=record.values.distance_meters, rest_count=record.values.rest_count,
-            finish_type=record.finish_type, summary_line=summary_line(record),
-            reviews=[ReviewItem(writer="ME" if r.writer_id == claims.person_id else "PARTNER", message=r.message,
-                                rating=r.rating) for r in reviews],
-            photos=photos, photos_unavailable=unavailable,
+            outing_id=record.outing_id,
+            course_id=record.course_id,
+            course_name=record.course_name,
+            outing_date=record.outing_date,
+            walked_minutes=record.values.walked_minutes,
+            distance_meters=record.values.distance_meters,
+            rest_count=record.values.rest_count,
+            finish_type=record.finish_type,
+            summary_line=summary_line(record),
+            reviews=[
+                ReviewItem(
+                    writer="ME" if r.writer_id == claims.person_id else "PARTNER", message=r.message, rating=r.rating
+                )
+                for r in reviews
+            ],
+            photos=photos,
+            photos_unavailable=unavailable,
             cheers=MemoryCheers(visible_cheers=visible, hidden_cheer_count=len(opened) - len(visible)),
             leave_memory_prompt=leave_memory_prompt(len(reviews), len(photo_rows)),
         )
@@ -116,14 +141,16 @@ class MemoryQueryService:
         owned_record(self.records, claims, outing_id)
         points = self.location_store.route(outing_id, claims.person_id)
         if not points:
-            return MemoryRouteResponse(outing_id=outing_id, available=False,
-                                       message="보유 기간이 지나 걸은 길이 지워졌어요")
+            return MemoryRouteResponse(
+                outing_id=outing_id, available=False, message="보유 기간이 지나 걸은 길이 지워졌어요"
+            )
         places: list[RestPlace] = []
         for rest in self.outings.rests_of(outing_id, claims.person_id):
             nearest = min(points, key=lambda p: abs((p.recorded_at - rest.started_at).total_seconds()))
             places.append(RestPlace(rest_stop_id=rest.rest_stop_id, lat=nearest.lat, lng=nearest.lng))
         return MemoryRouteResponse(
-            outing_id=outing_id, available=True,
+            outing_id=outing_id,
+            available=True,
             route=[RoutePoint(lat=p.lat, lng=p.lng) for p in points if not p.excluded_from_judgement],
             rest_places=places,
         )

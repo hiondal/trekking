@@ -1,4 +1,5 @@
 """MariaDB 연결 · 작업 단위 · 시각 변환 도우미(SQLAlchemy Core, 동기)."""
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,12 @@ def create_db_engine(host: str, port: int, database: str, user: str, password: s
     방법: 비밀번호 특수문자는 URL.create로 안전하게 조립함. 연결마다 세션 시간대를 UTC로 맞춤(H-14).
     """
     url = URL.create(
-        "mysql+pymysql", username=user, password=password, host=host, port=port, database=database,
+        "mysql+pymysql",
+        username=user,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
         query={"charset": "utf8mb4"},
     )
     engine = create_engine(url, pool_pre_ping=True, pool_size=pool_size, pool_recycle=1800)

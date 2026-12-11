@@ -73,11 +73,13 @@ class Settings(DatabaseSettings):
     queue_batch_size: int = 10  # 한 번에 꺼낼 메시지 수(SQS 최대 10)
     queue_max_deliveries: int = 5  # 이 횟수를 넘겨 받은 메시지는 실패 대기열로(HLA 8.3.1)
     outbox_relay_batch_size: int = 50  # 아웃박스 한 번 중계 건수
+    outbox_relay_interval_seconds: float = 1.0  # OUTBOX_RELAY_INTERVAL_SECONDS, 보낼 사건이 없을 때 다음 확인까지 대기
 
     # LLM(Groq). 제한 시간 · 동시성 · 분당 상한은 계정 계획에 묶인 기술 값이라 환경변수로 둠
     llm_mode: Literal["groq"] = "groq"  # LLM_MODE
     groq_api_key: SecretStr  # GROQ_API_KEY
     groq_model: str = "openai/gpt-oss-20b"  # GROQ_MODEL
+    groq_base_url: str | None = None  # GROQ_BASE_URL, 비우면 SDK 기본 주소(https://api.groq.com)
     llm_timeout_seconds: float = 3.0  # NFR-COMM-030a
     llm_max_concurrency: int = 4
     llm_requests_per_minute: int = 600  # Developer 계획 1K RPM의 60%(가정)
@@ -110,6 +112,7 @@ class Settings(DatabaseSettings):
     rag_chunk_size: int = 512
     rag_chunk_overlap: int = 128
     rag_keep_generations: int = 3
+    rag_embed_max_attempts: int = 3  # 임베딩 일시 실패 때 총 시도 수(색인 배치, 실패면 게시 안 함)
 
 
 def load_server_settings() -> ServerSettings:

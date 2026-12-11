@@ -21,8 +21,14 @@ class MariaDbLocationAuditLog(LocationAuditPort):
                     "INSERT INTO location_audit (occurred_at, outing_id, person_id, kind, detail, withdrawn_mark) "
                     "VALUES (:t, :o, :p, :k, :d, :w)"
                 ),
-                {"t": to_db(entry.occurred_at), "o": entry.outing_id, "p": entry.person_id, "k": entry.kind.value,
-                 "d": json_dump(entry.detail), "w": entry.withdrawn_mark},
+                {
+                    "t": to_db(entry.occurred_at),
+                    "o": entry.outing_id,
+                    "p": entry.person_id,
+                    "k": entry.kind.value,
+                    "d": json_dump(entry.detail),
+                    "w": entry.withdrawn_mark,
+                },
             )
 
 
@@ -40,7 +46,13 @@ class MariaDbAdminActionLog(AdminActionLogPort):
                     "INSERT INTO admin_action_log (acted_at, operator_id, request_type, target_person_id, "
                     "target_outing_id, base_date, rights_request_id) VALUES (:t, :op, :rt, :p, :o, :b, :r)"
                 ),
-                {"t": to_db(entry.acted_at), "op": entry.operator_id, "rt": entry.request_type,
-                 "p": entry.target_person_id, "o": entry.target_outing_id, "b": entry.base_date,
-                 "r": entry.rights_request_id},
+                {
+                    "t": to_db(entry.acted_at),
+                    "op": entry.operator_id,
+                    "rt": entry.request_type,
+                    "p": entry.target_person_id,
+                    "o": entry.target_outing_id,
+                    "b": entry.base_date,
+                    "r": entry.rights_request_id,
+                },
             )

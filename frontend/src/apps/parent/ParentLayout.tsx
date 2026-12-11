@@ -38,6 +38,8 @@ export function RequireParent() {
 /** 연결 단계 화면(03 · 04 · 05): 시작번호로 연결한 직후만. 토큰이 없으면 02로 */
 export function RequireSetup() {
   const setupToken = useAuthStore((s) => s.setupToken)
-  if (!setupToken) return <Navigate to={P1.connect} replace />
+  const accessToken = useAuthStore((s) => s.accessToken)
+  // 핀을 만든 직후에는 연결 단계 토큰이 먼저 지워지므로, 접근 토큰이 있으면 그대로 두어 메인으로 넘어가게 함
+  if (!setupToken && !accessToken) return <Navigate to={P1.connect} replace />
   return <Outlet />
 }

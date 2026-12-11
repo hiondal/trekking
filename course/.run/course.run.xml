@@ -12,19 +12,23 @@
       <env name="AUTH_MODE" value="local_jwt" />
       <env name="LOG_LEVEL" value="INFO" />
       <env name="CONFIG_CACHE_TTL_SECONDS" value="60" />
-      <env name="DB_HOST" value="localhost" />
-      <env name="DB_PORT" value="3306" />
+      <env name="DB_HOST" value="127.0.0.1" />
+      <env name="DB_PORT" value="3308" />
       <env name="AWS_REGION" value="ap-northeast-2" />
-      <env name="AWS_ENDPOINT_URL" value="http://localhost:5000" />
+      <env name="AWS_ENDPOINT_URL" value="http://127.0.0.1:5000" />
       <env name="EVENT_TOPIC_ARN" value="arn:aws:sns:ap-northeast-2:123456789012:trekking-events" />
       <env name="DB_NAME" value="course_db" />
       <env name="DB_USER" value="course_app" />
       <env name="DB_MIGRATION_USER" value="course_migrator" />
       <env name="CORS_ALLOWED_ORIGINS" value="http://localhost:3000" />
-      <env name="SUBSCRIPTION_QUEUE_URL" value="http://localhost:5000/123456789012/course-sub" />
-      <env name="MEMBER_SERVICE_URL" value="http://localhost:8081" />
+      <env name="SUBSCRIPTION_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/course-sub" />
+      <env name="MEMBER_SERVICE_URL" value="http://127.0.0.1:8081" />
       <env name="PHOTO_BUCKET" value="trekking-photo" />
       <env name="BUNDLE_BUCKET" value="trekking-bundle" />
+      <env name="BUNDLE_STATIC_ENABLED" value="true" />
+      <!-- 로컬 moto 가짜 AWS 키(비밀 아님). 운영은 IRSA -->
+      <env name="AWS_ACCESS_KEY_ID" value="test" />
+      <env name="AWS_SECRET_ACCESS_KEY" value="test" />
     </envs>
     <option name="SDK_HOME" value="" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/course" />

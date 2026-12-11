@@ -57,9 +57,17 @@ class MariaDbCheerRepository(CheerRepositoryPort):
                     "INSERT INTO cheer (cheer_id, request_id, couple_id, child_id, sender_title, recipient_parent_id, "
                     "preset_phrase_id, message, status) VALUES (:id, :r, :c, :ch, :t, :p, :ph, :m, :s)"
                 ),
-                {"id": cheer.cheer_id, "r": cheer.request_id, "c": cheer.couple_id, "ch": cheer.child_id,
-                 "t": cheer.sender_title, "p": cheer.recipient_parent_id, "ph": cheer.preset_phrase_id,
-                 "m": cheer.message, "s": cheer.status.value},
+                {
+                    "id": cheer.cheer_id,
+                    "r": cheer.request_id,
+                    "c": cheer.couple_id,
+                    "ch": cheer.child_id,
+                    "t": cheer.sender_title,
+                    "p": cheer.recipient_parent_id,
+                    "ph": cheer.preset_phrase_id,
+                    "m": cheer.message,
+                    "s": cheer.status.value,
+                },
             )
 
     def pending_for(self, couple_id: str, recipient_parent_id: str, for_update: bool) -> list[Cheer]:
@@ -79,9 +87,7 @@ class MariaDbCheerRepository(CheerRepositoryPort):
         """그 나들이에서 마지막 열린 시각."""
         with self._uow.connection() as conn:
             value = conn.execute(
-                text(
-                    "SELECT MAX(opened_at) FROM cheer WHERE opened_outing_id = :o AND recipient_parent_id = :p"
-                ),
+                text("SELECT MAX(opened_at) FROM cheer WHERE opened_outing_id = :o AND recipient_parent_id = :p"),
                 {"o": outing_id, "p": recipient_parent_id},
             ).scalar()
         return from_db(value)
@@ -99,8 +105,11 @@ class MariaDbCheerRepository(CheerRepositoryPort):
 
     def opened_for_rest(self, rest_id: str, recipient_parent_id: str) -> Cheer | None:
         """쉼에서 열린 응원."""
-        return self._one("opened_rest_id = :r AND recipient_parent_id = :p", {"r": rest_id, "p": recipient_parent_id},
-                         "ORDER BY opened_at LIMIT 1")
+        return self._one(
+            "opened_rest_id = :r AND recipient_parent_id = :p",
+            {"r": rest_id, "p": recipient_parent_id},
+            "ORDER BY opened_at LIMIT 1",
+        )
 
     def opened_in_outing(self, outing_id: str) -> list[Cheer]:
         """나들이에서 열린 응원."""

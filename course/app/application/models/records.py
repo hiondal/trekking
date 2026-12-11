@@ -1,4 +1,5 @@
 """포트 사이에 오가는 내부 기록(DTO). 외부 기술 타입을 싣지 않음."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

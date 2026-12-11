@@ -10,13 +10,20 @@ from typing import Any
 from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.engine import URL
 
-from app.application.ports import UnitOfWorkPort
+from app.application.ports import HealthProbePort, UnitOfWorkPort
 
 
 def create_mariadb_engine(host: str, port: int, database: str, user: str, password: str, pool_size: int) -> Engine:
     """PyMySQL 엔진. 연결 직후 세션 시간대를 UTC로 맞춤."""
-    url = URL.create("mysql+pymysql", username=user, password=password, host=host, port=port, database=database,
-                     query={"charset": "utf8mb4"})
+    url = URL.create(
+        "mysql+pymysql",
+        username=user,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
+        query={"charset": "utf8mb4"},
+    )
     engine = create_engine(url, pool_size=pool_size, pool_pre_ping=True, pool_recycle=1800)
 
     @event.listens_for(engine, "connect")
@@ -105,7 +112,7 @@ def json_load(value: Any) -> Any:
     return value
 
 
-class MariaDbHealthProbe:
+class MariaDbHealthProbe(HealthProbePort):
     """DB 연결 확인."""
 
     def __init__(self, engine: Engine) -> None:

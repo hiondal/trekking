@@ -310,7 +310,9 @@ status
   /npd:deploy · 물리 설계 몫), 1-4 안정화 · 앱 장터 심사, 1-5 C 스토리, Phase 2 · 3
 - 화면 범위 결정: 부모님 앱(ADR-013 React Native)은 이번 개발에서 React(Vite) 모바일 웹으로 구현(develop 가이드 플랫폼이  
   REACT · VUE · FLUTTER뿐, 자동 브라우저 시험 가능). 배경 위치 · 앱 푸시 · 네이버 지도 SDK는 웹 대체로 구현하고 Final Report에 기록
-- 마지막 완료 Phase/Step: Phase 1/Step 5 (Step 1-2 행위 계약 spec 66개 · it() 658개, tsc 오류 0 · 분기 누락 0.  
+- 마지막 완료 Phase/Step: Phase 1/Step 6 (실행 프로파일 — 데브-백. 4개 서비스 .venv(Python 3.14.5) · pytest 통과 · /health 200,  
+  MariaDB 호스트 포트 3308(다른 프로젝트가 3306 점유), 클로니 재검증 완료)
+- 이전 Phase 1/Step 5 (Step 1-2 행위 계약 spec 66개 · it() 658개, tsc 오류 0 · 분기 누락 0.  
   Step 2 member · course · outing 골격 pytest 통과, Step 3 compose(trekking-dev-*: MariaDB · moto · Prism v4) 기동 · moto SNS 필터 PASS,  
   Step 4 frontend build · lint · dev 3000 통과, Step 5 ai-recommend pytest · docker build 통과. 클로니 재검증 완료)
 - 이전 Phase 1/Step 1-1 (dev-plan 통합 — 아키. 엔드포인트 74 → 88, swagger-cli 4개 valid,  
@@ -319,13 +321,14 @@ status
   - BACKEND_STACK: PYTHON
   - PLATFORM: REACT
   - FRONTEND_PORT: 3000
+  - MOCK: SINGLE (compose mock 프로파일 1개 · 서비스별 Prism 4개)
   - TEST_MODE: AUTO
 - 기술스택: Python 3.14 · FastAPI 0.167(동기) · SQLAlchemy 2.1 + Alembic · uv / MariaDB 11.4 · moto 5.2(SNS · SQS · S3) /  
   React 19.3 + Vite 8.4 + TS · Node 22 / Groq gpt-oss-20b · OpenAI text-embedding-3-small · chromadb 1.5.9 · bm25s 0.3.17 ·  
   kiwipiepy 0.25.1
-- 외부 연동: EXT-01(Groq): 설정, EXT-02(OpenAI): 설정, EXT-03(네이버클라우드 SENS): 미설정, EXT-04(FCM): 미설정,  
-  EXT-05(네이버 지도): 미설정, EXT-06(기상청): 설정(03:45 실호출 SERVICE_KEY_IS_NOT_REGISTERED — 활용신청 · 키 동기화 대기, 재시험 예정), EXT-07(산림청): 설정(동일),  
-  EXT-08(국립공원 공지): 해당 없음(기본 꺼짐 · 수기), EXT-09(두루누비): 설정(03:45 실호출 같은 오류, 재시험 예정), EXT-10(Cognito): 미설정(로컬 대체),  
+- 외부 연동: EXT-01(Groq): 설정(08:30 모델 목록 200), EXT-02(OpenAI): 설정(08:30 모델 목록 200), EXT-03(네이버클라우드 SENS): 미설정, EXT-04(FCM): 미설정,  
+  EXT-05(네이버 지도): 미설정, EXT-06(기상청): 설정(03:45 · 08:30 실호출 '등록되지 않은 서비스키' — 활용신청 · 키 동기화 대기, Phase 3에서 재시험), EXT-07(산림청): 설정(동일),  
+  EXT-08(국립공원 공지): 해당 없음(기본 꺼짐 · 수기), EXT-09(두루누비): 설정(03:45 · 08:30 실호출 같은 오류, Phase 3에서 재시험), EXT-10(Cognito): 미설정(로컬 대체),  
   EXT-11 ~ 17(AWS): 로컬 대체(LocalStack 등)
 - OAuth2: 운영자 Cognito(OIDC)는 '나중에 설정' — 로컬 대체 인증으로 구현, 통합 시험은 생략 기록
 - GEMINI_API_KEY: 나중에 설정(이미지는 전역 지침대로 codex로 생성)

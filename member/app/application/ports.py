@@ -478,3 +478,11 @@ class HealthProbePort(Protocol):
     def check(self) -> dict[str, str]:
         """입력: 없음 / 반환: 항목별 'UP' 또는 'DOWN' / 예외: 없음 / 부수효과: 짧은 확인 호출."""
 
+
+
+class MeasurementPort(Protocol):
+    """측정 사건(NFR-U07 등) 기록. 운영은 로그 기반 지표(구조화 JSON 로그 → CloudWatch 지표)로 모음."""
+
+    @abstractmethod
+    def record(self, event_type: str, payload: dict[str, Any]) -> None:
+        """입력: 측정 사건 종류 · 실림(사람 식별 정보 없음) / 반환: 없음 / 예외: 기록 실패 시 예외 / 부수효과: 지표 줄 1건 기록."""

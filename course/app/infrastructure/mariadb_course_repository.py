@@ -1,5 +1,6 @@
 """코스 모델 저장소(MariaDB). course · course_segment · course_checkpoint · shelter · course_license ·
 control_source · manual_control_check 표를 맡음."""
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -61,14 +62,18 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
         if not rows:
             return []
         placeholders, ids = _in_clause("c", [r["course_id"] for r in rows])
-        segs = self._rows(f"SELECT * FROM course_segment WHERE course_id IN ({placeholders}) ORDER BY segment_order", ids)
+        segs = self._rows(
+            f"SELECT * FROM course_segment WHERE course_id IN ({placeholders}) ORDER BY segment_order", ids
+        )
         cps = self._rows(
             f"SELECT * FROM course_checkpoint WHERE course_id IN ({placeholders}) "
             "ORDER BY segment_order, checkpoint_order",
             ids,
         )
         shelters = self._rows(f"SELECT * FROM shelter WHERE course_id IN ({placeholders}) ORDER BY shelter_order", ids)
-        lics = self._rows(f"SELECT * FROM course_license WHERE course_id IN ({placeholders}) ORDER BY license_order", ids)
+        lics = self._rows(
+            f"SELECT * FROM course_license WHERE course_id IN ({placeholders}) ORDER BY license_order", ids
+        )
         srcs = self._rows(f"SELECT * FROM control_source WHERE course_id IN ({placeholders}) ORDER BY source_type", ids)
         cp_by: dict[tuple[str, int], list[Checkpoint]] = defaultdict(list)
         for c in cps:
@@ -209,12 +214,21 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
             "(:id, :name, :dname, :region, 'REGISTERED', :poly, :lat, :lng, :dist, :dver, :asc, :stair, :photos, "
             ":cstatus, 0, 0, :by, :cdate, :season)",
             {
-                "id": course.course_id, "name": course.course_name, "dname": course.distinguishing_name,
-                "region": course.region_code, "poly": encode_polyline(course.route_points),
-                "lat": round(course.start.lat, 6), "lng": round(course.start.lng, 6), "dist": course.distance_km,
-                "dver": course.distance_verification.value, "asc": course.ascent_level.value,
-                "stair": course.stair_level.value, "photos": json_dump(course.photo_keys),
-                "cstatus": course.control_status.value, "by": course.checked_by, "cdate": course.checked_date,
+                "id": course.course_id,
+                "name": course.course_name,
+                "dname": course.distinguishing_name,
+                "region": course.region_code,
+                "poly": encode_polyline(course.route_points),
+                "lat": round(course.start.lat, 6),
+                "lng": round(course.start.lng, 6),
+                "dist": course.distance_km,
+                "dver": course.distance_verification.value,
+                "asc": course.ascent_level.value,
+                "stair": course.stair_level.value,
+                "photos": json_dump(course.photo_keys),
+                "cstatus": course.control_status.value,
+                "by": course.checked_by,
+                "cdate": course.checked_date,
                 "season": course.measured_season.value,
             },
         )
@@ -222,15 +236,29 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
             self._exec(
                 "INSERT INTO course_segment (course_id, segment_order, from_point_ref, to_point_ref, standard_minutes, "
                 "measured_by, measured_date) VALUES (:id, :o, :f, :t, :m, :by, :d)",
-                {"id": course.course_id, "o": seg.order, "f": seg.from_point_ref, "t": seg.to_point_ref,
-                 "m": seg.standard_minutes, "by": seg.measured_by, "d": seg.measured_date},
+                {
+                    "id": course.course_id,
+                    "o": seg.order,
+                    "f": seg.from_point_ref,
+                    "t": seg.to_point_ref,
+                    "m": seg.standard_minutes,
+                    "by": seg.measured_by,
+                    "d": seg.measured_date,
+                },
             )
             for i, cp in enumerate(seg.checkpoints, start=1):
                 self._exec(
                     "INSERT INTO course_checkpoint (course_id, segment_order, checkpoint_order, name, "
                     "cumulative_standard_minutes, lat, lng) VALUES (:id, :o, :i, :n, :m, :lat, :lng)",
-                    {"id": course.course_id, "o": seg.order, "i": i, "n": cp.name, "m": cp.cumulative_standard_minutes,
-                     "lat": round(cp.location.lat, 6), "lng": round(cp.location.lng, 6)},
+                    {
+                        "id": course.course_id,
+                        "o": seg.order,
+                        "i": i,
+                        "n": cp.name,
+                        "m": cp.cumulative_standard_minutes,
+                        "lat": round(cp.location.lat, 6),
+                        "lng": round(cp.location.lng, 6),
+                    },
                 )
         for sh in course.shelters:
             ap = sh.access_path
@@ -241,29 +269,54 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
                 "(:sid, :id, :ref, :type, :name, :o, :lat, :lng, :off, :aw, :ad, :adesc, :aby, :adate, :avail, "
                 ":cs, :lcd, :photos, :by)",
                 {
-                    "sid": sh.shelter_id, "id": course.course_id, "ref": sh.client_ref, "type": sh.shelter_type.value,
-                    "name": sh.name, "o": sh.order, "lat": round(sh.location.lat, 6), "lng": round(sh.location.lng, 6),
-                    "off": int(sh.is_off_course), "aw": ap.walk_minutes if ap else None,
-                    "ad": ap.distance_m if ap else None, "adesc": ap.description if ap else None,
-                    "aby": ap.measured_by if ap else None, "adate": ap.measured_date if ap else None,
-                    "avail": sh.availability.value, "cs": sh.check_status.value, "lcd": sh.last_checked_date,
-                    "photos": json_dump(sh.photo_keys), "by": sh.checked_by,
+                    "sid": sh.shelter_id,
+                    "id": course.course_id,
+                    "ref": sh.client_ref,
+                    "type": sh.shelter_type.value,
+                    "name": sh.name,
+                    "o": sh.order,
+                    "lat": round(sh.location.lat, 6),
+                    "lng": round(sh.location.lng, 6),
+                    "off": int(sh.is_off_course),
+                    "aw": ap.walk_minutes if ap else None,
+                    "ad": ap.distance_m if ap else None,
+                    "adesc": ap.description if ap else None,
+                    "aby": ap.measured_by if ap else None,
+                    "adate": ap.measured_date if ap else None,
+                    "avail": sh.availability.value,
+                    "cs": sh.check_status.value,
+                    "lcd": sh.last_checked_date,
+                    "photos": json_dump(sh.photo_keys),
+                    "by": sh.checked_by,
                 },
             )
         for i, lic in enumerate(course.licenses, start=1):
             self._exec(
                 "INSERT INTO course_license (course_id, license_order, kogl_type, agency_name, dataset_name, "
                 "is_modified) VALUES (:id, :i, :k, :a, :d, :m)",
-                {"id": course.course_id, "i": i, "k": lic.kogl_type, "a": lic.agency_name, "d": lic.dataset_name,
-                 "m": int(lic.is_modified)},
+                {
+                    "id": course.course_id,
+                    "i": i,
+                    "k": lic.kogl_type,
+                    "a": lic.agency_name,
+                    "d": lic.dataset_name,
+                    "m": int(lic.is_modified),
+                },
             )
         for src in course.control_sources:
             self._exec(
                 "INSERT INTO control_source (course_id, source_type, agency_name, source_ref, official_site_url, "
                 "check_method, is_controlled, last_success_at) VALUES (:id, :t, :a, :r, :u, :m, :c, :ls)",
-                {"id": course.course_id, "t": src.source_type.value, "a": src.agency_name, "r": src.source_ref,
-                 "u": src.official_site_url, "m": src.check_method.value,
-                 "c": None if src.is_controlled is None else int(src.is_controlled), "ls": to_db(src.last_success_at)},
+                {
+                    "id": course.course_id,
+                    "t": src.source_type.value,
+                    "a": src.agency_name,
+                    "r": src.source_ref,
+                    "u": src.official_site_url,
+                    "m": src.check_method.value,
+                    "c": None if src.is_controlled is None else int(src.is_controlled),
+                    "ls": to_db(src.last_success_at),
+                },
             )
 
     def update_control_source(self, course_id: str, source: ControlSource) -> None:
@@ -271,8 +324,12 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
         self._exec(
             "UPDATE control_source SET is_controlled = :c, last_success_at = :ls "
             "WHERE course_id = :id AND source_type = :t",
-            {"c": None if source.is_controlled is None else int(source.is_controlled),
-             "ls": to_db(source.last_success_at), "id": course_id, "t": source.source_type.value},
+            {
+                "c": None if source.is_controlled is None else int(source.is_controlled),
+                "ls": to_db(source.last_success_at),
+                "id": course_id,
+                "t": source.source_type.value,
+            },
         )
 
     def update_control_status(
@@ -298,14 +355,23 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
         self._exec(
             "INSERT INTO manual_control_check (course_id, source_type, is_controlled, checked_at, official_notice_url, "
             "operator_id) VALUES (:id, :t, :c, :at, :u, :op)",
-            {"id": course_id, "t": source_type.value, "c": int(is_controlled), "at": to_db(checked_at), "u": notice_url,
-             "op": operator_id},
+            {
+                "id": course_id,
+                "t": source_type.value,
+                "c": int(is_controlled),
+                "at": to_db(checked_at),
+                "u": notice_url,
+                "op": operator_id,
+            },
         )
 
     def increment_like(self, course_id: str) -> bool:
         """좋아요 +1."""
-        return bool(self._exec("UPDATE course SET like_count = like_count + 1 WHERE course_id = :id",
-                               {"id": course_id}).rowcount)
+        return bool(
+            self._exec(
+                "UPDATE course SET like_count = like_count + 1 WHERE course_id = :id", {"id": course_id}
+            ).rowcount
+        )
 
     def set_bundle_version(self, course_id: str, version: int) -> None:
         """묶음 판 번호 저장."""
@@ -349,8 +415,13 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
         self._exec(
             "UPDATE shelter SET check_status = 'RECHECKED', last_checked_date = :d, availability = :a, "
             "photo_keys = :p, checked_by = :by WHERE shelter_id = :id",
-            {"d": checked_date, "a": availability.value, "p": json_dump(photo_keys), "by": checked_by[:50],
-             "id": shelter_id},
+            {
+                "d": checked_date,
+                "a": availability.value,
+                "p": json_dump(photo_keys),
+                "by": checked_by[:50],
+                "id": shelter_id,
+            },
         )
 
     def set_shelter_check_status(self, shelter_ids: list[str], status: ShelterCheckStatus) -> int:
@@ -359,5 +430,6 @@ class MariaDbCourseRepository(SqlRepository, CourseRepositoryPort):
             return 0
         placeholders, params = _in_clause("s", shelter_ids)
         params["st"] = status.value
-        return int(self._exec(f"UPDATE shelter SET check_status = :st WHERE shelter_id IN ({placeholders})",
-                              params).rowcount)
+        return int(
+            self._exec(f"UPDATE shelter SET check_status = :st WHERE shelter_id IN ({placeholders})", params).rowcount
+        )

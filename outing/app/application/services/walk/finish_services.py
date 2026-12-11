@@ -57,13 +57,17 @@ class OutingCloser:
         event_type = WALK_ENDED if outcome.outing_status == OutingStatus.ENDED else WALK_STOPPED
         rest_count = sum(len(self.outings.rests_of(outing.outing_id, p.person_id)) for p in outing.participants)
         self.outbox.append(
-            inner_event(event_type, {
-                "outing_id": outing.outing_id,
-                "started_at": iso(outing.started_at or outing.requested_at),
-                "ended_at": iso(now),
-                "completed_to_end": outcome.completed_to_end,
-                "rest_count": rest_count,
-            }, now)
+            inner_event(
+                event_type,
+                {
+                    "outing_id": outing.outing_id,
+                    "started_at": iso(outing.started_at or outing.requested_at),
+                    "ended_at": iso(now),
+                    "completed_to_end": outcome.completed_to_end,
+                    "rest_count": rest_count,
+                },
+                now,
+            )
         )
         everyone = [p.person_id for p in outing.participants]
         for record in push_to(outing, everyone, NotificationType.OUTING_FINISHED, now):
@@ -105,8 +109,11 @@ class WalkFinishService:
                     me.measured = MeasuredRecord(
                         request.measured.walked_minutes, request.measured.distance_meters, request.measured.rest_count
                     )
-                self.audit.append(LocationAuditEntry(now, me.person_id, AuditKind.COLLECTION_STOP, outing_id,
-                                                     {"finish_type": request.finish_type}))
+                self.audit.append(
+                    LocationAuditEntry(
+                        now, me.person_id, AuditKind.COLLECTION_STOP, outing_id, {"finish_type": request.finish_type}
+                    )
+                )
                 closed_now = self.closer.close_if_done(outing, now)
                 self.outings.save(outing)
         if closed_now:
@@ -154,7 +161,9 @@ class InactivityCheckService:
                 for record in push_to(outing, [person_id], NotificationType.STILL_WALKING_CHECK, now):
                     self.outbox.append(record)
                 due = now + timedelta(minutes=outing.policy_int(ck.INACTIVITY_STOP_AFTER_MINUTES))
-                self.schedules.add(ScheduleJob(new_id(), ScheduleKind.NO_RESPONSE_STOP, outing_id, due, person_id=person_id))
+                self.schedules.add(
+                    ScheduleJob(new_id(), ScheduleKind.NO_RESPONSE_STOP, outing_id, due, person_id=person_id)
+                )
                 asked += 1
         return asked
 
@@ -189,8 +198,15 @@ class InactivityCheckService:
                     p.finish_type = FinishType.NO_RESPONSE
                     p.finished_at = now
                     p.collection_stopped_at = now
-                    self.audit.append(LocationAuditEntry(now, p.person_id, AuditKind.COLLECTION_STOP, outing.outing_id,
-                                                         {"finish_type": FinishType.NO_RESPONSE.value}))
+                    self.audit.append(
+                        LocationAuditEntry(
+                            now,
+                            p.person_id,
+                            AuditKind.COLLECTION_STOP,
+                            outing.outing_id,
+                            {"finish_type": FinishType.NO_RESPONSE.value},
+                        )
+                    )
                     self.closer.close_if_done(outing, now)
                     self.outings.save(outing)
                 self.schedules.mark_done(job.job_id)

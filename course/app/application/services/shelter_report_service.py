@@ -1,4 +1,5 @@
 """쉼터 현장 제보 접수 서비스(UFR-WALK-150). 제보만으로 쉼터 상태를 바꾸지 않음."""
+
 from __future__ import annotations
 
 import uuid

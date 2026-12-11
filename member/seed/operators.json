@@ -1,0 +1,18 @@
+{
+  "operators": [
+    {
+      "operator_id": "ops-course",
+      "access_code_hash": "scrypt$14$jogv36cGq8/Q+JhxQmbI1A==$C88Fkdf3yB8ty0GmHxYNyCkK8BjczqJI6MPVN0Qx1C8=",
+      "roles": [
+        "COURSE_MANAGER"
+      ]
+    },
+    {
+      "operator_id": "ops-rights",
+      "access_code_hash": "scrypt$14$8N3Rq9xX6p79rXlUsLW1MA==$pDhjvt/BnL5m625x4Jkllx7OjwPNpK+Ls11tLN/Xu0I=",
+      "roles": [
+        "RIGHTS_HANDLER"
+      ]
+    }
+  ]
+}

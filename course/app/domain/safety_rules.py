@@ -1,4 +1,5 @@
 """메인 추천 안전 필터(NFR-E05 · NFR-D04 · FR-014). 순서 · 제외 판단에 AI를 쓰지 않음."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

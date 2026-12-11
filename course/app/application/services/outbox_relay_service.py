@@ -1,4 +1,5 @@
 """아웃박스 전달 서비스: SERVICE_EVENT는 사건 주제로 발행, INNER_EVENT는 묶음 발행으로 처리함."""
+
 from __future__ import annotations
 
 import logging

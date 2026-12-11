@@ -1,4 +1,5 @@
 """운영자 사진 올리기 열쇠 발급 서비스(AFR-CRSE-010). 운영자 웹이 저장소에 직접 올림."""
+
 from __future__ import annotations
 
 from app.application.models.api import PhotoUploadKey, PhotoUploadKeyResponse
@@ -22,5 +23,7 @@ class PhotoService:
         except DependencyUnavailableError as exc:
             raise CourseError("DEPENDENCY_UNAVAILABLE", Messages.DEPENDENCY_UNAVAILABLE, 503) from exc
         return PhotoUploadKeyResponse(
-            keys=[PhotoUploadKey(photo_key=t.photo_key, upload_url=t.upload_url, expires_at=t.expires_at) for t in tickets]
+            keys=[
+                PhotoUploadKey(photo_key=t.photo_key, upload_url=t.upload_url, expires_at=t.expires_at) for t in tickets
+            ]
         )

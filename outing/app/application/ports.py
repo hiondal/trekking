@@ -5,7 +5,15 @@ from contextlib import AbstractContextManager
 from datetime import date, datetime
 from typing import Any, Protocol
 
-from app.application.models.common import ConfigSnapshot, OutboxChannel, OutboxRecord, RetentionPolicy
+from app.application.models.common import (
+    AdminClaims,
+    ChildLinkClaims,
+    ConfigSnapshot,
+    OutboxChannel,
+    OutboxRecord,
+    ParentClaims,
+    RetentionPolicy,
+)
 from app.application.models.events import DepartureStatus, MemberNotificationProfile
 from app.domain.cheerpoint.entities import Cheer, PointEntry
 from app.domain.record.entities import OutingRecord, Photo, Review, SurveyAnswer
@@ -13,7 +21,6 @@ from app.domain.walk.entities import (
     AdminActionEntry,
     LocationAuditEntry,
     Outing,
-    Participant,
     PauseWindow,
     PushMessage,
     Rest,
@@ -219,7 +226,9 @@ class SchedulePort(Protocol):
         """처리됨."""
 
     @abstractmethod
-    def cancel(self, outing_id: str, kind: ScheduleKind, person_id: str | None = None, ref_id: str | None = None) -> int:
+    def cancel(
+        self, outing_id: str, kind: ScheduleKind, person_id: str | None = None, ref_id: str | None = None
+    ) -> int:
         """대기 예약 취소(조건 맞는 PENDING만), 취소 수 반환."""
 
     @abstractmethod
@@ -498,3 +507,18 @@ class HealthProbePort(Protocol):
     def ping(self) -> bool:
         """SELECT 1 성공 여부."""
 
+
+class TokenVerifierPort(Protocol):
+    """사람 토큰 검증(부모님 접근 토큰 · 자녀 링크 열쇠 · 운영자 토큰)."""
+
+    @abstractmethod
+    def verify_parent(self, token: str) -> ParentClaims:
+        """부모님 접근 토큰 클레임. 서명 · 기한 · 발급자가 틀리면 OutingError(UNAUTHORIZED, 401)."""
+
+    @abstractmethod
+    def verify_child_link(self, token: str) -> ChildLinkClaims:
+        """자녀 링크 열쇠 클레임. 틀리면 OutingError(UNAUTHORIZED, 401)."""
+
+    @abstractmethod
+    def verify_admin(self, token: str) -> AdminClaims:
+        """운영자 토큰 클레임(역할 포함). 틀리면 OutingError(UNAUTHORIZED, 401)."""

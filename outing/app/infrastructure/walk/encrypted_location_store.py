@@ -58,9 +58,17 @@ class EncryptedLocationStore(LocationStorePort):
     def save_points(self, points: list[StoredLocationPoint], expires_on: date) -> int:
         """멱등 저장."""
         params = [
-            {"p": pt.person_id, "s": pt.seq, "r": to_db(pt.recorded_at), "o": pt.outing_id,
-             "c": self._cipher.encrypt(pt.lat, pt.lng), "a": round(pt.accuracy_meters, 1), "act": pt.active,
-             "x": pt.excluded_from_judgement, "e": expires_on}
+            {
+                "p": pt.person_id,
+                "s": pt.seq,
+                "r": to_db(pt.recorded_at),
+                "o": pt.outing_id,
+                "c": self._cipher.encrypt(pt.lat, pt.lng),
+                "a": round(pt.accuracy_meters, 1),
+                "act": pt.active,
+                "x": pt.excluded_from_judgement,
+                "e": expires_on,
+            }
             for pt in points
         ]
         inserted = 0
@@ -80,8 +88,9 @@ class EncryptedLocationStore(LocationStorePort):
     def _point(self, row: tuple) -> StoredLocationPoint:  # type: ignore[type-arg]
         """행 → 점."""
         lat, lng = self._cipher.decrypt(bytes(row[4]))
-        return StoredLocationPoint(row[0], row[3], int(row[1]), from_db_required(row[2]), lat, lng, float(row[5]),
-                                   bool(row[6]), bool(row[7]))
+        return StoredLocationPoint(
+            row[0], row[3], int(row[1]), from_db_required(row[2]), lat, lng, float(row[5]), bool(row[6]), bool(row[7])
+        )
 
     def latest_point(self, outing_id: str, person_id: str) -> StoredLocationPoint | None:
         """판정 제외 아닌 마지막 점."""
@@ -158,7 +167,8 @@ class EncryptedLocationStore(LocationStorePort):
             with self._engine.begin() as conn:
                 deleted = conn.execute(
                     text(
-                        "DELETE FROM location_point WHERE person_id = :p AND outing_id = :o AND expires_on < :b LIMIT :n"
+                        "DELETE FROM location_point WHERE person_id = :p AND outing_id = :o AND expires_on < :b LIMIT "
+                        ":n"
                     ),
                     {"p": person_id, "o": outing_id, "b": before, "n": batch_size},
                 ).rowcount

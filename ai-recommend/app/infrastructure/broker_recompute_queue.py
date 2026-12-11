@@ -5,7 +5,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.application.models import AiRecommendError, QueueMetrics, RecomputeJob
+from app.application.models import AiRecommendError, QueueMetrics, RecomputeJob, RecomputeJobType
 from app.application.ports import RecomputeQueuePort
 from app.domain.entities import SentenceKey
 from app.domain.enums import Season, WeatherBand
@@ -27,6 +27,14 @@ def sentence_key_from_body(raw: dict[str, Any]) -> SentenceKey:
     """대기열 본문의 sentence_key를 도메인 키로 바꿈."""
     return SentenceKey(course_id=str(raw["course_id"]), weather_band=WeatherBand(raw["weather_band"]),
                        stage=int(raw["stage"]), season=Season(raw["season"]))
+
+
+def job_from_body(body: dict[str, Any]) -> RecomputeJob:
+    """대기열 본문을 작업으로 바꿈(job_to_body의 반대). 예외: 칸 · 값이 틀리면 KeyError · ValueError."""
+    raw_key = body.get("sentence_key")
+    return RecomputeJob(job_type=RecomputeJobType(body["job_type"]), pseudonym_id=body.get("pseudonym_id"),
+                        region_code=body.get("region_code"),
+                        sentence_key=sentence_key_from_body(raw_key) if raw_key else None)
 
 
 class BrokerRecomputeQueue(RecomputeQueuePort):

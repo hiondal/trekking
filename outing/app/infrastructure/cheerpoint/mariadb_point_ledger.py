@@ -43,16 +43,26 @@ class MariaDbPointLedger(PointLedgerPort):
         with self._uow.connection() as conn:
             inserted = conn.execute(
                 text(
-                    "INSERT IGNORE INTO point_entry (entry_id, couple_id, outing_id, reason, unique_key, points, capped, "
+                    "INSERT IGNORE INTO point_entry (entry_id, couple_id, outing_id, reason, unique_key, points, "
+                    "capped, "
                     "earned_at) VALUES (:id, :c, :o, :r, :k, :p, :cap, :t)"
                 ),
-                {"id": entry.entry_id, "c": entry.couple_id, "o": entry.outing_id, "r": entry.reason.value,
-                 "k": entry.unique_key, "p": entry.points, "cap": entry.capped, "t": to_db(entry.earned_at)},
+                {
+                    "id": entry.entry_id,
+                    "c": entry.couple_id,
+                    "o": entry.outing_id,
+                    "r": entry.reason.value,
+                    "k": entry.unique_key,
+                    "p": entry.points,
+                    "cap": entry.capped,
+                    "t": to_db(entry.earned_at),
+                },
             ).rowcount
             if inserted:
                 conn.execute(
                     text(
-                        "UPDATE point_summary SET total_points = total_points + :p, updated_at = :t WHERE couple_id = :c"
+                        "UPDATE point_summary SET total_points = total_points + :p, updated_at = :t WHERE couple_id = "
+                        ":c"
                     ),
                     {"p": entry.points, "t": to_db(entry.earned_at), "c": entry.couple_id},
                 )
@@ -76,5 +86,7 @@ class MariaDbPointLedger(PointLedgerPort):
                 ),
                 {"c": couple_id, "n": limit, "off": offset},
             ).fetchall()
-        return [PointEntry(r[0], r[1], r[2], PointReason(r[3]), r[4], int(r[5]), bool(r[6]), from_db_required(r[7]))
-                for r in rows]
+        return [
+            PointEntry(r[0], r[1], r[2], PointReason(r[3]), r[4], int(r[5]), bool(r[6]), from_db_required(r[7]))
+            for r in rows
+        ]

@@ -29,8 +29,16 @@ class MariaDbAlertRepository(AlertRepositoryPort):
             ).first()
         if row is None:
             return None
-        return RestAlert(row[0], row[1], row[2], AlertTarget(row[3]), AlertStatus(row[4]), from_db_required(row[5]),
-                         from_db(row[6]), from_db(row[7]))
+        return RestAlert(
+            row[0],
+            row[1],
+            row[2],
+            AlertTarget(row[3]),
+            AlertStatus(row[4]),
+            from_db_required(row[5]),
+            from_db(row[6]),
+            from_db(row[7]),
+        )
 
     def add(self, alert: RestAlert) -> bool:
         """알림 추가(같은 번호면 False)."""
@@ -40,8 +48,14 @@ class MariaDbAlertRepository(AlertRepositoryPort):
                     "INSERT IGNORE INTO rest_alert (alert_id, outing_id, rest_stop_id, target, status, decided_at) "
                     "VALUES (:a, :o, :r, :t, :s, :d)"
                 ),
-                {"a": alert.alert_id, "o": alert.outing_id, "r": alert.rest_stop_id, "t": alert.target.value,
-                 "s": alert.status.value, "d": to_db(alert.decided_at)},
+                {
+                    "a": alert.alert_id,
+                    "o": alert.outing_id,
+                    "r": alert.rest_stop_id,
+                    "t": alert.target.value,
+                    "s": alert.status.value,
+                    "d": to_db(alert.decided_at),
+                },
             )
         return result.rowcount > 0
 

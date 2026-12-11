@@ -50,6 +50,7 @@ class ApiConfig(BaseModel):
     log_level: str = "INFO"
     service_name: str = "outing"
     service_version: str = "0.1.0"
+    auth_mode: str = "local_jwt"
 
 
 def not_found() -> OutingError:
@@ -69,7 +70,14 @@ def unavailable(message: str = "잠시 뒤 다시 눌러 주세요") -> OutingEr
 
 def invalid(field_name: str, reason: str) -> OutingError:
     """요청 값 검증 실패 400."""
-    return OutingError("INVALID_REQUEST", "요청 값을 확인해 주세요", 400, [ErrorDetail(field=field_name, reason=reason)])
+    return OutingError(
+        "INVALID_REQUEST", "요청 값을 확인해 주세요", 400, [ErrorDetail(field=field_name, reason=reason)]
+    )
+
+
+def unauthorized() -> OutingError:
+    """토큰 없음 · 만료 · 서명 불일치 401."""
+    return OutingError("UNAUTHORIZED", "다시 로그인해 주세요", 401)
 
 
 @dataclass(frozen=True)

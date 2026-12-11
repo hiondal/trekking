@@ -1,4 +1,5 @@
 """날씨 구간 서비스: 메인 경로 Cache-Aside 조회와 정기 갱신(E-4 발행)."""
+
 from __future__ import annotations
 
 import logging
@@ -80,7 +81,9 @@ class WeatherService:
         if grid is None:
             return WeatherResolution(snapshot, WeatherStatus.EXPIRED if snapshot else WeatherStatus.UNAVAILABLE)
         try:
-            reading = self._api.fetch(region_code, grid[0], grid[1], float(policy.value("weather_main_timeout_seconds")))
+            reading = self._api.fetch(
+                region_code, grid[0], grid[1], float(policy.value("weather_main_timeout_seconds"))
+            )
         except DependencyUnavailableError as exc:
             logger.warning("메인 경로 기상청 실패(region=%s): %s", region_code, exc)
             return WeatherResolution(snapshot, WeatherStatus.EXPIRED if snapshot else WeatherStatus.UNAVAILABLE)

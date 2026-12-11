@@ -1,25 +1,32 @@
-"""나들이 서비스 FastAPI 진입점. 요청 변환·서비스 호출·오류 응답만 담당함."""
+"""나들이 서비스 FastAPI 진입점. 요청 변환 · 서비스 호출 · 오류 응답만 담당함."""
+
 import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.application.container import ServiceContainer
 from app.application.models import ApiConfig
+from app.presentation.errors import register_error_handlers
+from app.presentation.routers import external, health, record, walk
 
 
-def create_app(service: object | None = None, config: ApiConfig | None = None) -> FastAPI:
-    """FastAPI 앱을 생성함.
+def create_app(service: ServiceContainer | None = None, config: ApiConfig | None = None) -> FastAPI:
+    """FastAPI 앱 생성.
 
-    인자: service·config를 주입하면 그대로 사용하고, 없으면 bootstrap으로 조립함(테스트는 가짜 주입).
-    반환값: 경로·CORS 미들웨어가 등록된 FastAPI 앱임.
+    service · config를 주입하면 그대로 쓰고(시험은 가짜 주입), 없으면 bootstrap이 조립함.
     """
     if config is None:
         from app.bootstrap import load_api_config  # 지연 import: 주입 시 환경변수를 읽지 않음
 
         config = load_api_config()
+    if service is None:
+        from app.bootstrap import create_service  # 지연 import
+
+        service = create_service()
     logging.basicConfig(level=config.log_level)
 
-    app = FastAPI(title="outing-service", version="0.1.0")
+    app = FastAPI(title="outing-service", version=config.service_version)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.cors_allowed_origins,  # CORS_ALLOWED_ORIGINS, 하드코딩 금지
@@ -27,11 +34,9 @@ def create_app(service: object | None = None, config: ApiConfig | None = None) -
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.state.service = service  # 업무 경로는 구현 단계에서 get_service()로 지연 조립 후 사용
-
-    @app.get("/health")
-    def health() -> dict[str, str]:
-        """기동 확인용 헬스체크. 백킹서비스 연결 여부는 확인하지 않음."""
-        return {"status": "UP"}
-
+    app.state.service = service
+    app.state.auth_mode = config.auth_mode
+    register_error_handlers(app)
+    for router in (health.router, walk.router, record.router, external.router):
+        app.include_router(router)
     return app

@@ -1,4 +1,5 @@
 """구독 사건 처리 서비스(E-2 · E-6 · E-7 · E-8 · E-9). 사건 번호로 중복 반영을 막음."""
+
 from __future__ import annotations
 
 import logging
@@ -38,7 +39,9 @@ def _dt(value: str) -> datetime:
 
 
 def _sentence_key(raw: dict[str, Any]) -> SentenceKey:
-    return SentenceKey(str(raw["course_id"]), WeatherBand(raw["weather_band"]), int(raw["stage"]), Season(raw["season"]))
+    return SentenceKey(
+        str(raw["course_id"]), WeatherBand(raw["weather_band"]), int(raw["stage"]), Season(raw["season"])
+    )
 
 
 class EventIntakeService:

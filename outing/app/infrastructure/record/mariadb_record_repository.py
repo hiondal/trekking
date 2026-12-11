@@ -27,12 +27,18 @@ def _record(row: Any) -> OutingRecord:
     """행 → 기록."""
     m = row._mapping
     return OutingRecord(
-        outing_id=m["outing_id"], couple_id=m["couple_id"], pseudonym_id=m["pseudonym_id"],
-        person_ids=tuple(json_load(m["person_ids"]) or []), course_id=m["course_id"], course_name=m["course_name"],
-        outing_date=m["outing_date"], started_at=from_db_required(m["started_at"]),
+        outing_id=m["outing_id"],
+        couple_id=m["couple_id"],
+        pseudonym_id=m["pseudonym_id"],
+        person_ids=tuple(json_load(m["person_ids"]) or []),
+        course_id=m["course_id"],
+        course_name=m["course_name"],
+        outing_date=m["outing_date"],
+        started_at=from_db_required(m["started_at"]),
         ended_at=from_db_required(m["ended_at"]),
         values=MeasuredRecord(m["walked_minutes"], m["distance_meters"], m["rest_count"]),
-        finish_type=FinishType(m["finish_type"]), completed_to_end=bool(m["completed_to_end"]),
+        finish_type=FinishType(m["finish_type"]),
+        completed_to_end=bool(m["completed_to_end"]),
         location_visible_person_ids=tuple(json_load(m["location_visible_person_ids"]) or []),
     )
 
@@ -67,12 +73,23 @@ class MariaDbRecordRepository(RecordRepositoryPort):
                     f"INSERT IGNORE INTO outing_record ({RECORD_COLUMNS}) VALUES (:o, :c, :ps, :pids, :course, :cname, "
                     ":d, :s, :e, :wm, :dm, :rc, :ft, :cte, :lv)"
                 ),
-                {"o": record.outing_id, "c": record.couple_id, "ps": record.pseudonym_id,
-                 "pids": json_dump(list(record.person_ids)), "course": record.course_id, "cname": record.course_name,
-                 "d": record.outing_date, "s": to_db(record.started_at), "e": to_db(record.ended_at),
-                 "wm": record.values.walked_minutes, "dm": record.values.distance_meters,
-                 "rc": record.values.rest_count, "ft": record.finish_type.value, "cte": record.completed_to_end,
-                 "lv": json_dump(list(record.location_visible_person_ids))},
+                {
+                    "o": record.outing_id,
+                    "c": record.couple_id,
+                    "ps": record.pseudonym_id,
+                    "pids": json_dump(list(record.person_ids)),
+                    "course": record.course_id,
+                    "cname": record.course_name,
+                    "d": record.outing_date,
+                    "s": to_db(record.started_at),
+                    "e": to_db(record.ended_at),
+                    "wm": record.values.walked_minutes,
+                    "dm": record.values.distance_meters,
+                    "rc": record.values.rest_count,
+                    "ft": record.finish_type.value,
+                    "cte": record.completed_to_end,
+                    "lv": json_dump(list(record.location_visible_person_ids)),
+                },
             )
         return result.rowcount > 0
 
@@ -106,9 +123,17 @@ class MariaDbRecordRepository(RecordRepositoryPort):
                     "ON DUPLICATE KEY UPDATE message = VALUES(message), rating = VALUES(rating), "
                     "request_id = VALUES(request_id), updated_at = VALUES(updated_at)"
                 ),
-                {"id": review.review_id, "o": review.outing_id, "w": review.writer_id, "r": review.recipient_id,
-                 "m": review.message, "rt": review.rating, "rq": review.request_id, "c": to_db(review.created_at),
-                 "u": to_db(review.updated_at)},
+                {
+                    "id": review.review_id,
+                    "o": review.outing_id,
+                    "w": review.writer_id,
+                    "r": review.recipient_id,
+                    "m": review.message,
+                    "rt": review.rating,
+                    "rq": review.request_id,
+                    "c": to_db(review.created_at),
+                    "u": to_db(review.updated_at),
+                },
             )
 
     def reviews(self, outing_id: str) -> list[Review]:
@@ -140,8 +165,14 @@ class MariaDbRecordRepository(RecordRepositoryPort):
                     "INSERT IGNORE INTO outing_photo (outing_id, photo_id, uploader_id, photo_key, size_bytes, "
                     "registered_at) VALUES (:o, :p, :u, :k, :s, :t)"
                 ),
-                {"o": photo.outing_id, "p": photo.photo_id, "u": photo.uploader_id, "k": photo.photo_key,
-                 "s": photo.size_bytes, "t": to_db(photo.registered_at)},
+                {
+                    "o": photo.outing_id,
+                    "p": photo.photo_id,
+                    "u": photo.uploader_id,
+                    "k": photo.photo_key,
+                    "s": photo.size_bytes,
+                    "t": to_db(photo.registered_at),
+                },
             )
         return result.rowcount > 0
 
@@ -157,9 +188,16 @@ class MariaDbRecordRepository(RecordRepositoryPort):
             ).first()
         if row is None:
             return None
-        return SurveyAnswer(row[0], row[1], bool(row[2]), from_db_required(row[3]),
-                            None if row[4] is None else bool(row[4]), None if row[5] is None else bool(row[5]),
-                            row[6], row[7])
+        return SurveyAnswer(
+            row[0],
+            row[1],
+            bool(row[2]),
+            from_db_required(row[3]),
+            None if row[4] is None else bool(row[4]),
+            None if row[5] is None else bool(row[5]),
+            row[6],
+            row[7],
+        )
 
     def add_survey(self, answer: SurveyAnswer) -> bool:
         """첫 답만 저장."""
@@ -169,9 +207,16 @@ class MariaDbRecordRepository(RecordRepositoryPort):
                     "INSERT IGNORE INTO survey_answer (outing_id, person_id, skipped, walked_together_to_end, "
                     "held_back, held_back_reason, satisfaction, answered_at) VALUES (:o, :p, :s, :w, :h, :r, :sat, :t)"
                 ),
-                {"o": answer.outing_id, "p": answer.person_id, "s": answer.skipped, "w": answer.walked_together_to_end,
-                 "h": answer.held_back, "r": answer.held_back_reason, "sat": answer.satisfaction,
-                 "t": to_db(answer.answered_at)},
+                {
+                    "o": answer.outing_id,
+                    "p": answer.person_id,
+                    "s": answer.skipped,
+                    "w": answer.walked_together_to_end,
+                    "h": answer.held_back,
+                    "r": answer.held_back_reason,
+                    "sat": answer.satisfaction,
+                    "t": to_db(answer.answered_at),
+                },
             )
         return result.rowcount > 0
 

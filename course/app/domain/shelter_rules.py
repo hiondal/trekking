@@ -1,4 +1,5 @@
 """쉼터 확인 기한 규칙(NFR-D02). 6개월 기한, 3개월 안 확인 비율 목표 90%."""
+
 from __future__ import annotations
 
 from datetime import date

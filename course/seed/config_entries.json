@@ -1,0 +1,270 @@
+{
+  "ascent_thresholds_m_per_km": {
+    "LOW": 30,
+    "MEDIUM": 60
+  },
+  "auto_control_sources": [
+    "FOREST_FIRE_RESTRICTION"
+  ],
+  "bundle_file_cache_control": "public, max-age=31536000, immutable",
+  "bundle_manifest_cache_control": "no-cache",
+  "bundle_max_bytes": 5242880,
+  "bundle_schema_version": 1,
+  "cheer_phrases": [
+    "오늘도 천천히 다녀오세요",
+    "쉬엄쉬엄 즐겁게 걸으세요",
+    "두 분 모두 무리하지 마세요",
+    "돌아오시면 이야기 들려주세요"
+  ],
+  "control_job_retry_count": 2,
+  "control_job_timeout_seconds": 3,
+  "control_source_agencies": {
+    "FOREST_FIRE_RESTRICTION": "산림청",
+    "NATIONAL_PARK_TRAIL": "국립공원공단",
+    "LOCAL_TRAIL_CLOSURE": "지자체"
+  },
+  "control_stale_after_hours": 72,
+  "default_region_code": "SEOUL-NORTH",
+  "fire_caution_periods": [
+    {
+      "start": "02-01",
+      "end": "05-15"
+    },
+    {
+      "start": "11-01",
+      "end": "12-15"
+    }
+  ],
+  "fitness_limits": {
+    "LOW": {
+      "max_walk_minutes": 120,
+      "max_distance_km": 5.0,
+      "max_slope": "MEDIUM"
+    },
+    "MEDIUM": {
+      "max_walk_minutes": 180,
+      "max_distance_km": 8.0,
+      "max_slope": "MEDIUM"
+    },
+    "HIGH": {
+      "max_walk_minutes": 300,
+      "max_distance_km": 14.0,
+      "max_slope": "HIGH"
+    }
+  },
+  "fitness_stage": {
+    "LOW": 1,
+    "MEDIUM": 2,
+    "HIGH": 3
+  },
+  "fitness_weights": {
+    "LOW": 0.4,
+    "MEDIUM": 0.2,
+    "HIGH": 0.0
+  },
+  "gpx_max_bytes": 5242880,
+  "local_utc_offset_hours": 9,
+  "max_cards": 5,
+  "max_segment_minutes": 40,
+  "member_timeout_seconds": 1,
+  "most_conservative_fitness_level": "LOW",
+  "outbox_batch_size": 20,
+  "outbox_max_attempts": 5,
+  "pass_features": [
+    {
+      "feature_code": "COUPLE_PASS",
+      "display_name": "두 분이 함께 쓰는 이용권"
+    },
+    {
+      "feature_code": "OFFLINE_ROUTE",
+      "display_name": "산속에서도 보는 길 안내"
+    },
+    {
+      "feature_code": "WEEKLY_PICK",
+      "display_name": "주말 걷기 추천 알림"
+    }
+  ],
+  "pass_guide_message": "곧 준비 중인 기능이에요. 관심 있는 기능을 눌러 주시면 먼저 준비할게요",
+  "pass_interest_message": "관심 있다고 알려 주셔서 고마워요",
+  "photo_upload_ttl_seconds": 300,
+  "public_trail_queries": {
+    "SEOUL-NORTH": [
+      "북한산",
+      "도봉산"
+    ],
+    "SEOUL-NORTHEAST": [
+      "불암산",
+      "수락산"
+    ],
+    "SEOUL-SOUTH": [
+      "관악산",
+      "청계산"
+    ],
+    "GYEONGGI-NORTH": [
+      "고양 산책로"
+    ]
+  },
+  "recent_check_months": 3,
+  "recent_check_target_ratio": 0.8,
+  "regions": [
+    {
+      "region_code": "SEOUL-NORTH",
+      "label": "서울 북부"
+    },
+    {
+      "region_code": "SEOUL-NORTHEAST",
+      "label": "서울 동북권"
+    },
+    {
+      "region_code": "SEOUL-SOUTH",
+      "label": "서울 남부"
+    },
+    {
+      "region_code": "GYEONGGI-NORTH",
+      "label": "경기 북부"
+    }
+  ],
+  "retention_days": {
+    "report_group": 365,
+    "daily_check": 365,
+    "manual_check": 730,
+    "operation_log": 730,
+    "outbox_sent": 14,
+    "processed_event": 14
+  },
+  "rule_version": "rules-v1",
+  "scheduled_jobs": {
+    "weather_refresh_seconds": 3600,
+    "control_refresh_seconds": 21600,
+    "daily_shelter_check_seconds": 86400,
+    "retention_cleanup_seconds": 86400
+  },
+  "season_months": {
+    "SPRING": [
+      3,
+      4,
+      5
+    ],
+    "SUMMER": [
+      6,
+      7,
+      8
+    ],
+    "AUTUMN": [
+      9,
+      10,
+      11
+    ],
+    "WINTER": [
+      12,
+      1,
+      2
+    ]
+  },
+  "segment_endpoint_refs": [
+    "START",
+    "END"
+  ],
+  "sentence_max_length": 40,
+  "shelter_recheck_months": 6,
+  "slope_rank": {
+    "LOW": 1,
+    "MEDIUM": 2,
+    "HIGH": 3,
+    "UNCONFIRMED": 4
+  },
+  "sunset_table_days": 30,
+  "supported_schema_versions": {
+    "CoupleConsentWithdrawn": [
+      1
+    ],
+    "CourseLiked": [
+      1
+    ],
+    "RecommendationComputed": [
+      1
+    ],
+    "RecommendationDeleted": [
+      1
+    ],
+    "ReasonSentencePublished": [
+      1
+    ]
+  },
+  "survey_questions": [
+    {
+      "question_id": "q1",
+      "text": "오늘 길은 두 분께 편하셨어요?",
+      "choices": [
+        "편했어요",
+        "보통이에요",
+        "힘들었어요"
+      ]
+    },
+    {
+      "question_id": "q2",
+      "text": "쉬어 갈 곳은 충분했어요?",
+      "choices": [
+        "충분했어요",
+        "보통이에요",
+        "부족했어요"
+      ]
+    },
+    {
+      "question_id": "q3",
+      "text": "다음에도 이런 길을 걷고 싶으세요?",
+      "choices": [
+        "네",
+        "잘 모르겠어요",
+        "아니요"
+      ]
+    }
+  ],
+  "view_stale_hours": 36,
+  "walk_policy": {
+    "location_interval_seconds": 45,
+    "location_interval_near_shelter_seconds": 20,
+    "rest_alert_lead_minutes": 10,
+    "unconfirmed_realert_minutes": 5,
+    "partner_far_correction_m": 300,
+    "stay_detect_minutes": 3,
+    "arrival_radius_m": 50,
+    "no_response_stop_minutes": 30
+  },
+  "weather_job_retry_count": 2,
+  "weather_job_timeout_seconds": 3,
+  "weather_main_timeout_seconds": 2,
+  "weather_thresholds": {
+    "hot_temp_c": 30.0,
+    "cold_temp_c": 0.0,
+    "rain_probability_percent": 60,
+    "windy_speed_ms": 9.0
+  },
+  "weather_valid_hours": 3,
+  "withdrawal_cleanup_targets": {
+    "WITHDRAWAL": [
+      "VIEW",
+      "SAVED",
+      "INTEREST"
+    ],
+    "DELETION": [
+      "VIEW",
+      "SAVED",
+      "INTEREST"
+    ],
+    "PROCESSING_SUSPENSION": [
+      "VIEW"
+    ],
+    "FITNESS_CONSENT_WITHDRAWAL": [
+      "VIEW"
+    ],
+    "OPTIONAL_CONSENT_WITHDRAWAL": [],
+    "LOCATION_CONSENT_WITHDRAWAL": []
+  },
+  "worker_settings": {
+    "outbox_poll_seconds": 2,
+    "consumer_wait_seconds": 10,
+    "consumer_batch_size": 10,
+    "job_poll_seconds": 30
+  }
+}

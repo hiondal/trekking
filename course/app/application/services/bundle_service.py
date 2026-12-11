@@ -1,4 +1,5 @@
 """코스 · 설정 묶음 발행 서비스(G-1 · UFR-CRSE-100). 판 번호 파일 + 목록 파일, E-3 추천 후보 발행."""
+
 from __future__ import annotations
 
 import json
@@ -116,16 +117,25 @@ class BundleService:
         now = self._clock.now()
         manifest = self._read_manifest() or {"courses": []}
         version = int(manifest.get("config", {}).get("version", 0)) + 1
-        stored = self._put(config_bundle_path(version), self.build_config_document(version, policy, now), policy,
-                           "bundle_file_cache_control")
+        stored = self._put(
+            config_bundle_path(version),
+            self.build_config_document(version, policy, now),
+            policy,
+            "bundle_file_cache_control",
+        )
         manifest["config"] = {
-            "version": version, "path": stored.path, "sha256": stored.sha256, "size_bytes": stored.size_bytes,
+            "version": version,
+            "path": stored.path,
+            "sha256": stored.sha256,
+            "size_bytes": stored.size_bytes,
             "published_at": iso(now),
         }
         self._write_manifest(manifest, policy, now)
         return version
 
-    def build_course_document(self, course: Course, version: int, policy: CoursePolicy, now: datetime) -> dict[str, Any]:
+    def build_course_document(
+        self, course: Course, version: int, policy: CoursePolicy, now: datetime
+    ) -> dict[str, Any]:
         """코스 묶음 본문(경로 · 구간 · 쉼터 · 접근로 · 일몰 표 · 통제). 이용 불가 화장실은 찾기 후보에서 뺌."""
         points = course.route_points
         refs: dict[str, int] = {}
@@ -148,8 +158,11 @@ class BundleService:
                     "route_start_index": start,
                     "route_end_index": end,
                     "checkpoints": [
-                        {"name": c.name, "cumulative_standard_minutes": c.cumulative_standard_minutes,
-                         "location": {"lat": c.location.lat, "lng": c.location.lng}}
+                        {
+                            "name": c.name,
+                            "cumulative_standard_minutes": c.cumulative_standard_minutes,
+                            "location": {"lat": c.location.lat, "lng": c.location.lng},
+                        }
                         for c in seg.checkpoints
                     ],
                 }
@@ -185,7 +198,10 @@ class BundleService:
                 }
             )
         sunsets = sunset_table(
-            today, int(policy.value("sunset_table_days")), course.start.lat, course.start.lng,
+            today,
+            int(policy.value("sunset_table_days")),
+            course.start.lat,
+            course.start.lng,
             int(policy.value("local_utc_offset_hours")),
         )
         return {
@@ -254,13 +270,21 @@ class BundleService:
             raise DependencyUnavailableError("목록 파일을 읽지 못함")
         version = course.bundle_version + 1
         stored = self._put(
-            course_bundle_path(course_id, version), self.build_course_document(course, version, policy, now), policy,
+            course_bundle_path(course_id, version),
+            self.build_course_document(course, version, policy, now),
+            policy,
             "bundle_file_cache_control",
         )
         entries = [c for c in manifest.get("courses", []) if c["course_id"] != course_id]
         entries.append(
-            {"course_id": course_id, "version": version, "path": stored.path, "sha256": stored.sha256,
-             "size_bytes": stored.size_bytes, "published_at": iso(now)}
+            {
+                "course_id": course_id,
+                "version": version,
+                "path": stored.path,
+                "sha256": stored.sha256,
+                "size_bytes": stored.size_bytes,
+                "published_at": iso(now),
+            }
         )
         manifest["courses"] = sorted(entries, key=lambda c: c["course_id"])
         self._write_manifest(manifest, policy, now)
@@ -278,4 +302,3 @@ class BundleService:
     def read(self, path: str) -> bytes | None:
         """정적 묶음 파일 본문(로컬 BUNDLE_STATIC_ENABLED 경로용). 없으면 None."""
         return self._storage.read(path)
-

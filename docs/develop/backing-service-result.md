@@ -94,3 +94,5 @@ docker run --rm --network trekking-dev_default -e AWS_ENDPOINT_URL=http://moto:5
   줄바꿈은 LF여야 하므로 `.gitattributes`에 `*.sh text eol=lf` 추가를 권장함(이 단계에서는 파일 범위 밖이라 추가하지 않음)  
 - 대기열 · 버킷 초기화 스크립트 위치: dev-plan 1.2는 `infra/local/bootstrap_messaging.py`로 적었으나 `tools/backing/bootstrap_messaging.py`로 만듦(문서 정정 필요)  
 - 현재 상태: `trekking-dev-mariadb` · `trekking-dev-moto` · prism 4개 실행 중(다음 단계에서 사용), `trekking-dev-moto-init`은 종료됨(정상)
+- 로컬 포트 충돌(2026-12-11 Phase 1/Step 6): 다른 프로젝트 `trekking-mariadb`가 3306을 점유해 `.env`의 `MARIADB_PORT=3308`로 변경.  
+  서비스 4개 `.run.xml`의 `DB_PORT`도 3308. 3306이 비어 있는 환경에서는 `.env` 값을 비우고 `DB_PORT`를 3306으로 되돌림  

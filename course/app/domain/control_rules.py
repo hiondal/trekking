@@ -1,4 +1,5 @@
 """통제 상태 판정 규칙(NFR-E05 · NFR-D04). 출처별 마지막 성공값으로 코스 통제 상태를 정함."""
+
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -34,9 +35,7 @@ def decide_control_status(sources: list[ControlSource], now: datetime, stale_aft
     return ControlStatus.NOT_CONTROLLED
 
 
-def departure_block_reason(
-    sources: list[ControlSource], now: datetime, stale_after_hours: int
-) -> BlockReason | None:
+def departure_block_reason(sources: list[ControlSource], now: datetime, stale_after_hours: int) -> BlockReason | None:
     """출발 확인(S-2)의 막음 까닭을 정함. 막지 않으면 None.
 
     방법: 통제 중 → CONTROLLED, 한 번도 확인 못 한 출처 → CONTROL_UNVERIFIABLE,

@@ -1,4 +1,5 @@
 """쉼터 확인 기한 관리 서비스(NFR-D02 · AFR-CRSE-020): 재확인 목록, 재확인 등록, 일일 점검."""
+
 from __future__ import annotations
 
 from app.application.models.api import (
@@ -94,7 +95,9 @@ class ShelterCheckService:
             items=items,
         )
 
-    def recheck(self, operator: OperatorClaims, shelter_id: str, request: ShelterRecheckRequest) -> ShelterRecheckResponse:
+    def recheck(
+        self, operator: OperatorClaims, shelter_id: str, request: ShelterRecheckRequest
+    ) -> ShelterRecheckResponse:
         """쉼터를 재확인됨으로 바꾸고 관련 제보를 처리 완료로 표시함.
 
         예외: 쉼터 없음 SHELTER_NOT_FOUND(404), 사진 키가 저장소에 없으면 PHOTO_REQUIRED(422),
@@ -119,7 +122,9 @@ class ShelterCheckService:
             self._courses.update_shelter_check(
                 shelter_id, request.checked_date, availability, list(request.photo_keys), operator.operator_id
             )
-            resolved = self._reports.resolve(shelter_id, list(request.resolved_report_group_ids), operator.operator_id, now)
+            resolved = self._reports.resolve(
+                shelter_id, list(request.resolved_report_group_ids), operator.operator_id, now
+            )
             self._outbox.append(
                 new_event(
                     "CourseChanged",
@@ -133,8 +138,11 @@ class ShelterCheckService:
                     operator.operator_id,
                     "SHELTER_RECHECKED",
                     shelter_id,
-                    {"availability": availability.value, "resolved_report_count": resolved,
-                     "checked_date": request.checked_date.isoformat()},
+                    {
+                        "availability": availability.value,
+                        "resolved_report_count": resolved,
+                        "checked_date": request.checked_date.isoformat(),
+                    },
                     now,
                 )
             )
@@ -167,11 +175,14 @@ class ShelterCheckService:
                 self._outbox.append(
                     new_event(
                         "ShelterCheckMeasured",
-                        {"checked_on": today.isoformat(), "recent_check_ratio": result.recent_check_ratio,
-                         "overdue_count": len(overdue), "shelter_count": len(shelters)},
+                        {
+                            "checked_on": today.isoformat(),
+                            "recent_check_ratio": result.recent_check_ratio,
+                            "overdue_count": len(overdue),
+                            "shelter_count": len(shelters),
+                        },
                         OutboxChannel.SERVICE_EVENT,
                         now,
                     )
                 )
         return result
-

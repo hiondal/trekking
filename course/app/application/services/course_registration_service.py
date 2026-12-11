@@ -1,4 +1,5 @@
 """코스 등록 서비스(AFR-CRSE-010). 등록 검사 → 코스 모델 저장 → CourseChanged 적재 · 조작 기록."""
+
 from __future__ import annotations
 
 import uuid
@@ -111,13 +112,17 @@ class CourseRegistrationService:
             raise CourseError("DEPENDENCY_UNAVAILABLE", Messages.DEPENDENCY_UNAVAILABLE, 503) from exc
 
     @staticmethod
-    def _draft(request: CourseRegistrationRequest, gpx_error: str | None, missing: list[str], same: bool) -> RegistrationDraft:
+    def _draft(
+        request: CourseRegistrationRequest, gpx_error: str | None, missing: list[str], same: bool
+    ) -> RegistrationDraft:
         return RegistrationDraft(
             course_name=request.course_name,
             distinguishing_name=request.distinguishing_name,
             checked_by=request.checked_by,
             checked_date=request.checked_date,
-            segments=[SegmentDraft(s.order, s.standard_minutes, s.measured_by, s.measured_date) for s in request.segments],
+            segments=[
+                SegmentDraft(s.order, s.standard_minutes, s.measured_by, s.measured_date) for s in request.segments
+            ],
             shelters=[
                 ShelterDraft(
                     index=i,
@@ -253,7 +258,10 @@ class CourseRegistrationService:
         with self._uow.transaction():
             if self._regions.get_grid(request.region_code) is None:
                 raise CourseError(
-                    "INVALID_REQUEST", Messages.INVALID_REQUEST, 400, [{"field": "region_code", "reason": "UNKNOWN_REGION"}]
+                    "INVALID_REQUEST",
+                    Messages.INVALID_REQUEST,
+                    400,
+                    [{"field": "region_code", "reason": "UNKNOWN_REGION"}],
                 )
             same = self._courses.name_exists(request.course_name)
         deficiencies: list[Deficiency] = validate_registration(
@@ -270,9 +278,9 @@ class CourseRegistrationService:
                 "COURSE_VALIDATION_FAILED", Messages.VALIDATION_FAILED, 422, extra={"deficiencies": items}
             )
         course_id = str(uuid.uuid4())
-        course = self._build_course(request, parsed, policy, course_id)
         now = self._clock.now()
         with self._uow.transaction():
+            course = self._build_course(request, parsed, policy, course_id)
             self._courses.add(course)
             self._outbox.append(
                 new_event(

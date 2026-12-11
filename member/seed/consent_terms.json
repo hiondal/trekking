@@ -1,0 +1,10 @@
+[
+  {"consent_type": "PERSONAL_INFO", "version": "2026.12-v1", "title": "개인정보 수집 · 이용 동의",
+   "summary": "휴대폰 번호와 호칭을 부부 맞춤 안내와 문자 발송에만 씁니다. 탈퇴하면 지웁니다.", "document_url": null},
+  {"consent_type": "FITNESS_INFO", "version": "2026.12-v1", "title": "걷기 체력 정보 수집 · 이용 동의",
+   "summary": "연령대와 걸음 빠르기를 두 분에게 맞는 길 추천에만 씁니다. 병명 · 통증은 받지 않습니다.", "document_url": null},
+  {"consent_type": "OPTIONAL", "version": "2026.12-v1", "title": "선택 정보 이용 동의",
+   "summary": "더 알맞은 추천을 위한 선택 정보입니다. 동의하지 않아도 서비스를 쓸 수 있습니다.", "document_url": null},
+  {"consent_type": "LOCATION", "version": "2026.12-v1", "title": "위치 정보 이용 동의",
+   "summary": "걷는 동안 현재 위치로 쉼터 안내와 걸은 길 기록을 만듭니다. 언제든 철회할 수 있습니다.", "document_url": null}
+]

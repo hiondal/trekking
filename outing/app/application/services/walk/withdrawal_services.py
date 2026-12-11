@@ -70,8 +70,11 @@ class LocationWithdrawalService:
         batch = self.config.get_snapshot([ck.LOCATION_DELETE_BATCH_SIZE]).int_value(ck.LOCATION_DELETE_BATCH_SIZE)
         deleted = self.location_store.delete_by_person(person_id, batch)
         with self.uow.transaction():
-            self.audit.append(LocationAuditEntry(now, person_id, AuditKind.DESTROYED, None,
-                                                 {**detail, "deleted_points": deleted}, True))
+            self.audit.append(
+                LocationAuditEntry(
+                    now, person_id, AuditKind.DESTROYED, None, {**detail, "deleted_points": deleted}, True
+                )
+            )
         return deleted
 
 
@@ -158,8 +161,15 @@ class AdminLocationService:
         outing_id = str(request.outing_id) if request.outing_id else None
         with self.uow.transaction():
             self.admin_log.append(
-                AdminActionEntry(now, claims.operator_id, kind.value, request.rights_request_id,
-                                 request.person_id, outing_id, request.base_date)
+                AdminActionEntry(
+                    now,
+                    claims.operator_id,
+                    kind.value,
+                    request.rights_request_id,
+                    request.person_id,
+                    outing_id,
+                    request.base_date,
+                )
             )
         detail = {"rights_request_id": request.rights_request_id, "operator_id": claims.operator_id}
         count = 0
@@ -174,14 +184,25 @@ class AdminLocationService:
             count = self._disable_memory_map(person, outing_id or "", now, detail)
         else:
             count = self._bulk_delete(request.base_date or kst_date(now), now, detail)
-        return AdminLocationResult(request_type=kind.value, rights_request_id=request.rights_request_id,
-                                   processed_count=count, processed_at=now)
+        return AdminLocationResult(
+            request_type=kind.value,
+            rights_request_id=request.rights_request_id,
+            processed_count=count,
+            processed_at=now,
+        )
 
     @staticmethod
     def _validate(kind: AdminRequestType, request: AdminLocationRequest) -> None:
         """요청 종류별 필수 값 확인."""
-        if kind in (AdminRequestType.DELETE_LOCATION_HISTORY, AdminRequestType.WITHDRAW_LOCATION_CONSENT,
-                    AdminRequestType.DISABLE_MEMORY_MAP) and not request.person_id:
+        if (
+            kind
+            in (
+                AdminRequestType.DELETE_LOCATION_HISTORY,
+                AdminRequestType.WITHDRAW_LOCATION_CONSENT,
+                AdminRequestType.DISABLE_MEMORY_MAP,
+            )
+            and not request.person_id
+        ):
             raise invalid("person_id", "required")
         if kind == AdminRequestType.DISABLE_MEMORY_MAP and request.outing_id is None:
             raise invalid("outing_id", "required")
@@ -197,8 +218,11 @@ class AdminLocationService:
                 raise OutingError("OUTING_NOT_FOUND", "나들이를 찾을 수 없어요", 404)
             p.memory_map_consented_at = None
             self.outings.save(outing)
-            self.audit.append(LocationAuditEntry(now, person_id, AuditKind.LOCATION_CONSENT, outing_id,
-                                                 {**detail, "memory_map": False}))
+            self.audit.append(
+                LocationAuditEntry(
+                    now, person_id, AuditKind.LOCATION_CONSENT, outing_id, {**detail, "memory_map": False}
+                )
+            )
         days = self.config.get_snapshot([ck.LOCATION_RETENTION_DAYS]).int_value(ck.LOCATION_RETENTION_DAYS)
         base = outing.ended_at or outing.started_at or outing.requested_at
         return self.location_store.set_expiry(outing_id, person_id, expires_on(base, days))
@@ -228,8 +252,15 @@ def purge_expired_points(
             deleted = location_store.delete_expired(person_id, outing_id, before, batch)
             total += deleted
             with uow.transaction():
-                audit.append(LocationAuditEntry(now, person_id, AuditKind.DESTROYED, outing_id,
-                                                {**detail, "deleted_points": deleted, "before": before.isoformat()}))
+                audit.append(
+                    LocationAuditEntry(
+                        now,
+                        person_id,
+                        AuditKind.DESTROYED,
+                        outing_id,
+                        {**detail, "deleted_points": deleted, "before": before.isoformat()},
+                    )
+                )
 
 
 @dataclass
@@ -248,7 +279,10 @@ class LocationNightlyService:
         now = self.clock.now()
         snap = self.config.get_snapshot([ck.WORKER_BATCH_SIZE, ck.LOCATION_PARTITION_MONTHS_AHEAD])
         finalized = self.retention.finalize_recent(now, snap.int_value(ck.WORKER_BATCH_SIZE))
-        deleted = purge_expired_points(self.uow, self.location_store, self.audit, self.config, kst_date(now), now,
-                                       {"job": "nightly"})
-        created = self.location_store.ensure_partitions(snap.int_value(ck.LOCATION_PARTITION_MONTHS_AHEAD), kst_date(now))
+        deleted = purge_expired_points(
+            self.uow, self.location_store, self.audit, self.config, kst_date(now), now, {"job": "nightly"}
+        )
+        created = self.location_store.ensure_partitions(
+            snap.int_value(ck.LOCATION_PARTITION_MONTHS_AHEAD), kst_date(now)
+        )
         return {"finalized": finalized, "deleted": deleted, "partitions_created": len(created)}

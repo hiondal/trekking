@@ -1,0 +1,55 @@
+# 시험용 가상 원본 목록(실존 길 이름 · 실제 수치 없음). 코스 번호는 시험용 UUID
+- file: course/virtual-course-a.json
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 문서(시험용)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "11111111-1111-4111-8111-111111111111"
+  route_key: "VR1"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: course/virtual-course-b.json
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 문서(시험용)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "22222222-2222-4222-8222-222222222222"
+  route_key: "VR1"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: route/virtual-route-vr1.json
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 문서(시험용)"
+  doc_type: route_intro
+  access_level: public
+  route_key: "VR1"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: safety/virtual-safety.md
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 안전 수칙(시험용)"
+  doc_type: safety_guide
+  access_level: public
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: operator/virtual-note-a.md
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 운영 메모(시험용)"
+  doc_type: operator_note
+  access_level: internal
+  course_id: "11111111-1111-4111-8111-111111111111"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: safety/virtual-card-type4.md
+  acquisition: synthetic
+  license: KOGL-Type4
+  attribution: "가상 4유형 문서(시험용)"
+  doc_type: safety_guide
+  access_level: public
+  version: "synthetic-1"
+  effective_date: 2026-12-11

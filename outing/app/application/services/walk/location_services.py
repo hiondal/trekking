@@ -62,7 +62,9 @@ class LocationIngestService:
 
     queue: LocationQueuePort
 
-    def submit(self, claims: ParentClaims, outing_id: str, request: LocationBatchRequest) -> LocationBatchAcceptedResponse:
+    def submit(
+        self, claims: ParentClaims, outing_id: str, request: LocationBatchRequest
+    ) -> LocationBatchAcceptedResponse:
         """대기열 적재 뒤 접수 번호 반환. 대기열 실패면 503(휴대폰이 다시 보냄)."""
         body: dict[str, Any] = {
             "outing_id": outing_id,
@@ -134,12 +136,18 @@ class SeparationCorrectionService:
                 "lng": pacer_point.lng,
                 "measured_at": iso(pacer_point.recorded_at),
             }
-            for record in push_to(outing, [partner.person_id], NotificationType.POSITION_CORRECTED, now,
-                                  silent=True, data=data):
+            for record in push_to(
+                outing, [partner.person_id], NotificationType.POSITION_CORRECTED, now, silent=True, data=data
+            ):
                 self.outbox.append(record)
             self.audit.append(
-                LocationAuditEntry(now, pacer.person_id, AuditKind.PROVIDED_TO_PARTNER, outing_id,
-                                   {"recipient": partner.person_id, "distance_meters": round(decision.distance_meters or 0)})
+                LocationAuditEntry(
+                    now,
+                    pacer.person_id,
+                    AuditKind.PROVIDED_TO_PARTNER,
+                    outing_id,
+                    {"recipient": partner.person_id, "distance_meters": round(decision.distance_meters or 0)},
+                )
             )
             outing.last_correction_at = now
             self.outings.save(outing)
@@ -254,7 +262,9 @@ class LocationRetentionService:
             days = snap.int_value(
                 ck.LOCATION_MEMORY_MAP_RETENTION_DAYS if p.memory_map_consented_at else ck.LOCATION_RETENTION_DAYS
             )
-            changed += self.location_store.extend_expiry(outing.outing_id, p.person_id, expires_on(outing.ended_at, days))
+            changed += self.location_store.extend_expiry(
+                outing.outing_id, p.person_id, expires_on(outing.ended_at, days)
+            )
         return changed
 
     def finalize_recent(self, now: datetime, limit: int) -> int:
@@ -335,5 +345,6 @@ class MemoryMapConsentService:
         )
         until: date = expires_on(outing.ended_at, days)
         self.location_store.extend_expiry(outing_id, claims.person_id, until)
-        return MemoryMapEnableResponse(outing_id=outing_id, retention_until=until, message="1년 동안 추억 지도를 남겨요")
-
+        return MemoryMapEnableResponse(
+            outing_id=outing_id, retention_until=until, message="1년 동안 추억 지도를 남겨요"
+        )

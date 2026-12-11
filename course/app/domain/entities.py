@@ -1,4 +1,5 @@
 """코스 서비스 도메인 엔티티 · 값 객체. 외부 기술 의존 없음(표준 라이브러리만)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

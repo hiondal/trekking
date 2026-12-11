@@ -1,4 +1,5 @@
 """통제 정보 서비스(AFR-CRSE-030 · NFR-D04): 운영자 수기 확인, 운영자 통제 현황, 정기 갱신."""
+
 from __future__ import annotations
 
 import logging
@@ -104,7 +105,11 @@ class ControlService:
                     [{"field": "source_type", "reason": "SOURCE_NOT_IN_COURSE"}],
                 )
             self._courses.add_manual_check(
-                course_id, request.source_type, request.is_controlled, request.checked_at, request.official_notice_url,
+                course_id,
+                request.source_type,
+                request.is_controlled,
+                request.checked_at,
+                request.official_notice_url,
                 operator.operator_id,
             )
             updated = replace(target, is_controlled=request.is_controlled, last_success_at=request.checked_at)
@@ -182,7 +187,9 @@ class ControlService:
             )
             for c in ordered
         ]
-        return ControlStatusOverviewResponse(sources=sources, courses=items, stale_after_hours=stale_hours, checked_at=now)
+        return ControlStatusOverviewResponse(
+            sources=sources, courses=items, stale_after_hours=stale_hours, checked_at=now
+        )
 
     def _refresh_public_trails(self, policy: CoursePolicy) -> int:
         """설정 public_trail_queries(지역 → 검색어)로 공공 코스 정보를 갱신함. 실패한 검색은 건너뜀."""
@@ -218,7 +225,9 @@ class ControlService:
                 continue
             stype = feed.source_type()
             targets = [
-                (c, s) for c in courses for s in c.control_sources
+                (c, s)
+                for c in courses
+                for s in c.control_sources
                 if s.source_type == stype and s.check_method == CheckMethod.AUTO
             ]
             refs = sorted({s.source_ref for _, s in targets if s.source_ref})

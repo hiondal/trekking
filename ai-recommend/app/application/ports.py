@@ -1,4 +1,4 @@
-"""AI 추천 서비스 포트(인터페이스). 쓰는 쪽(application)이 소유하고 infrastructure가 구현함."""
+"""AI 추천 서비스 포트(인터페이스). 쓰는 쪽(application)이 소유하고 바깥 어댑터가 구현함."""
 from abc import abstractmethod
 from contextlib import AbstractContextManager
 from datetime import datetime

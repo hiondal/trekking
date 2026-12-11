@@ -1,4 +1,5 @@
 """예정 코스(담은 길) 서비스(UFR-CRSE-060). 부부 단위로 담고 가까운 날 순으로 보여 줌."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -85,8 +86,9 @@ class SavedCourseService:
                     keys[item.course_id] = None
                     continue
                 season = policy.season(item.planned_date or today)
-                keys[item.course_id] = SentenceKey(course.course_id, snap.weather_band, policy.stage_of(condition.level),
-                                                   season)
+                keys[item.course_id] = SentenceKey(
+                    course.course_id, snap.weather_band, policy.stage_of(condition.level), season
+                )
             sentences = load_sentences(self._views, list(keys.values()))
         items = []
         for item in saved:

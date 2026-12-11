@@ -56,10 +56,21 @@ class PointAccrualService:
         snap = self.config.get_snapshot([REASON_POINT_KEYS[reason], ck.POINT_OUTING_CAP])
         now = self.clock.now()
         self.points.lock_summary(couple_id, now)
-        decision = decide_points(self.points.earned_in_outing(outing_id), snap.int_value(REASON_POINT_KEYS[reason]),
-                                 snap.int_value(ck.POINT_OUTING_CAP))
-        entry = PointEntry(new_id(), couple_id, outing_id, reason, unique_key(outing_id, reason, rest_id),
-                           decision.points, decision.capped, now)
+        decision = decide_points(
+            self.points.earned_in_outing(outing_id),
+            snap.int_value(REASON_POINT_KEYS[reason]),
+            snap.int_value(ck.POINT_OUTING_CAP),
+        )
+        entry = PointEntry(
+            new_id(),
+            couple_id,
+            outing_id,
+            reason,
+            unique_key(outing_id, reason, rest_id),
+            decision.points,
+            decision.capped,
+            now,
+        )
         return decision.points if self.points.add_entry(entry) else None
 
     def handle_posted(self, event: dict[str, Any], processed: ProcessedEventPort, uow: UnitOfWorkPort) -> bool:
@@ -95,8 +106,17 @@ class CheerSendService:
             pending = self.cheers.count_pending(claims.couple_id, request.recipient_parent_id)
             if not within_pending_limit(pending, limit):
                 raise OutingError("CHEER_LIMIT_EXCEEDED", "기다리는 응원이 많아요. 다음 나들이 뒤에 보내 주세요", 409)
-            cheer = Cheer(new_id(), str(request.request_id), claims.couple_id, claims.child_id, request.sender_title,
-                          request.recipient_parent_id, request.preset_phrase_id, request.message, CheerStatus.PENDING)
+            cheer = Cheer(
+                new_id(),
+                str(request.request_id),
+                claims.couple_id,
+                claims.child_id,
+                request.sender_title,
+                request.recipient_parent_id,
+                request.preset_phrase_id,
+                request.message,
+                CheerStatus.PENDING,
+            )
             self.cheers.add(cheer)
         return 201, CheerSendResponse(cheer_id=cheer.cheer_id, message="다음 쉼에서 응원이 열려요")
 
@@ -141,8 +161,9 @@ class CheerOpenService:
             rest_id = str(event["rest_id"])
             points = self.accrual.accrue(outing.couple_id, outing.outing_id, PointReason.CHILD_CHEER, rest_id) or 0
             self.cheers.mark_opened(cheer.cheer_id, outing.outing_id, rest_id, now, points)
-            for record in push_to(outing, [person_id], NotificationType.REST_CHEER_OPENED, now,
-                                  data={"rest_id": rest_id}):
+            for record in push_to(
+                outing, [person_id], NotificationType.REST_CHEER_OPENED, now, data={"rest_id": rest_id}
+            ):
                 self.outbox.append(record)
             return
 
@@ -165,13 +186,16 @@ class CheerQueryService:
         if cheer is None or cheer.opened_outing_id != outing_id:
             return RestCheerResponse(rest_id=rest_id, cheer=None, message="이번 쉼에는 열린 응원이 없어요")
         phrases = dict(self.config.get_snapshot([ck.CHEER_PRESET_PHRASES]).value(ck.CHEER_PRESET_PHRASES))
-        return RestCheerResponse(rest_id=rest_id, cheer=CheerItem(sender_title=cheer.sender_title,
-                                                                  message=cheer_text(cheer, phrases),
-                                                                  points=cheer.points))
+        return RestCheerResponse(
+            rest_id=rest_id,
+            cheer=CheerItem(sender_title=cheer.sender_title, message=cheer_text(cheer, phrases), points=cheer.points),
+        )
 
     def history(self, claims: ParentClaims, page: int, size: int) -> PointHistoryResponse:
         """포인트 이력(쪽 번호 0부터)."""
         rows = self.points.history(claims.couple_id, page * size, size + 1)
-        items = [PointHistoryItem(earned_at=r.earned_at, reason=r.reason.value, points=r.points)  # type: ignore[arg-type]
-                 for r in rows[:size]]
+        items = [
+            PointHistoryItem(earned_at=r.earned_at, reason=r.reason.value, points=r.points)  # type: ignore[arg-type]
+            for r in rows[:size]
+        ]
         return PointHistoryResponse(page=page, size=size, has_next=len(rows) > size, items=items)

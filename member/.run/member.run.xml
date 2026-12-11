@@ -2,7 +2,7 @@
   <configuration default="false" name="member" type="PythonConfigurationType" factoryName="Python">
     <module name="member" />
     <option name="PARENT_ENVS" value="true" />
-    <!-- 비밀 값(DB_PASSWORD · 서명 키 · API 키 등)은 넣지 않음: 설정 로더가 루트 .env와 member/.env에서 읽음 -->
+    <!-- 비밀 값(DB_PASSWORD · MEMBER_TOKEN_PRIVATE_KEY/PUBLIC_KEY · FIELD_ENCRYPTION_KEY · SEARCH_HASH_KEY · NCP_* 등)은 넣지 않음: 설정 로더가 루트 .env와 member/.env에서 읽음 -->
     <envs>
       <env name="PYTHONUNBUFFERED" value="1" />
       <env name="SERVER_PORT" value="8081" />
@@ -13,18 +13,36 @@
       <env name="LOG_LEVEL" value="INFO" />
       <env name="CONFIG_CACHE_TTL_SECONDS" value="60" />
       <env name="DB_HOST" value="localhost" />
-      <env name="DB_PORT" value="3306" />
+      <env name="DB_PORT" value="3308" />
       <env name="AWS_REGION" value="ap-northeast-2" />
-      <env name="AWS_ENDPOINT_URL" value="http://localhost:5000" />
+      <env name="AWS_ENDPOINT_URL" value="http://127.0.0.1:5000" />
       <env name="EVENT_TOPIC_ARN" value="arn:aws:sns:ap-northeast-2:123456789012:trekking-events" />
       <env name="DB_NAME" value="member_db" />
       <env name="DB_USER" value="member_app" />
       <env name="DB_MIGRATION_USER" value="member_migrator" />
       <env name="CORS_ALLOWED_ORIGINS" value="http://localhost:3000" />
-      <env name="SUBSCRIPTION_QUEUE_URL" value="http://localhost:5000/123456789012/member-sub" />
+      <env name="SUBSCRIPTION_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/member-sub" />
       <env name="SMS_MODE" value="fake" />
       <env name="OPERATOR_LOCAL_LOGIN_ENABLED" value="true" />
       <env name="OPERATOR_SEED_FILE" value="seed/operators.json" />
+      <env name="MEMBER_TOKEN_ISSUER" value="member-service" />
+      <env name="MEMBER_TOKEN_KEY_ID" value="member-local-1" />
+      <env name="SERVICE_TOKEN_AUDIENCE" value="member" />
+      <env name="INTERNAL_ALLOWED_CALLERS" value="course-service,outing-service,ai-recommend-service" />
+      <env name="FIELD_ENCRYPTION_KEY_VERSION" value="1" />
+      <env name="SECRET_HASH_COST" value="14" />
+      <env name="SMS_FAKE_OUTBOX_FILE" value="$PROJECT_DIR$/.temp/member/sms-outbox.jsonl" />
+      <env name="SMS_TIMEOUT_SECONDS" value="3" />
+      <env name="SMS_RETRY_ATTEMPTS" value="3" />
+      <env name="SMS_BREAKER_FAILURE_THRESHOLD" value="5" />
+      <env name="SMS_BREAKER_OPEN_SECONDS" value="30" />
+      <env name="RELAY_INTERVAL_SECONDS" value="2" />
+      <env name="CONSUMER_WAIT_SECONDS" value="10" />
+      <env name="CONSUMER_MAX_MESSAGES" value="10" />
+      <env name="CLEANUP_RUN_HOUR_LOCAL" value="3" />
+      <!-- 로컬 moto 가짜 AWS 키(비밀 아님). 운영은 IRSA -->
+      <env name="AWS_ACCESS_KEY_ID" value="test" />
+      <env name="AWS_SECRET_ACCESS_KEY" value="test" />
     </envs>
     <option name="SDK_HOME" value="" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/member" />

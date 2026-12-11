@@ -2,6 +2,7 @@
 
 NOAA(미국 해양대기청) 태양 위치 근사식으로 계산함. 오차 약 1 ~ 2분이며 휴대폰 안내 용도로 충분함.
 """
+
 from __future__ import annotations
 
 import math

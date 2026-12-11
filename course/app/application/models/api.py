@@ -1,4 +1,5 @@
 """코스 API 요청 · 응답 DTO(course-service-api.yaml 스키마와 같은 이름 · 같은 칸)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime

@@ -1,4 +1,5 @@
 """표현 계층 헬스체크 테스트."""
+
 from fastapi.testclient import TestClient
 
 from app.application.models import ApiConfig
@@ -15,7 +16,10 @@ def test_health_returns_up_without_backing_services():
     app = create_app(FakeService(), ApiConfig())
     response = TestClient(app).get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "UP"}
+    body = response.json()
+    assert body["status"] == "UP"
+    assert body["service"] == "course"
+    assert response.headers["X-Request-Id"]
 
 
 def test_cors_origins_are_split_from_environment(monkeypatch):

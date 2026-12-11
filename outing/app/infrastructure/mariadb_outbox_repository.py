@@ -30,8 +30,14 @@ class MariaDbOutboxRepository(OutboxPort, NotificationFeedPort):
                     "INSERT INTO outbox (event_id, event_type, schema_version, occurred_at, channel, payload, status) "
                     "VALUES (:e, :t, :v, :o, :c, :p, 'PENDING')"
                 ),
-                {"e": record.event_id, "t": record.event_type, "v": record.schema_version,
-                 "o": to_db(record.occurred_at), "c": record.channel.value, "p": json_dump(record.payload)},
+                {
+                    "e": record.event_id,
+                    "t": record.event_type,
+                    "v": record.schema_version,
+                    "o": to_db(record.occurred_at),
+                    "c": record.channel.value,
+                    "p": json_dump(record.payload),
+                },
             )
 
     def fetch_pending(self, channel: OutboxChannel, limit: int) -> list[OutboxRecord]:
@@ -46,8 +52,16 @@ class MariaDbOutboxRepository(OutboxPort, NotificationFeedPort):
                 {"c": channel.value, "limit": limit},
             ).fetchall()
         return [
-            OutboxRecord(r[0], r[1], OutboxChannel(r[4]), from_db_required(r[3]), dict(json_load(r[5]) or {}),
-                         int(r[2]), OutboxStatus(r[6]), int(r[7]))
+            OutboxRecord(
+                r[0],
+                r[1],
+                OutboxChannel(r[4]),
+                from_db_required(r[3]),
+                dict(json_load(r[5]) or {}),
+                int(r[2]),
+                OutboxStatus(r[6]),
+                int(r[7]),
+            )
             for r in rows
         ]
 
@@ -103,7 +117,9 @@ class MariaDbOutboxRepository(OutboxPort, NotificationFeedPort):
         stmt = text(sql).bindparams(bindparam("types", expanding=True))
         with self._uow.connection() as conn:
             rows = conn.execute(stmt, params).fetchall()
-        return [{"event_id": r[0], "occurred_at": from_db_required(r[1]), "payload": json_load(r[2]) or {}} for r in rows]
+        return [
+            {"event_id": r[0], "occurred_at": from_db_required(r[1]), "payload": json_load(r[2]) or {}} for r in rows
+        ]
 
     def record_receipt(self, notification_id: str, person_id: str, received_at: datetime) -> bool:
         """받은 시각 기록."""

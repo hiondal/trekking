@@ -2,7 +2,7 @@
 import hashlib
 
 from app.domain.entities import SEASON_LABELS, WEATHER_LABELS, RagQuery, RetrievedChunk, SentenceMaterial
-from app.domain.enums import DocType
+from app.domain.enums import DocType, Season, WeatherBand
 
 COMMON_SCOPE = "common"  # 모든 코스가 함께 쓰는 공통 안전 안내 범위 키
 
@@ -58,11 +58,17 @@ def is_chunk_allowed(metadata: dict[str, str | int | float | bool], role: str, s
     return metadata.get("scope_key") in scope_keys
 
 
+def query_text(season: Season, weather_band: WeatherBand, emphasis: list[str]) -> str:
+    """조회문 '{계절} {날씨 구간} 걷기 {앞세울 낱말} 쉬어 가기 좋은 길'(같은 입력이면 같은 글)."""
+    words = " ".join(emphasis)
+    text = f"{SEASON_LABELS[season]} {WEATHER_LABELS[weather_band]} 걷기 {words} 쉬어 가기 좋은 길"
+    return " ".join(text.split())
+
+
 def build_query(material: SentenceMaterial, course_id: str) -> RagQuery:
-    """조회문 '{계절} {날씨 구간} 걷기 {앞세울 낱말} 쉬어 가기 좋은 길'을 만듦. 단계 · 부부 정보는 넣지 않음."""
-    words = " ".join(material.emphasis)
-    text = f"{SEASON_LABELS[material.season]} {WEATHER_LABELS[material.weather_band]} 걷기 {words} 쉬어 가기 좋은 길"
-    return RagQuery(course_id=course_id, text=" ".join(text.split()))
+    """조합 재료로 조회문을 만듦. 단계 · 부부 정보는 넣지 않음."""
+    return RagQuery(course_id=course_id, text=query_text(material.season, material.weather_band,
+                                                         list(material.emphasis)))
 
 
 def _normalize(hits: list[RetrievedChunk]) -> dict[str, float]:

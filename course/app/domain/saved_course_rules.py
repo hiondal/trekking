@@ -1,4 +1,5 @@
 """담은 코스 규칙(UFR-CRSE-060). 가까운 날 순 정렬과 통제 변경 알림 판정."""
+
 from __future__ import annotations
 
 from datetime import date, datetime

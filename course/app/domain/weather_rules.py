@@ -1,4 +1,5 @@
 """날씨 구간 · 계절 · 저장값 유효 판정 규칙(UFR-CRSE-040)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

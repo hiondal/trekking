@@ -1,4 +1,5 @@
 """출발 가능 여부 확인 서비스(S-2, 나들이 → 코스). 저장값만 읽음(바깥 호출 0회)."""
+
 from __future__ import annotations
 
 from app.application.models.api import DepartureCheckResponse, SourceCheckTime
@@ -23,7 +24,11 @@ class DepartureCheckService:
         config: ConfigPort,
     ):
         self._courses, self._weather_cache, self._uow, self._clock, self._config = (
-            courses, weather_cache, uow, clock, config
+            courses,
+            weather_cache,
+            uow,
+            clock,
+            config,
         )
 
     def check(self, course_id: str, phone_bundle_version: int) -> DepartureCheckResponse:

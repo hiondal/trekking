@@ -1,4 +1,5 @@
 """걷는 시간 · 쉼터 간격 계산 규칙(UFR-CRSE-030a · 050). 표준시간 × (1 + 약한 쪽 가중치)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

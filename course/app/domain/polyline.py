@@ -1,4 +1,5 @@
 """경로 선 인코딩 규칙(Encoded Polyline, 소수 5자리). 저장 · 상세 응답의 route_polyline 형식."""
+
 from __future__ import annotations
 
 from app.domain.entities import GeoPoint

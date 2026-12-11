@@ -30,13 +30,23 @@ def _outing(row: Any) -> Outing:
     """행 → 나들이."""
     m = row._mapping
     return Outing(
-        outing_id=m["outing_id"], couple_id=m["couple_id"], pseudonym_id=m["pseudonym_id"], course_id=m["course_id"],
-        course_name=m["course_name"], bundle_version=int(m["bundle_version"]), start_request_id=m["start_request_id"],
-        status=OutingStatus(m["status"]), pacesetter_person_id=m["pacesetter_person_id"],
-        departure_check=DepartureCheck(m["departure_check"]), weather_warning=bool(m["weather_warning"]),
-        config_version=int(m["config_version"]), policy=json_load(m["policy"]) or {},
-        requested_at=from_db_required(m["requested_at"]), started_at=from_db(m["started_at"]),
-        ended_at=from_db(m["ended_at"]), last_correction_at=from_db(m["last_correction_at"]),
+        outing_id=m["outing_id"],
+        couple_id=m["couple_id"],
+        pseudonym_id=m["pseudonym_id"],
+        course_id=m["course_id"],
+        course_name=m["course_name"],
+        bundle_version=int(m["bundle_version"]),
+        start_request_id=m["start_request_id"],
+        status=OutingStatus(m["status"]),
+        pacesetter_person_id=m["pacesetter_person_id"],
+        departure_check=DepartureCheck(m["departure_check"]),
+        weather_warning=bool(m["weather_warning"]),
+        config_version=int(m["config_version"]),
+        policy=json_load(m["policy"]) or {},
+        requested_at=from_db_required(m["requested_at"]),
+        started_at=from_db(m["started_at"]),
+        ended_at=from_db(m["ended_at"]),
+        last_correction_at=from_db(m["last_correction_at"]),
         starter_person_id=m["starter_person_id"],
     )
 
@@ -45,14 +55,21 @@ def _participant(row: Any) -> Participant:
     """행 → 참여자."""
     m = row._mapping
     return Participant(
-        outing_id=m["outing_id"], person_id=m["person_id"], status=ParticipantStatus(m["status"]),
+        outing_id=m["outing_id"],
+        person_id=m["person_id"],
+        status=ParticipantStatus(m["status"]),
         device_tokens=list(json_load(m["device_tokens"]) or []),
         child_visibility=dict(json_load(m["child_visibility"]) or {}),
-        location_consent_version=m["location_consent_version"], permissions_granted=bool(m["permissions_granted"]),
-        location_visible_to_partner=bool(m["location_visible_to_partner"]), ready_at=from_db(m["ready_at"]),
-        last_activity_at=from_db(m["last_activity_at"]), collection_stopped_at=from_db(m["collection_stopped_at"]),
-        consent_withdrawn_at=from_db(m["consent_withdrawn_at"]), finish_request_id=m["finish_request_id"],
-        finish_type=FinishType(m["finish_type"]) if m["finish_type"] else None, finished_at=from_db(m["finished_at"]),
+        location_consent_version=m["location_consent_version"],
+        permissions_granted=bool(m["permissions_granted"]),
+        location_visible_to_partner=bool(m["location_visible_to_partner"]),
+        ready_at=from_db(m["ready_at"]),
+        last_activity_at=from_db(m["last_activity_at"]),
+        collection_stopped_at=from_db(m["collection_stopped_at"]),
+        consent_withdrawn_at=from_db(m["consent_withdrawn_at"]),
+        finish_request_id=m["finish_request_id"],
+        finish_type=FinishType(m["finish_type"]) if m["finish_type"] else None,
+        finished_at=from_db(m["finished_at"]),
         measured=MeasuredRecord(m["measured_walked_minutes"], m["measured_distance_meters"], m["measured_rest_count"]),
         location_notice_seen=bool(m["location_notice_seen"]),
         memory_map_consented_at=from_db(m["memory_map_consented_at"]),
@@ -62,15 +79,25 @@ def _participant(row: Any) -> Participant:
 def _participant_params(p: Participant) -> dict[str, Any]:
     """참여자 → 묶음 값."""
     return {
-        "outing_id": p.outing_id, "person_id": p.person_id, "status": p.status.value,
-        "device_tokens": json_dump(p.device_tokens), "child_visibility": json_dump(p.child_visibility),
-        "location_consent_version": p.location_consent_version, "permissions_granted": p.permissions_granted,
-        "location_visible_to_partner": p.location_visible_to_partner, "ready_at": to_db(p.ready_at),
-        "last_activity_at": to_db(p.last_activity_at), "collection_stopped_at": to_db(p.collection_stopped_at),
-        "consent_withdrawn_at": to_db(p.consent_withdrawn_at), "finish_request_id": p.finish_request_id,
-        "finish_type": p.finish_type.value if p.finish_type else None, "finished_at": to_db(p.finished_at),
-        "measured_walked_minutes": p.measured.walked_minutes, "measured_distance_meters": p.measured.distance_meters,
-        "measured_rest_count": p.measured.rest_count, "location_notice_seen": p.location_notice_seen,
+        "outing_id": p.outing_id,
+        "person_id": p.person_id,
+        "status": p.status.value,
+        "device_tokens": json_dump(p.device_tokens),
+        "child_visibility": json_dump(p.child_visibility),
+        "location_consent_version": p.location_consent_version,
+        "permissions_granted": p.permissions_granted,
+        "location_visible_to_partner": p.location_visible_to_partner,
+        "ready_at": to_db(p.ready_at),
+        "last_activity_at": to_db(p.last_activity_at),
+        "collection_stopped_at": to_db(p.collection_stopped_at),
+        "consent_withdrawn_at": to_db(p.consent_withdrawn_at),
+        "finish_request_id": p.finish_request_id,
+        "finish_type": p.finish_type.value if p.finish_type else None,
+        "finished_at": to_db(p.finished_at),
+        "measured_walked_minutes": p.measured.walked_minutes,
+        "measured_distance_meters": p.measured.distance_meters,
+        "measured_rest_count": p.measured.rest_count,
+        "location_notice_seen": p.location_notice_seen,
         "memory_map_consented_at": to_db(p.memory_map_consented_at),
     }
 
@@ -118,7 +145,8 @@ class MariaDbOutingRepository(OutingRepositoryPort):
             conn.execute(
                 text(
                     f"INSERT INTO outing ({OUTING_COLUMNS}) VALUES (:outing_id, :couple_id, :pseudonym_id, :course_id, "
-                    ":course_name, :bundle_version, :start_request_id, :status, :pacesetter_person_id, :departure_check, "
+                    ":course_name, :bundle_version, :start_request_id, :status, :pacesetter_person_id, "
+                    ":departure_check, "
                     ":weather_warning, :config_version, :policy, :requested_at, :started_at, :ended_at, "
                     ":last_correction_at, :starter_person_id)"
                 ),
@@ -127,15 +155,22 @@ class MariaDbOutingRepository(OutingRepositoryPort):
             for p in outing.participants:
                 conn.execute(
                     text(
-                        "INSERT INTO outing_participant (outing_id, person_id, status, device_tokens, child_visibility, "
+                        "INSERT INTO outing_participant (outing_id, person_id, status, device_tokens, "
+                        "child_visibility, "
+                        ""
                         "location_consent_version, permissions_granted, location_visible_to_partner, ready_at, "
-                        "last_activity_at, collection_stopped_at, consent_withdrawn_at, finish_request_id, finish_type, "
+                        "last_activity_at, collection_stopped_at, consent_withdrawn_at, finish_request_id, "
+                        "finish_type, "
+                        ""
                         "finished_at, measured_walked_minutes, measured_distance_meters, measured_rest_count, "
                         "location_notice_seen, memory_map_consented_at) VALUES (:outing_id, :person_id, :status, "
                         ":device_tokens, :child_visibility, :location_consent_version, :permissions_granted, "
                         ":location_visible_to_partner, :ready_at, :last_activity_at, :collection_stopped_at, "
-                        ":consent_withdrawn_at, :finish_request_id, :finish_type, :finished_at, :measured_walked_minutes, "
-                        ":measured_distance_meters, :measured_rest_count, :location_notice_seen, :memory_map_consented_at)"
+                        ":consent_withdrawn_at, :finish_request_id, :finish_type, :finished_at, "
+                        ":measured_walked_minutes, "
+                        ""
+                        ":measured_distance_meters, :measured_rest_count, :location_notice_seen, "
+                        ":memory_map_consented_at)"
                     ),
                     _participant_params(p),
                 )
@@ -144,14 +179,24 @@ class MariaDbOutingRepository(OutingRepositoryPort):
     def _outing_params(outing: Outing) -> dict[str, Any]:
         """나들이 → 묶음 값."""
         return {
-            "outing_id": outing.outing_id, "couple_id": outing.couple_id, "pseudonym_id": outing.pseudonym_id,
-            "course_id": outing.course_id, "course_name": outing.course_name, "bundle_version": outing.bundle_version,
-            "start_request_id": outing.start_request_id, "status": outing.status.value,
-            "pacesetter_person_id": outing.pacesetter_person_id, "departure_check": outing.departure_check.value,
-            "weather_warning": outing.weather_warning, "config_version": outing.config_version,
-            "policy": json_dump(outing.policy), "requested_at": to_db(outing.requested_at),
-            "started_at": to_db(outing.started_at), "ended_at": to_db(outing.ended_at),
-            "last_correction_at": to_db(outing.last_correction_at), "starter_person_id": outing.starter_person_id,
+            "outing_id": outing.outing_id,
+            "couple_id": outing.couple_id,
+            "pseudonym_id": outing.pseudonym_id,
+            "course_id": outing.course_id,
+            "course_name": outing.course_name,
+            "bundle_version": outing.bundle_version,
+            "start_request_id": outing.start_request_id,
+            "status": outing.status.value,
+            "pacesetter_person_id": outing.pacesetter_person_id,
+            "departure_check": outing.departure_check.value,
+            "weather_warning": outing.weather_warning,
+            "config_version": outing.config_version,
+            "policy": json_dump(outing.policy),
+            "requested_at": to_db(outing.requested_at),
+            "started_at": to_db(outing.started_at),
+            "ended_at": to_db(outing.ended_at),
+            "last_correction_at": to_db(outing.last_correction_at),
+            "starter_person_id": outing.starter_person_id,
         }
 
     def save(self, outing: Outing) -> None:
@@ -247,8 +292,10 @@ class MariaDbOutingRepository(OutingRepositoryPort):
         """기준 뒤 닫힌 나들이."""
         with self._uow.connection() as conn:
             return self._load(
-                conn, "status IN ('ENDED', 'STOPPED') AND ended_at >= :since ORDER BY ended_at LIMIT :limit",
-                {"since": to_db(since), "limit": limit}, False,
+                conn,
+                "status IN ('ENDED', 'STOPPED') AND ended_at >= :since ORDER BY ended_at LIMIT :limit",
+                {"since": to_db(since), "limit": limit},
+                False,
             )
 
     def pauses(self, outing_id: str, person_id: str) -> list[PauseWindow]:
@@ -303,8 +350,13 @@ class MariaDbOutingRepository(OutingRepositoryPort):
                     "INSERT IGNORE INTO outing_rest (rest_id, outing_id, person_id, rest_stop_id, started_at) "
                     "VALUES (:r, :o, :p, :s, :t)"
                 ),
-                {"r": rest.rest_id, "o": rest.outing_id, "p": rest.person_id, "s": rest.rest_stop_id,
-                 "t": to_db(rest.started_at)},
+                {
+                    "r": rest.rest_id,
+                    "o": rest.outing_id,
+                    "p": rest.person_id,
+                    "s": rest.rest_stop_id,
+                    "t": to_db(rest.started_at),
+                },
             )
         return result.rowcount > 0
 
@@ -347,10 +399,15 @@ class MariaDbOutingRepository(OutingRepositoryPort):
             try:
                 conn.execute(
                     text(
-                        "INSERT INTO rest_signal (signal_id, outing_id, pressed_at, recorded_at) VALUES (:s, :o, :p, :r)"
+                        "INSERT INTO rest_signal (signal_id, outing_id, pressed_at, recorded_at) VALUES (:s, :o, :p, "
+                        ":r)"
                     ),
-                    {"s": signal.signal_id, "o": signal.outing_id, "p": to_db(signal.pressed_at),
-                     "r": to_db(signal.recorded_at)},
+                    {
+                        "s": signal.signal_id,
+                        "o": signal.outing_id,
+                        "p": to_db(signal.pressed_at),
+                        "r": to_db(signal.recorded_at),
+                    },
                 )
             except IntegrityError:
                 return

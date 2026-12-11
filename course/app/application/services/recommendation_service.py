@@ -1,4 +1,5 @@
 """메인 추천 조회 서비스(UFR-CRSE-010 · 020 · 030a · 030b · 040). AI 추천 서비스 · LLM 호출 0회."""
+
 from __future__ import annotations
 
 import logging
@@ -49,9 +50,7 @@ def resolve_condition(
     인자: default_region이 True면 S-1 실패 때 설정 default_region_code를 씀(메인 기본 추천).
     """
     try:
-        found: WalkingCondition = member.get_walking_condition(
-            couple_id, float(policy.value("member_timeout_seconds"))
-        )
+        found: WalkingCondition = member.get_walking_condition(couple_id, float(policy.value("member_timeout_seconds")))
     except DependencyUnavailableError as exc:
         logger.warning("S-1 실패, 기본 조건 사용: %s", exc)
         region = str(policy.value("default_region_code")) if default_region else None
@@ -107,7 +106,11 @@ class RecommendationService:
         )
 
     def _view_order(
-        self, view: RecommendationView | None, safe: dict[str, Course], current_version: int, now: datetime,
+        self,
+        view: RecommendationView | None,
+        safe: dict[str, Course],
+        current_version: int,
+        now: datetime,
         policy: CoursePolicy,
     ) -> tuple[list[tuple[Course, SentenceKey | None, SentenceType | None]] | None, FallbackReason | None]:
         """추천 사본이 쓸 만하면 사본 순서(안전 필터 통과 코스만), 아니면 (None, 대체 까닭)."""
@@ -135,7 +138,9 @@ class RecommendationService:
         condition = resolve_condition(self._member, claims.couple_id, policy, default_region=True)
         if condition.region_code is None:
             return RecommendationResponse(
-                status="REGION_REQUIRED", is_default_recommendation=condition.is_default, message=Messages.REGION_REQUIRED
+                status="REGION_REQUIRED",
+                is_default_recommendation=condition.is_default,
+                message=Messages.REGION_REQUIRED,
             )
         region = condition.region_code
         now = self._clock.now()
@@ -163,8 +168,9 @@ class RecommendationService:
         if ordered is None:
             ordered = [
                 (c, sentence_key_for(c, resolution.snapshot, condition.level, policy, now), None)
-                for c in rule_order(list(safe.values()), condition.level, policy.safety.fitness_weights,
-                                    policy.safety.slope_rank)
+                for c in rule_order(
+                    list(safe.values()), condition.level, policy.safety.fitness_weights, policy.safety.slope_rank
+                )
             ]
             source = OrderSource.RULE_FALLBACK
         else:
@@ -189,7 +195,12 @@ class RecommendationService:
                     )
                 )
                 measured.append(
-                    {"rank": rank, "course_id": course.course_id, "sentence_type": sentence_type.value, "reason": reason}
+                    {
+                        "rank": rank,
+                        "course_id": course.course_id,
+                        "sentence_type": sentence_type.value,
+                        "reason": reason,
+                    }
                 )
             payload = {
                 "pseudonym_id": condition.pseudonym_id,

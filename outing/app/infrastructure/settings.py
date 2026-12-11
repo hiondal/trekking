@@ -18,6 +18,7 @@ class ApiSettings(BaseSettings):
 
     cors_allowed_origins: str = ""  # CORS_ALLOWED_ORIGINS, 쉼표 구분 Origin 목록
     log_level: str = "INFO"  # LOG_LEVEL
+    auth_mode: str = "local_jwt"  # AUTH_MODE(local_jwt | gateway_claims)
 
 
 class ServerSettings(BaseSettings):

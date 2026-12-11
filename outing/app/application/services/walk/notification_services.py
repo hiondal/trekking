@@ -58,7 +58,9 @@ class NotificationFeedService:
     feed: NotificationFeedPort
     config: ConfigPort
 
-    def list(self, claims: ParentClaims, outing_id: str, after: str | None, limit: int) -> OutingNotificationListResponse:
+    def list(
+        self, claims: ParentClaims, outing_id: str, after: str | None, limit: int
+    ) -> OutingNotificationListResponse:
         """내게 온 알림을 오래된 순으로, 다음 쪽 표지와 조회 간격을 함께 반환."""
         outing = self.outings.get(outing_id)
         if outing is None or outing.couple_id != claims.couple_id or outing.participant(claims.person_id) is None:
@@ -82,8 +84,9 @@ class NotificationFeedService:
         poll = self.config.get_snapshot([ck.NOTIFICATION_POLL_INTERVAL_SECONDS]).int_value(
             ck.NOTIFICATION_POLL_INTERVAL_SECONDS
         )
-        return OutingNotificationListResponse(items=items, next_cursor=next_cursor if (rows or has_more) else after,
-                                              poll_interval_seconds=poll)
+        return OutingNotificationListResponse(
+            items=items, next_cursor=next_cursor if (rows or has_more) else after, poll_interval_seconds=poll
+        )
 
     def receipt(self, claims: ParentClaims, notification_id: str, received_at: datetime) -> RecordedResponse:
         """알림 행에 받은 시각 기록."""
@@ -147,8 +150,10 @@ class PushDispatchService:
             notification_type=NotificationType.PARTNER_DEVICE_UNREACHABLE,
             message=render(NotificationType.PARTNER_DEVICE_UNREACHABLE),
             device_tokens=tuple(partner.device_tokens),
-            data={"message_key": NotificationType.PARTNER_DEVICE_UNREACHABLE.value,
-                  "original_notification_id": failed.notification_id,
-                  "original_type": failed.notification_type.value},
+            data={
+                "message_key": NotificationType.PARTNER_DEVICE_UNREACHABLE.value,
+                "original_notification_id": failed.notification_id,
+                "original_type": failed.notification_type.value,
+            },
         )
         self.outbox.append(push_job(fallback, now, PUSH_FALLBACK))

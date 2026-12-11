@@ -1,4 +1,5 @@
 """서비스 공통 도우미: 화면 문구, 아웃박스 사건 만들기, 통제 안내 · 문장 고르기."""
+
 from __future__ import annotations
 
 import uuid
@@ -85,7 +86,9 @@ def control_notice(course: Course, now: datetime, policy: CoursePolicy) -> Contr
         message = Messages.CONTROL_UNVERIFIABLE
     else:
         oldest = min(s.last_success_at for s in course.control_sources if s.last_success_at is not None)
-        message = Messages.CONTROL_NOT_CONTROLLED.format(time=oldest.astimezone(policy.local_tz).strftime("%m월 %d일 %H시"))
+        message = Messages.CONTROL_NOT_CONTROLLED.format(
+            time=oldest.astimezone(policy.local_tz).strftime("%m월 %d일 %H시")
+        )
     return ControlNotice(
         control_status=status,
         status_checked_at=course.control_status_checked_at,
@@ -99,7 +102,10 @@ def attributions(course: Course) -> list[DataAttribution]:
     """출처 · 공공누리 표시 목록."""
     return [
         DataAttribution(
-            kogl_type=lic.kogl_type, agency_name=lic.agency_name, dataset_name=lic.dataset_name, is_modified=lic.is_modified
+            kogl_type=lic.kogl_type,
+            agency_name=lic.agency_name,
+            dataset_name=lic.dataset_name,
+            is_modified=lic.is_modified,
         )
         for lic in course.licenses
     ]
@@ -108,7 +114,9 @@ def attributions(course: Course) -> list[DataAttribution]:
 def course_template(course: Course, policy: CoursePolicy) -> str:
     """코스의 확인된 수치로 문장 틀을 만듦."""
     stats = interval_stats(course)
-    return template_sentence(len(usable_shelters(course)), stats.average_minutes, int(policy.value("sentence_max_length")))
+    return template_sentence(
+        len(usable_shelters(course)), stats.average_minutes, int(policy.value("sentence_max_length"))
+    )
 
 
 def sentence_key_for(
@@ -146,9 +154,7 @@ def pick_sentence(
     return course_template(course, policy), SentenceType.TEMPLATE, "SENTENCE_MISSING"
 
 
-def load_sentences(
-    views: RecommendationViewPort, keys: list[SentenceKey | None]
-) -> dict[SentenceKey, ReasonSentence]:
+def load_sentences(views: RecommendationViewPort, keys: list[SentenceKey | None]) -> dict[SentenceKey, ReasonSentence]:
     """조합 키 목록의 문장 사본을 한 번에 읽음(None 키는 건너뜀)."""
     wanted = [k for k in keys if k is not None]
     return views.get_sentences(wanted) if wanted else {}

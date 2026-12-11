@@ -1,4 +1,5 @@
 """코스 상세 조회 서비스(UFR-CRSE-030a · 050). LLM 호출 0회, 확인 안 된 수치는 '미확인'으로 내림."""
+
 from __future__ import annotations
 
 from datetime import date

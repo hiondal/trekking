@@ -200,9 +200,14 @@ class WalkStartService:
                 me.ready_at = now
             self.audit.append(
                 LocationAuditEntry(
-                    now, me.person_id, AuditKind.LOCATION_CONSENT, outing.outing_id,
-                    {"consent_version": request.location_consent_version,
-                     "permissions_granted": request.permissions_granted},
+                    now,
+                    me.person_id,
+                    AuditKind.LOCATION_CONSENT,
+                    outing.outing_id,
+                    {
+                        "consent_version": request.location_consent_version,
+                        "permissions_granted": request.permissions_granted,
+                    },
                 )
             )
             if all_ready(outing):
@@ -220,9 +225,7 @@ class WalkStartService:
             p.last_activity_at = now
             self.audit.append(LocationAuditEntry(now, p.person_id, AuditKind.COLLECTION_START, outing.outing_id))
             if p.location_visible_to_partner:
-                self.audit.append(
-                    LocationAuditEntry(now, p.person_id, AuditKind.VISIBLE_TO_PARTNER, outing.outing_id)
-                )
+                self.audit.append(LocationAuditEntry(now, p.person_id, AuditKind.VISIBLE_TO_PARTNER, outing.outing_id))
         everyone = [p.person_id for p in outing.participants]
         for record in push_to(outing, everyone, NotificationType.OUTING_STARTED, now):
             self.outbox.append(record)

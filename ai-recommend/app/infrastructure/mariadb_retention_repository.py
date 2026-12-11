@@ -34,8 +34,8 @@ class MariaDbRetentionRepository(RetentionPort):
                               {"t": base - timedelta(days=policy.outbox_failed_days)}),
             "processed_event": ("DELETE FROM processed_event WHERE processed_at < :t",
                                 {"t": base - timedelta(days=policy.processed_event_days)}),
-            "reason_sentence": ("DELETE rs FROM reason_sentence rs LEFT JOIN course_candidate cc"
-                                " ON cc.course_id = rs.course_id WHERE cc.course_id IS NULL", {}),
+            "reason_sentence": (("DELETE rs FROM reason_sentence rs LEFT JOIN course_candidate cc"
+                                 " ON cc.course_id = rs.course_id WHERE cc.course_id IS NULL"), {}),
         }
         counts: dict[str, int] = {}
         for name, (sql, params) in statements.items():
