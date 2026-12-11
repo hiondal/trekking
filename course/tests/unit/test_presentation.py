@@ -19,9 +19,13 @@ class Tokens:
 
     def verify_human(self, token):
         table = {
-            "parent": {"sub": "p1", "couple_id": "c1", "device_id": "d1"},
-            "operator": {"sub": "op1", "roles": ["COURSE_MANAGER"]},
-            "viewer": {"sub": "op2", "roles": ["VIEWER"]},
+            "parent": {"sub": "p1", "typ": "parent", "couple_id": "c1", "device_id": "d1"},
+            "operator": {"sub": "op1", "typ": "operator", "roles": ["COURSE_MANAGER"]},
+            "viewer": {"sub": "op2", "typ": "operator", "roles": ["VIEWER"]},
+            "child": {"sub": "k1", "typ": "child_link", "couple_id": "c1", "accepted_parent_ids": ["p1"]},
+            "setup": {"sub": "p1", "typ": "setup", "couple_id": "c1"},
+            "operator_as_parent": {"sub": "op1", "typ": "operator", "couple_id": "c1"},
+            "untyped": {"sub": "p1", "couple_id": "c1"},
         }
         if token not in table:
             raise CourseError("UNAUTHORIZED", "다시 로그인해 주세요", 401)
@@ -29,7 +33,7 @@ class Tokens:
 
     def verify_service(self, token):
         if token == "outing":
-            return ServiceClaims("outing")
+            return ServiceClaims("outing-service")
         if token == "other":
             return ServiceClaims("billing")
         raise CourseError(
@@ -64,7 +68,7 @@ def services(**extra):
         "tokens": Tokens(),
         "departure": Departure(),
         "interests": SimpleNamespace(
-            record=lambda claims, code: (_ for _ in ()).throw(DependencyUnavailableError("db"))
+            record=lambda claims, code: (_ for _ in ()).throw(DependencyUnavailableError("db-internal-detail"))
         ),
         "ops": SimpleNamespace(
             readiness=lambda: SimpleNamespace(status="NOT_READY", model_dump=lambda mode: {"status": "NOT_READY"})
@@ -112,7 +116,7 @@ def test_invalid_path_and_body_give_400_error_response(client):
 
 def test_dependency_failure_is_503_without_internal_detail(client):
     response = client.post("/courses/interests", headers=auth("parent"), json={"feature_code": "COUPLE_PASS"})
-    assert response.status_code == 503 and "db" not in response.text
+    assert response.status_code == 503 and "db-internal-detail" not in response.text
 
 
 def test_ready_returns_503_when_not_ready(client):
@@ -137,3 +141,21 @@ def test_bundle_routes_only_when_enabled():
     ok = on.get("/bundles/manifest.json")
     assert ok.status_code == 200 and ok.json() == {"v": 1} and ok.headers["Cache-Control"] == "no-cache"
     assert on.get("/bundles/config/9.json").status_code == 404
+
+
+@pytest.mark.parametrize("who", ["child", "setup", "operator_as_parent", "untyped"])
+def test_parent_endpoints_reject_non_parent_tokens(client, who):
+    """자녀 링크 열쇠 · 연결 단계 · 운영자 · 종류 없는 토큰은 부모님 창구 6곳에서 모두 401."""
+    headers = auth(who)
+    assert client.get("/courses/recommendations", headers=headers).status_code == 401
+    assert client.get("/courses/saved", headers=headers).status_code == 401
+    assert client.get(f"/courses/{COURSE_ID}", headers=headers).status_code == 401
+    assert client.put(f"/courses/{COURSE_ID}/saved", headers=headers, json={"saved": True}).status_code == 401
+    assert client.post("/courses/interests", headers=headers, json={"feature_code": "COUPLE_PASS"}).status_code == 401
+    shelter = "22222222-2222-2222-2222-222222222222"
+    report = client.post(f"/courses/{COURSE_ID}/shelters/{shelter}/reports", headers=headers, json={})
+    assert report.status_code == 401
+
+
+def test_admin_endpoints_reject_child_link_key(client):
+    assert client.get("/admin/control-status", headers=auth("child")).status_code == 401

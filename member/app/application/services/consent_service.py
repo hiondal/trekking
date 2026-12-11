@@ -1,13 +1,14 @@
 """동의 서비스: 동의 화면 · 동의 제출(부모님 기기 연결 단계 토큰으로만 부름, 자녀 대신 동의 0건)."""
 from app.application.models.api import (
     ConsentDocument,
+    ConsentDocumentResponse,
     ConsentFormResponse,
     ConsentSubmitRequest,
     ConsentSubmitResponse,
     MyPreparedProfile,
 )
 from app.application.models.auth import TokenClaims
-from app.application.models.common import ErrorDetail, conflict, invalid_input, unauthorized
+from app.application.models.common import ErrorDetail, conflict, invalid_input, not_found, unauthorized
 from app.application.services.context import MemberContext
 from app.application.services.couple_query_service import CoupleQueryService
 from app.application.services.person_removal import remove_person
@@ -58,6 +59,23 @@ class ConsentService:
                     walking_pace=person.walking_pace,
                     walking_pace_description=texts.value(f"walking_pace.description.{person.walking_pace.value}")),
             )
+
+    def current_document(self, consent_type: str) -> ConsentDocumentResponse:
+        """동의 종류의 현재 판(effective_at이 지금 이전인 것 중 최신)을 반환함. 동의 기록은 하지 않음.
+
+        예외: 모르는 종류이거나 현재 판이 없으면 404.
+        """
+        try:
+            kind = ConsentType(consent_type)
+        except ValueError:
+            raise not_found("없는 동의 종류예요") from None
+        with self.ctx.uow.transaction():
+            terms = self.ctx.consents.current_terms([kind], self.ctx.clock.now())
+        if not terms:
+            raise not_found("지금 받는 동의 문서가 없어요")
+        t = terms[0]
+        return ConsentDocumentResponse(consent_type=t.consent_type, version=t.version, title=t.title,
+                                       summary=t.summary, document_url=t.document_url, effective_at=t.effective_at)
 
     def submit(self, claims: TokenClaims, request: ConsentSubmitRequest) -> ConsentSubmitResponse:
         """동의 · 본인 정보 확인을 기록함. 거부면 임시 정보를 즉시 지우고, 동의면 E-1을 적재함(한 트랜잭션)."""

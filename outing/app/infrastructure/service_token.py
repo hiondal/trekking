@@ -1,4 +1,4 @@
-"""서비스 간 호출용 짧은 기한 서비스 JWT 발급(ES256)."""
+"""서비스 간 호출용 짧은 기한 서비스 JWT 발급(기본 RS256, 로컬 키 쌍이 RSA)."""
 
 import time
 from collections.abc import Callable
@@ -16,10 +16,12 @@ class ServiceTokenIssuer:
         private_key_pem: str,
         service_name: str,
         ttl_seconds: int,
+        algorithm: str = "RS256",
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._key = private_key_pem
         self._service_name = service_name
+        self._algorithm = algorithm
         self._ttl = ttl_seconds
         self._clock = clock
 
@@ -35,4 +37,4 @@ class ServiceTokenIssuer:
             "iat": now,
             "exp": now + self._ttl,
         }
-        return jwt.encode(claims, self._key, algorithm="ES256")
+        return jwt.encode(claims, self._key, algorithm=self._algorithm)

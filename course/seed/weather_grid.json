@@ -18,5 +18,15 @@
     "region_code": "GYEONGGI-NORTH",
     "grid_x": 56,
     "grid_y": 129
+  },
+  {
+    "region_code": "GYEONGGI-SOUTH",
+    "grid_x": 60,
+    "grid_y": 121
+  },
+  {
+    "region_code": "INCHEON-GYEONGGI-WEST",
+    "grid_x": 56,
+    "grid_y": 125
   }
 ]

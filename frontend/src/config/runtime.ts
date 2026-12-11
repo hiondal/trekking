@@ -14,8 +14,10 @@ export interface RuntimeConfig {
   AI_HOST: string
   /** 코스 · 설정 묶음(정적 파일) 기준 주소 */
   CDN_BASE: string
-  MOCK_MODE: boolean
+  MOCK_MODE: boolean // ALLOW: Prism 모의 서버 전환 설정값(샘플 데이터 아님)
   OPS_AUTH_MODE: string
+  /** 통제 정보를 확인한 지 이 시간이 넘으면 걷기 시작을 막음(코스 서비스 control_stale_after_hours 와 같은 값, 기본 72) */
+  CONTROL_STALE_HOURS: number
 }
 
 declare global {
@@ -33,8 +35,9 @@ const FALLBACK: RuntimeConfig = {
   OUTING_HOST: '/api/outing',
   AI_HOST: '',
   CDN_BASE: '/api/course',
-  MOCK_MODE: false,
+  MOCK_MODE: false, // ALLOW: Prism 모의 서버 전환 기본값(샘플 데이터 아님)
   OPS_AUTH_MODE: 'local',
+  CONTROL_STALE_HOURS: 72,
 }
 
 export function getRuntimeConfig(): RuntimeConfig {

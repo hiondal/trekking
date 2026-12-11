@@ -95,3 +95,8 @@ def build_policy(raw: dict[str, Any]) -> CoursePolicy:
 def load_policy(config: ConfigPort) -> CoursePolicy:
     """설정 포트에서 정책 묶음을 읽음(프로세스 안 캐시 기한 안이면 캐시 값)."""
     return build_policy(config.get_snapshot())
+
+
+def load_fresh_policy(config: ConfigPort) -> CoursePolicy:
+    """설정 표를 캐시 없이 바로 읽어 정책 묶음을 만듦(설정 묶음 발행용)."""
+    return build_policy(config.get_fresh_snapshot())

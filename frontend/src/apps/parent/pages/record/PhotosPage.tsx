@@ -79,6 +79,12 @@ export default function PhotosPage() {
     }
   }, [outingId, apply])
 
+  // 전파가 없을 때도 [다 골랐어요] 뒤 화면(27 · 32)으로 넘어갈 수 있게 미리 받아 둠
+  useEffect(() => {
+    void import('./ResultPage')
+    void import('./MemoryPage')
+  }, [])
+
   // 이전에 대기 중으로 남은 사진을 불러와 이어 올림
   useEffect(() => {
     let alive = true

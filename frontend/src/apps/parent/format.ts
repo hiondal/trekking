@@ -109,7 +109,8 @@ export function durationLabel(ms: number): string {
   return minutesLabel(Math.max(1, Math.ceil(ms / 60_000)))
 }
 
-/** 바이트 → '4.8MB' */
+/** 바이트 → '4.8MB'. 1MB보다 작으면 '48KB'(작은 길 정보가 '0.0MB'로 보이지 않게) */
 export function mbLabel(bytes: number): string {
+  if (bytes < 1_048_576 * 0.05) return `${Math.max(1, Math.round(bytes / 1024))}KB`
   return `${(bytes / 1_048_576).toFixed(1)}MB`
 }

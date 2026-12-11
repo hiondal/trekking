@@ -24,6 +24,11 @@
       <env name="CORS_ALLOWED_ORIGINS" value="http://localhost:3000" />
       <env name="SUBSCRIPTION_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/outing-sub" />
       <env name="LOCATION_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/location-queue" />
+      <!-- 로컬 인증 규약(docs/develop/dev-plan.md 10-3): 사람 토큰 발급자 = member-service, 서비스 토큰 sub = outing-service(RS256). 키는 루트 .env -->
+      <env name="TOKEN_ISSUER" value="member-service" />
+      <env name="SERVICE_TOKEN_SUBJECT" value="outing-service" />
+      <env name="SERVICE_TOKEN_ALGORITHM" value="RS256" />
+      <env name="SERVICE_TOKEN_TTL_SECONDS" value="60" />
       <env name="MEMBER_SERVICE_URL" value="http://localhost:8081" />
       <env name="COURSE_SERVICE_URL" value="http://localhost:8082" />
       <env name="PHOTO_BUCKET" value="trekking-photo" />

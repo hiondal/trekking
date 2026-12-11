@@ -51,7 +51,7 @@ export default function Page44StartResult() {
                 {i.status === 'SENT' && <Badge tone="primary" icon="check">발송 완료</Badge>}
                 {i.status === 'PENDING' && <Badge icon="clock">보내는 중</Badge>}
                 {i.status === 'NOT_RECEIVED' && <Badge tone="danger" icon="alert">받지 못한 번호</Badge>}
-                {i.status === 'NOT_RECEIVED' && (
+                {i.status !== 'SENT' && (
                   <div style={{ width: '100%', paddingTop: 10 }}>
                     <Btn kind="secondary" small icon="refresh" disabled={resend.isPending} onClick={() => onResend(i.appellation)}>다시 보내기</Btn>
                   </div>

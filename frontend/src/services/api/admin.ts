@@ -109,12 +109,27 @@ export const adminService = {
   /** 올리기 열쇠(미리 서명한 주소)로 사진을 저장소에 직접 올림. 서비스 인증 머리말은 붙이지 않음 */
   uploadPhoto: (key: PhotoUploadKey, file: File) =>
     axios.put(key.upload_url, file, { headers: { 'Content-Type': file.type }, timeout: 60_000 }),
-  registerCourse: (gpx: File, payload: CourseRegistrationRequest) => {
-    const form = new FormData()
-    form.append('gpx_file', gpx)
-    form.append('payload', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
+  /**
+   * 명세(multipart, payload=application/json)대로 본문을 직접 조립함.
+   * FormData에 Blob을 넣으면 payload가 파일 조각(filename 붙음)이 되어 서버가 글자 값으로 읽지 못함.
+   * payload 조각은 filename 없이 Content-Type: application/json 으로 보냄.
+   */
+  registerCourse: async (gpx: File, payload: CourseRegistrationRequest) => {
+    const boundary = `----trekking${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`
+    const gpxName = gpx.name.replace(/["\r\n]/g, '_')
+    const body = new Blob([
+      `--${boundary}\r\nContent-Disposition: form-data; name="payload"\r\nContent-Type: application/json\r\n\r\n`,
+      JSON.stringify(payload),
+      `\r\n--${boundary}\r\nContent-Disposition: form-data; name="gpx_file"; filename="${gpxName}"\r\n` +
+        `Content-Type: ${gpx.type || 'application/gpx+xml'}\r\n\r\n`,
+      gpx,
+      `\r\n--${boundary}--\r\n`,
+    ])
     return course
-      .post<CourseRegistrationResponse>('/admin/courses', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60_000 })
+      .post<CourseRegistrationResponse>('/admin/courses', body, {
+        headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+        timeout: 60_000,
+      })
       .then((r) => r.data)
   },
   getControlStatusOverview: () => course.get<ControlStatusOverview>('/admin/control-status').then((r) => r.data),

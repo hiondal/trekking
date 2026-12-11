@@ -101,6 +101,27 @@ def test_result_is_202_until_record_saved_then_200(world):
     assert world.scalar("SELECT COUNT(*) FROM outing_record WHERE outing_id = :o", o=outing_id) == 1
 
 
+def test_result_while_partner_still_walking_is_202_waiting_for_partner(world):
+    """I-19: 한 분만 마친 나들이는 아직 닫히지 않아 기록이 없음. 202는 '저장 중'이 아니라 배우자를 기다린다고 알림."""
+    couple = world.new_couple()
+    outing_id = walking_outing(world, couple)
+    world.clock.advance(minutes=40)
+    assert finish(world, couple, couple.weak, outing_id).json()["outing_closed"] is False
+    world.run_inner_and_outbox()
+    headers = world.parent(couple.weak, couple)
+    pending = world.client.get(f"/outings/{outing_id}/result", headers=headers)
+    assert pending.status_code == 202 and pending.json()["status"] == "SAVING"
+    assert pending.json()["message"] == "배우자가 마칠 때까지 기다려요"
+    review = {"request_id": str(uuid.uuid4()), "message": "좋았어요", "rating": 5}
+    assert world.client.put(f"/outings/{outing_id}/reviews/me", json=review, headers=headers).status_code == 404
+    assert finish(world, couple, couple.strong, outing_id).json()["outing_closed"] is True
+    saving = world.client.get(f"/outings/{outing_id}/result", headers=headers)
+    assert saving.status_code == 202 and saving.json()["message"] == "기록을 저장하고 있어요"
+    world.run_inner_and_outbox()
+    assert world.client.get(f"/outings/{outing_id}/result", headers=headers).status_code == 200
+    assert world.client.put(f"/outings/{outing_id}/reviews/me", json=review, headers=headers).status_code == 201
+
+
 def test_finish_sets_location_expiry_90_days_after_end(world):
     couple = world.new_couple()
     outing_id = walking_outing(world, couple)
@@ -180,7 +201,7 @@ def test_photo_upload_key_register_and_rules(world):
         json={"photo_id": "big", "file_size_bytes": 99_999_999, "content_type": "image/jpeg"},
         headers=headers,
     )
-    assert too_big.status_code == 409 and too_big.json()["code"] == "PHOTO_LIMIT_EXCEEDED"
+    assert too_big.status_code == 400 and too_big.json()["code"] == "INVALID_REQUEST"  # 명세 상한 1,048,576바이트
     bad_type = world.client.post(
         f"/outings/{outing_id}/photos/upload-keys",
         json={"photo_id": "x", "file_size_bytes": 10, "content_type": "image/gif"},

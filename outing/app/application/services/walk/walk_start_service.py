@@ -61,7 +61,7 @@ class WalkStartService:
         if existing is None:
             existing = self.outings.find_open_by_couple(claims.couple_id)
         if existing is not None and existing.couple_id == claims.couple_id:
-            return self._join(claims, existing)
+            return self._join(claims, existing, str(request.start_request_id))
 
         departure = self._check_departure(course_id, request.bundle_version)
         if departure is not None and not departure.allowed:
@@ -138,12 +138,19 @@ class WalkStartService:
         except DependencyUnavailableError:
             return None
 
-    def _join(self, claims: ParentClaims, outing: Outing) -> tuple[int, OutingStartResponse]:
-        """진행 중 나들이로 안내. 시작한 분의 재요청이면 같은 결과, 배우자면 참여 처리 + 시작한 분에게 알림."""
+    def _join(self, claims: ParentClaims, outing: Outing, start_request_id: str) -> tuple[int, OutingStartResponse]:
+        """진행 중 나들이로 안내.
+
+        시작한 분이 같은 요청 번호로 다시 보내면 처음과 같은 결과(201 CREATED, 멱등),
+        다른 요청 번호로 또 시작하면 새로 만들지 않고 JOINED_EXISTING(200),
+        배우자면 참여 처리 + 시작한 분에게 알림.
+        """
         with self.uow.transaction():
             locked = self.outings.get(outing.outing_id, for_update=True) or outing
             if locked.starter_person_id == claims.person_id:
-                return 201, self._start_response("CREATED", locked, "배우자 참여를 기다려요")
+                if locked.start_request_id == start_request_id:
+                    return 201, self._start_response("CREATED", locked, "배우자 참여를 기다려요")
+                return 200, self._start_response("JOINED_EXISTING", locked, "이미 시작한 나들이가 있어요")
             if locked.status == OutingStatus.WAITING_PARTNER and locked.participant(claims.person_id) is not None:
                 locked.status = status_after_join(locked.status)
                 self.outings.save(locked)

@@ -7,7 +7,7 @@ import dataclasses
 import json
 import time
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import jwt
 import pytest
@@ -76,7 +76,10 @@ def stack():
 
 
 def token(priv, claims):
-    return jwt.encode({**claims, "exp": int(time.time()) + 300}, priv, algorithm="ES256")
+    """회원 서비스 토큰 모양(typ 포함)으로 서명함. roles가 있으면 운영자, couple_id가 있으면 부모님."""
+    kind = "operator" if "roles" in claims else "parent" if "couple_id" in claims else None
+    extra = {"typ": kind} if kind else {}
+    return jwt.encode({**extra, **claims, "exp": int(time.time()) + 300}, priv, algorithm="ES256")
 
 
 def payload(name, with_time=True):
@@ -129,11 +132,37 @@ def test_registration_rejects_missing_standard_time_with_deficiencies(stack):
     assert "STANDARD_TIME_MISSING" in reasons
 
 
+def test_registration_accepts_payload_sent_as_json_part_with_filename(stack):
+    """I-18: 명세는 payload 조각을 application/json으로 정함. 브라우저 FormData + Blob은 filename을 붙여 보내므로
+    파일 조각으로 와도 같은 JSON으로 읽어야 함(이전에는 400 string_type)."""
+    _, client, priv = stack
+    headers = {"Authorization": "Bearer " + token(priv, {"sub": "op1", "roles": ["COURSE_MANAGER"]})}
+    body = json.dumps(payload(f"IT-{uuid.uuid4().hex[:6]}", with_time=False)).encode()
+    response = client.post(
+        "/admin/courses",
+        headers=headers,
+        files={"payload": ("blob", body, "application/json"), "gpx_file": ("a.gpx", GPX, "application/gpx+xml")},
+    )
+    assert response.status_code == 422, response.text  # 읽힌 뒤 검사 탈락(400 형식 오류가 아님)
+    assert "STANDARD_TIME_MISSING" in [d["reason"] for d in response.json()["deficiencies"]]
+
+
+def test_registration_rejects_non_json_payload_part(stack):
+    _, client, priv = stack
+    headers = {"Authorization": "Bearer " + token(priv, {"sub": "op1", "roles": ["COURSE_MANAGER"]})}
+    response = client.post(
+        "/admin/courses",
+        headers=headers,
+        files={"payload": ("p.txt", b"not-json", "text/plain"), "gpx_file": ("a.gpx", GPX, "application/gpx+xml")},
+    )
+    assert response.status_code == 400 and response.json()["code"] == "INVALID_REQUEST"
+
+
 def test_register_detail_control_bundle_and_departure(stack):
     services, client, priv = stack
     operator = {"Authorization": "Bearer " + token(priv, {"sub": "op1", "roles": ["COURSE_MANAGER"]})}
     parent = {"Authorization": "Bearer " + token(priv, {"sub": "p1", "couple_id": "c-it", "device_id": "d1"})}
-    service = {"Authorization": "Bearer " + token(priv, {"sub": "outing", "aud": "course"})}
+    service = {"Authorization": "Bearer " + token(priv, {"sub": "outing-service", "aud": "course"})}
     name = f"IT-{uuid.uuid4().hex[:6]}"
     created = client.post(
         "/admin/courses",
@@ -203,3 +232,26 @@ def test_shelter_report_is_idempotent_and_interest_is_deduplicated(stack):
     feature = {"feature_code": "COUPLE_PASS"}
     assert client.post("/courses/interests", headers=parent, json=feature).status_code == 200
     assert client.post("/courses/interests", headers=parent, json=feature).status_code == 200
+
+
+def test_shelter_recheck_rejects_future_date_and_unknown_report_group(stack):
+    _, client, priv = stack
+    operator = {"Authorization": "Bearer " + token(priv, {"sub": "op1", "roles": ["COURSE_MANAGER"]})}
+    parent = {"Authorization": "Bearer " + token(priv, {"sub": "p3", "couple_id": "c-it3", "device_id": "d3"})}
+    created = client.post(
+        "/admin/courses",
+        headers=operator,
+        data={"payload": json.dumps(payload(f"IT-{uuid.uuid4().hex[:6]}"))},
+        files={"gpx_file": ("a.gpx", GPX, "application/gpx+xml")},
+    )
+    course_id = created.json()["course_id"]
+    shelter_id = client.get(f"/courses/{course_id}", headers=parent).json()["shelters"][0]["shelter_id"]
+    url = f"/admin/shelters/{shelter_id}/rechecks"
+    today = datetime.now(UTC).date()
+    body = {"checked_date": today.isoformat(), "availability": "AVAILABLE", "photo_keys": ["k/a.jpg"]}
+    future = dict(body, checked_date=(today + timedelta(days=30)).isoformat())
+    response = client.post(url, headers=operator, json=future)
+    assert response.status_code == 400 and response.json()["details"][0]["field"] == "checked_date"
+    unknown = dict(body, resolved_report_group_ids=[str(uuid.uuid4())])
+    response = client.post(url, headers=operator, json=unknown)
+    assert response.status_code == 400 and response.json()["details"][0]["field"] == "resolved_report_group_ids"

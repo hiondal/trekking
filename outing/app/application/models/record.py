@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from app.domain.walk.enums import FinishType
 
@@ -49,11 +49,15 @@ class ReviewUpsertResponse(BaseModel):
     message: str
 
 
+# API 명세 file_size_bytes 상한(줄인 뒤 1MB, NFR-P10). 서버 설정 photo.max_bytes는 더 좁힐 때만 씀
+PHOTO_UPLOAD_MAX_BYTES = 1_048_576
+
+
 class PhotoUploadKeyRequest(BaseModel):
     """사진 올리기 열쇠 요청."""
 
     photo_id: str = Field(min_length=1, max_length=64)
-    file_size_bytes: int = Field(ge=1)
+    file_size_bytes: int = Field(ge=1, le=PHOTO_UPLOAD_MAX_BYTES)
     content_type: Literal["image/jpeg", "image/webp"] = "image/jpeg"
 
 
@@ -84,9 +88,9 @@ class PhotoRegisterResponse(BaseModel):
 class SurveyAnswerRequest(BaseModel):
     """나들이 뒤 질문 답."""
 
-    skipped: bool
-    walked_together_to_end: bool | None = None
-    held_back: bool | None = None
+    skipped: StrictBool
+    walked_together_to_end: StrictBool | None = None
+    held_back: StrictBool | None = None
     held_back_reason: Literal["COULD_NOT_SAY", "DID_NOT_KNOW_WHERE"] | None = None
     satisfaction: int | None = Field(default=None, ge=1, le=5)
 

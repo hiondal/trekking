@@ -11,8 +11,11 @@ from app.application.models.common import CourseError
 from app.application.models.records import OperatorClaims, ParentClaims, ServiceClaims
 from app.presentation.deps import get_services
 
+# 회원 서비스가 발급하는 사람 토큰 종류(typ). 자녀 열쇠(child_link) · 연결 단계(setup) 등은 거부함
+PARENT_TOKEN_TYPE = "parent"
+OPERATOR_TOKEN_TYPE = "operator"
 OPERATOR_ROLE = "COURSE_MANAGER"  # 운영자 역할 '코스 관리'(개발 계획 Q-6)
-DEPARTURE_CALLER = "outing"  # S-2 출발 확인은 나들이 서비스만 부름(API 계약)
+DEPARTURE_CALLER = "outing-service"  # S-2 출발 확인은 나들이 서비스만 부름(API 계약, 호출자 이름 규약 {서비스}-service)
 UNAUTHORIZED_MESSAGE = "다시 로그인해 주세요"
 FORBIDDEN_MESSAGE = "이 기능을 쓸 권한이 없어요"
 BEARER_PREFIX = "bearer "
@@ -36,14 +39,15 @@ def _unauthorized() -> CourseError:
 
 
 def parent_claims(request: Request) -> ParentClaims:
-    """부모님 클레임을 돌려줌. 예외: 토큰 · 헤더가 없거나 부부 번호가 없으면 CourseError(UNAUTHORIZED, 401)."""
+    """부모님 클레임을 돌려줌. 예외: 토큰 · 헤더가 없거나 부모님 토큰(typ=parent)이 아니거나
+    부부 번호가 없으면 CourseError(UNAUTHORIZED, 401)."""
     if request.app.state.config.auth_mode == "gateway_claims":
         person, couple = request.headers.get(HEADER_PERSON), request.headers.get(HEADER_COUPLE)
         if not person or not couple:
             raise _unauthorized()
         return ParentClaims(person, couple, request.headers.get(HEADER_DEVICE))
     claims = get_services(request).tokens.verify_human(_bearer(request))
-    if not claims.get("couple_id"):
+    if claims.get("typ") != PARENT_TOKEN_TYPE or not claims.get("couple_id"):
         raise _unauthorized()
     return ParentClaims(str(claims["sub"]), str(claims["couple_id"]), claims.get("device_id"))
 
@@ -61,6 +65,9 @@ def operator_claims(request: Request) -> OperatorClaims:
         operator = OperatorClaims(person, frozenset(roles))
     else:
         claims = get_services(request).tokens.verify_human(_bearer(request))
+        # 자녀 열쇠 등은 401, 부모님 토큰은 역할이 없어 아래에서 403
+        if claims.get("typ") not in (OPERATOR_TOKEN_TYPE, PARENT_TOKEN_TYPE):
+            raise _unauthorized()
         operator = OperatorClaims(str(claims["sub"]), frozenset(claims.get("roles", [])))
     if OPERATOR_ROLE not in operator.roles:
         raise CourseError("FORBIDDEN", FORBIDDEN_MESSAGE, 403)

@@ -3,7 +3,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
-from app.application.models.api import ConsentFormResponse, ConsentSubmitRequest, ConsentSubmitResponse
+from app.application.models.api import (
+    ConsentDocumentResponse,
+    ConsentFormResponse,
+    ConsentSubmitRequest,
+    ConsentSubmitResponse,
+)
 from app.application.models.auth import TokenClaims
 from app.application.models.common import ErrorResponse
 from app.domain.enums import TokenKind
@@ -17,7 +22,8 @@ def build_consent_router(api: ApiContext) -> APIRouter:
     router = APIRouter(prefix="/consents", tags=["Consent"])
     setup = Depends(api.guard(TokenKind.SETUP))
 
-    @router.get("/form", response_model=ConsentFormResponse, responses=_ERRORS, operation_id="getConsentForm")
+    @router.get("/form", response_model=ConsentFormResponse, response_model_exclude_none=True, responses=_ERRORS,
+                operation_id="getConsentForm")
     def get_consent_form(claims: Annotated[TokenClaims, setup]) -> ConsentFormResponse:
         """동의 화면 정보."""
         return api.services().consent.form(claims)
@@ -27,5 +33,21 @@ def build_consent_router(api: ApiContext) -> APIRouter:
     def submit_consent(body: ConsentSubmitRequest, claims: Annotated[TokenClaims, setup]) -> ConsentSubmitResponse:
         """동의 · 본인 정보 확인 제출."""
         return api.services().consent.submit(claims, body)
+
+    return router
+
+
+def build_consent_document_router(api: ApiContext) -> APIRouter:
+    """로그인한 부모님(parentAuth)이 가입 뒤 받는 동의(위치 동의 등)의 현재 문서를 보는 경로."""
+    router = APIRouter(prefix="/consent-documents", tags=["Consent"])
+    parent = Depends(api.guard(TokenKind.PARENT))
+
+    @router.get("/{consent_type}", response_model=ConsentDocumentResponse, response_model_exclude_none=True,
+                responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+                operation_id="getCurrentConsentDocument")
+    def get_current_consent_document(consent_type: str, _claims: Annotated[TokenClaims, parent]
+                                     ) -> ConsentDocumentResponse:
+        """현재 동의 문서(판 · 제목 · 요약)."""
+        return api.services().consent.current_document(consent_type)
 
     return router

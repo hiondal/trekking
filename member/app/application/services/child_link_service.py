@@ -46,6 +46,17 @@ class ChildLinkService:
                     or key.expires_at <= self.ctx.clock.now():
                 raise unauthorized("LINK_EXPIRED", "링크가 지났어요. 새 링크를 받아 주세요")
 
+    def key_is_active(self, key_id: str, child_id: str) -> bool:
+        """S-3 계열 내부 조회: 열쇠가 해당 자녀 것이고 폐기 · 만료되지 않았으면 True."""
+        with self.ctx.uow.transaction():
+            key = self.ctx.children.get_link_key(key_id)
+            return (
+                key is not None
+                and key.child_id == child_id
+                and key.revoked_at is None
+                and key.expires_at > self.ctx.clock.now()
+            )
+
     def _child_and_key(self, claims: TokenClaims) -> tuple[Child, ChildLinkKey]:
         child = self.ctx.children.get_child(claims.subject)
         key = self.ctx.children.get_link_key(claims.key_id or "")

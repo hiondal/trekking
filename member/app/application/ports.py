@@ -299,8 +299,12 @@ class TokenIssuerPort(Protocol):
 
     @abstractmethod
     def issue_child_link_key(self, key_id: str, child_id: str, scopes: list[str], accepted_parent_ids: list[str],
-                             expires_at: datetime) -> str:
-        """입력: 열쇠 번호 · 자녀 · 범위 · 수락 부모님 · 만료 / 반환: 링크 열쇠 원문 / 예외: 없음 / 부수효과: 없음."""
+                             expires_at: datetime, couple_id: str | None = None) -> str:
+        """입력: 열쇠 번호 · 자녀 · 범위 · 수락 부모님 · 만료 · 부부 번호 / 반환: 링크 열쇠 원문 / 예외: 없음 / 부수효과: 없음.
+
+        부부 번호는 나들이 서비스가 자녀 링크 열쇠를 검증할 때 필수로 읽는 클레임(나들이 yaml childLinkKey).
+        자녀가 등록한 부모님이 아직 부부로 묶이지 않았으면 None이고 이때는 클레임에 싣지 않음.
+        """
 
     @abstractmethod
     def issue_operator_token(self, operator_id: str, roles: list[str], ttl_seconds: int) -> IssuedToken:

@@ -3,6 +3,7 @@ import {
   connectFirstDevice,
   disconnectDevice,
   getConsentForm,
+  getCurrentConsentDocument,
   getMyInfo,
   getVisibilitySettings,
   listDisconnectableDevices,
@@ -81,6 +82,15 @@ export function useLoginWithPin() {
 
 export function useConsentForm(enabled = true) {
   return useQuery({ queryKey: memberKeys.consentForm, queryFn: getConsentForm, enabled, staleTime: Infinity })
+}
+
+export function useLocationConsentDocument(enabled = true) {
+  return useQuery({ queryKey: ['member', 'consent-document', 'LOCATION'], queryFn: () => getCurrentConsentDocument('LOCATION'), enabled, staleTime: Infinity })
+}
+
+/** 개인정보 처리방침(개인정보 동의 문서 현재 판). 위치 동의 화면의 '개인정보 처리방침' 링크용 */
+export function usePersonalConsentDocument(enabled = true) {
+  return useQuery({ queryKey: ['member', 'consent-document', 'PERSONAL_INFO'], queryFn: () => getCurrentConsentDocument('PERSONAL_INFO'), enabled, staleTime: Infinity })
 }
 
 export function useSubmitConsent() {

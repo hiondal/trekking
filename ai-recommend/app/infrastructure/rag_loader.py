@@ -90,9 +90,12 @@ def remove_headers_footers(pages: list[tuple[int, str]], edge_lines: int = 2) ->
     repeated = {key for key, count in counts.items() if len(pages) > 1 and count >= max(2, len(pages) * 0.6)}
     cleaned = []
     for number, text in pages:
-        lines = [line for line in text.splitlines()
-                 if not (line.strip() and (shape(line) in repeated or _PAGE_NO.match(line)))]
-        cleaned.append((number, "\n".join(lines)))
+        lines = text.splitlines()
+        filled = [index for index, line in enumerate(lines) if line.strip()]
+        edges = set(filled[:edge_lines] + filled[-edge_lines:])  # 지우는 곳은 쪽의 위 · 아래 가장자리 줄뿐
+        kept = [line for index, line in enumerate(lines)
+                if not (index in edges and (shape(line) in repeated or _PAGE_NO.match(line)))]
+        cleaned.append((number, "\n".join(kept)))
     return cleaned
 
 

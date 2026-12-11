@@ -30,7 +30,16 @@ def test_same_start_request_returns_same_outing(world):
     again = world.client.post("/outings", json=body, headers=world.parent(couple.weak, couple))
     assert first.status_code == 201 and again.status_code in (200, 201)
     assert again.json()["outing_id"] == first.json()["outing_id"]
+    assert again.status_code == 201 and again.json()["result"] == "CREATED"  # 같은 요청 번호 재전송은 처음과 같은 결과
     assert world.scalar("SELECT COUNT(*) FROM outing WHERE couple_id = :c", c=couple.couple_id) == 1
+
+
+def test_starter_with_new_request_id_is_guided_to_existing_outing(world):
+    couple = world.new_couple()
+    first = world.client.post("/outings", json=start_body(couple), headers=world.parent(couple.weak, couple))
+    other = world.client.post("/outings", json=start_body(couple), headers=world.parent(couple.weak, couple))
+    assert other.status_code == 200 and other.json()["result"] == "JOINED_EXISTING"
+    assert other.json()["outing_id"] == first.json()["outing_id"]
 
 
 def test_partner_start_joins_existing_outing(world):

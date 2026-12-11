@@ -37,8 +37,12 @@ export default function ResultPage() {
   const notice = r?.location_visible_notice ?? null
 
   // 걷는 중 · 전파 없을 때 모아 둔 사진이 있으면 이어서 올림
+  // 열 때와 전파가 돌아올 때(online) 대기 사진을 올림
   useEffect(() => {
-    void flushPhotos(outingId).catch(() => undefined)
+    const flush = () => void flushPhotos(outingId).catch(() => undefined)
+    flush()
+    window.addEventListener('online', flush)
+    return () => window.removeEventListener('online', flush)
   }, [outingId])
 
   useEffect(() => {

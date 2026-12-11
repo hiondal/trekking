@@ -52,7 +52,7 @@ export default function Page43Profile() {
   const onDone = () => {
     setFailure('')
     const nameOk = isValidCoupleName(name.trim())
-    setNameError(nameOk ? '' : '한글 · 영어 · 숫자로 10자까지 쓸 수 있어요')
+    setNameError(nameOk ? '' : '한글 · 영어 · 숫자 10자 이내, 띄어쓰기는 한 칸까지')
     const lack = targets.filter((p) => !pickOf(p.phone).age || !pickOf(p.phone).pace).map((p) => p.phone)
     setMissing(lack)
     if (!nameOk || lack.length) return
@@ -89,7 +89,7 @@ export default function Page43Profile() {
           value={name}
           maxLength={12}
           error={nameError}
-          help="10자 이하 · 한글 · 영어 · 숫자"
+          help="한글 · 영어 · 숫자 10자 이내, 띄어쓰기는 한 칸까지"
           onChange={(v) => { setNameTouched(true); setTyped(v) }}
         />
         <div className="ch-mt-12">

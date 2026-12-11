@@ -158,12 +158,12 @@ def create_service() -> CourseServices:
     ]
     catalogs = [
         ForestTrailCatalog(forest_client, s.public_data_base_url, s.public_data_trail_path),
-        DurunubiTrailCatalog(duru_client, s.durunubi_base_url, s.data_go_kr_mobile_app),
+        DurunubiTrailCatalog(duru_client, s.durunubi_base_url, s.data_go_kr_mobile_app, s.durunubi_max_pages),
     ]
     member = HttpMemberClient(
         s.member_service_url,
         s.internal_service_token.get_secret_value(),
-        s.jwt_algorithm,
+        s.service_jwt_algorithm,
         s.service_token_ttl_seconds,
         _breaker(s, "회원"),
         http,
@@ -192,6 +192,8 @@ def create_service() -> CourseServices:
         intake=EventIntakeService(processed, views, saved, interests, courses, uow, config),
         relay=OutboxRelayService(outbox, publisher, bundles, uow, clock, config),
         queue=queue,
-        tokens=JwtTokenVerifier(s.token_public_key, s.service_token_public_key, s.jwt_algorithm),
+        tokens=JwtTokenVerifier(
+            s.token_public_key, s.service_token_public_key, s.jwt_algorithm, s.service_jwt_algorithm
+        ),
         config=config,
     )

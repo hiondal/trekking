@@ -25,8 +25,9 @@ import { AGE_LABEL, PACE_OPTIONS } from '../../format'
 import { P1 } from '../../paths'
 import { pickConsentDocs } from './consentDocs'
 
-/** 부부 이름 규칙: 10자 이하, 한글 · 영어 · 숫자(설계서 pattern) */
-const NAME_RE = /^[가-힣A-Za-z0-9]{1,10}$/
+/** 부부 이름 규칙: 한글 · 영어 · 숫자, 단어 사이 띄어쓰기 한 칸, 띄어쓰기 포함 10자 이하(설계서 pattern) */
+const NAME_RE = /^[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*$/
+const NAME_MAX = 10
 const AGE_ORDER = Object.keys(AGE_LABEL) as AgeBand[]
 
 /** 04 내 정보 확인: 자녀가 준비한 정보 확인 + 걸음 빠르기 동의(꼭). 배우자 정보는 보이지 않음 */
@@ -109,7 +110,8 @@ export default function ProfilePage() {
   if (edit && draft) {
     const save = () => {
       const n = draft.name.trim()
-      if (!NAME_RE.test(n)) {
+      // 이름을 고치지 않았다면 자녀분이 준비한 이름(띄어쓰기 포함)을 그대로 두고, 고친 이름만 규칙을 확인함
+      if (n !== p.couple_nickname && (n.length > NAME_MAX || !NAME_RE.test(n))) {
         setNameErr(true)
         return
       }
@@ -145,8 +147,8 @@ export default function ProfilePage() {
                   }}
                 />
               </div>
-              {nameErr ? <ErrorLine>부부 이름은 10자 이하로 적어 주세요</ErrorLine> : null}
-              <p className="f-help">10자 이하, 한글 · 영어 · 숫자로 적어 주세요</p>
+              {nameErr ? <ErrorLine>부부 이름은 한글 · 영어 · 숫자 10자 이내, 띄어쓰기는 한 칸까지만 적어 주세요</ErrorLine> : null}
+              <p className="f-help">한글 · 영어 · 숫자 10자 이내, 띄어쓰기는 한 칸까지</p>
             </div>
             <div className="field">
               <span className="f-label">나이대</span>

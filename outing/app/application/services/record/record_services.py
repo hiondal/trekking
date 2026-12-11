@@ -47,6 +47,7 @@ from app.domain.record.survey_rules import reason_allowed
 from app.domain.walk.entities import ScheduleJob
 from app.domain.walk.enums import FinishType, NotificationType, ParticipantStatus, ScheduleKind
 from app.domain.walk.finish_rules import merge_measured
+from app.domain.walk.outing_rules import is_closed
 
 logger = logging.getLogger(__name__)
 
@@ -153,14 +154,19 @@ class RecordQueryService:
     config: ConfigPort
 
     def result(self, claims: ParentClaims, outing_id: str) -> tuple[int, OutingResultResponse | RecordPendingResponse]:
-        """기록이 있으면 200, 저장 전이면 202 SAVING."""
+        """기록이 있으면 200, 저장 전이면 202 SAVING.
+
+        나들이가 아직 안 닫혔으면(배우자가 걷는 중) 기록이 만들어질 수 없으므로 '저장 중' 대신 배우자를 기다린다고 알림.
+        닫힘은 배우자 마침 또는 무응답 확인 · 중단 예약(InactivityCheckService)으로 일어남.
+        """
         record = self.records.get(outing_id)
         if record is None:
             outing = self.outings.get(outing_id)
             if outing is None or outing.couple_id != claims.couple_id or outing.participant(claims.person_id) is None:
                 raise not_found()
             retry = self.config.get_snapshot([ck.RESULT_RETRY_AFTER_SECONDS]).int_value(ck.RESULT_RETRY_AFTER_SECONDS)
-            return 202, RecordPendingResponse(retry_after_seconds=retry, message="기록을 저장하고 있어요")
+            message = "기록을 저장하고 있어요" if is_closed(outing) else "배우자가 마칠 때까지 기다려요"
+            return 202, RecordPendingResponse(retry_after_seconds=retry, message=message)
         if record.couple_id != claims.couple_id or claims.person_id not in record.person_ids:
             raise not_found()
         notice = "걷는 동안 배우자에게 위치가 보였어요" if record.location_visible_person_ids else None

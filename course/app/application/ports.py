@@ -78,6 +78,14 @@ class ConfigPort(Protocol):
         예외: 설정 표를 읽지 못하면 DependencyUnavailableError를 발생시킴.
         """
 
+    @abstractmethod
+    def get_fresh_snapshot(self) -> dict[str, Any]:
+        """캐시를 건너뛰고 설정 표를 바로 읽어 돌려주고, 캐시도 그 값으로 바꿈.
+
+        용도: 설정 묶음 발행처럼 방금 바뀐 값이 꼭 반영돼야 하는 곳(ConfigChanged 처리).
+        예외: 설정 표를 읽지 못하면 DependencyUnavailableError를 발생시킴.
+        """
+
 
 class MemberClientPort(Protocol):
     """회원 서비스 S-1 걷기 조건 조회 계약."""
@@ -344,6 +352,10 @@ class ShelterReportRepositoryPort(Protocol):
     @abstractmethod
     def list_pending(self) -> list[ReportGroup]:
         """처리 전 제보 묶음 전체."""
+
+    @abstractmethod
+    def existing_group_ids(self, shelter_id: str, group_ids: list[str]) -> set[str]:
+        """주어진 번호 중 이 쉼터의 제보 묶음(처리 전 · 후 모두)으로 실제 있는 번호만 돌려줌."""
 
     @abstractmethod
     def resolve(self, shelter_id: str, group_ids: list[str], operator_id: str, at: datetime) -> int:

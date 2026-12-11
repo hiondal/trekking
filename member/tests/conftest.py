@@ -12,7 +12,7 @@ def load_profile_env() -> None:
     text = RUN_XML.read_text(encoding="utf-8")
     for name, value in re.findall(r'<env name="([^"]+)" value="([^"]*)"', text):
         os.environ.setdefault(name, value.replace("$PROJECT_DIR$", str(ROOT.parent)))
-    os.environ["SMS_FAKE_OUTBOX_FILE"] = str(ROOT.parent / ".temp" / "member" / "pytest-sms.jsonl")
+    os.environ["SMS_LOCAL_OUTBOX_FILE"] = str(ROOT.parent / ".temp" / "member" / "pytest-sms.jsonl")
     os.environ["SECRET_HASH_COST"] = "12"  # 시험은 느린 해시 비용을 낮춰 속도를 확보
     os.environ["OPERATOR_SEED_FILE"] = str(ROOT / "seed" / "operators.json")
 

@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.application.models import ApiConfig
 from app.bootstrap import Overrides, assemble
 from tests.integration.flow import walking_outing
 
@@ -267,3 +268,39 @@ def test_point_history_paging_validation(world):
     assert world.client.get("/points/history?size=0", headers=headers).status_code == 400
     assert world.client.get("/points/history?page=-1", headers=headers).status_code == 400
     assert world.client.get("/points/history", headers=headers).json()["items"] == []
+
+
+class StubKeyStatus:
+    """열쇠 상태 대역: 정해 둔 값으로 답하고 받은 인자를 기록함."""
+
+    def __init__(self, active: bool) -> None:
+        self.active, self.asked = active, []
+
+    def is_active(self, key_id: str, child_id: str) -> bool:
+        self.asked.append((key_id, child_id))
+        return self.active
+
+
+def test_revoked_or_expired_child_key_is_rejected_before_cheer_is_stored(world, settings):
+    """회원이 폐기 · 만료로 답한 열쇠는 서명이 맞아도 401이고 응원이 저장되지 않음."""
+    couple = world.new_couple()
+    for active, expected in ((False, 401), (True, 201)):
+        stub = StubKeyStatus(active)
+        other = assemble(
+            settings,
+            Overrides(clock=world.clock, course_client=world.course, member_client=world.member, key_status=stub),
+        )
+        try:
+            from fastapi.testclient import TestClient
+
+            from app.presentation.api import create_app
+
+            client = TestClient(create_app(other.api, ApiConfig()), raise_server_exceptions=False)
+            body = {"request_id": str(uuid.uuid4()), "recipient_parent_id": couple.weak, "preset_phrase_id": "P1",
+                    "sender_title": "첫째"}
+            headers = world.child_link(couple, [couple.weak, couple.strong])
+            assert client.post("/child-link/cheers", json=body, headers=headers).status_code == expected
+            assert stub.asked == [("key-test", couple.child_id)]
+        finally:
+            for engine in other.engines:
+                engine.dispose()

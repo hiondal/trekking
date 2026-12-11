@@ -125,7 +125,7 @@ def test_event_e9_sentence_newer_only_and_schema_errors(stack):  # noqa: F811
 def test_event_e2_cleanup_scope_and_idempotency(stack, engine, withdrawal, view_left, saved_left, interest_left):  # noqa: F811
     services, client, priv = stack
     course_id = register(client, priv)
-    pseudonym, couple = f"ps_it_{uuid.uuid4().hex[:8]}", f"couple-it-{uuid.uuid4().hex[:8]}"
+    pseudonym, couple = f"ps_it_{uuid.uuid4().hex[:8]}", str(uuid.uuid4())
     parent = {"Authorization": "Bearer " + token(priv, {"sub": "p9", "couple_id": couple, "device_id": "d"})}
     services.intake.handle_message(computed(pseudonym, course_id, "2026-12-11T01:00:00Z"))
     assert client.put(f"/courses/{course_id}/saved", headers=parent, json={"planned_date": None}).status_code == 200
@@ -135,7 +135,8 @@ def test_event_e2_cleanup_scope_and_idempotency(stack, engine, withdrawal, view_
         couple_id=couple,
         pseudonym_id=pseudonym,
         withdrawal_type=withdrawal,
-        consent_version="v1",
+        target_person_id=str(uuid.uuid4()),
+        consent_version=3,
     )
     assert services.intake.handle_message(message) == HandleOutcome.APPLIED
     assert services.intake.handle_message(message) == HandleOutcome.SKIPPED_DUPLICATE
@@ -167,6 +168,9 @@ class MemoryStorage:
 class TinyLimitConfig:
     def get_snapshot(self):
         return {**SEED, "bundle_max_bytes": 100}
+
+    def get_fresh_snapshot(self):
+        return self.get_snapshot()
 
 
 def test_bundle_over_limit_is_not_published_and_previous_version_kept(stack):  # noqa: F811

@@ -112,5 +112,5 @@ class FakeSmsGateway(SmsGatewayPort):
                 with self._path.open("a", encoding="utf-8") as handle:
                     handle.write(line + "\n")
         except OSError as error:
-            return SmsSendResult(success=False, failure_reason=f"FAKE_FILE_ERROR: {type(error).__name__}")
+            return SmsSendResult(success=False, failure_reason=f"LOCAL_FILE_ERROR: {type(error).__name__}")
         return SmsSendResult(success=True)

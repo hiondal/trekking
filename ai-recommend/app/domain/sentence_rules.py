@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 
 from app.domain.entities import CourseCandidate, SentenceCheckResult, SentenceMaterial
 from app.domain.enums import Season, TemplateReason, WeatherBand
@@ -124,6 +125,123 @@ def check_sentence(sentence: str, material: SentenceMaterial, facility_names: li
     if not _check_facility_names(sentence, facility_names, generic_facility_words):
         return SentenceCheckResult(False, TemplateReason.VALIDATION_FACILITY_NAME)
     return SentenceCheckResult(True, None)
+
+
+# ───────── 사실 대조(코스 DB 값 ↔ 문장 표현) ─────────
+# 근거: ai-service-design.md 6장 서두 "원천이 DB 행인 값(거리 · 시간 · 난이도 · 노면)은 코스 서비스가 E-3로 준 DB 값만 씀",
+# 6.2 숫자 규칙 "서로 다르면 DB 우선". 근거 글이 '쉼터가 고르게'라고 해도 DB 쉼터 수 · 간격이 받쳐 주지 않으면 탈락.
+# 기준값은 출발값(가정). 운영 중 탈락 사유 통계를 보고 조정
+MANY_SHELTERS_MIN = 3  # '쉼터가 많아 · 여러 곳 · 곳곳 · 고르게'를 말할 수 있는 최소 쉼터 수
+SHORT_INTERVAL_MAX_MINUTES = 25.0  # '쉼터 간격이 짧아 · 자주 쉬어'를 말할 수 있는 평균 간격 상한(단계 한도 40분의 약 60%)
+SHORT_DISTANCE_MAX_KM = 4.0  # '거리가 짧아 · 짧은 길'을 말할 수 있는 거리 상한
+SHORT_WALK_MAX_MINUTES = 60  # '금방 · 오래 걸리지 않아'를 말할 수 있는 표준 걷는 시간 상한
+FLAT_ASCENT_LEVELS = frozenset({"LOW"})  # '완만 · 평탄 · 오르막 없음'을 말할 수 있는 오르막 정도
+FEW_STAIR_LEVELS = frozenset({"LOW"})  # '계단이 (거의) 없어'를 말할 수 있는 계단 정도
+TOILET_WORD = "화장실"
+
+_INTERVAL_SHORT = re.compile(r"(?:쉼터사이|간격)[이가은는도]?(?:짧|좁|촘촘|가깝|가까)|(?:짧은|촘촘한|가까운)(?:쉼터)?간격|자주쉬")
+_INTERVAL_PHRASE = re.compile(r"(?:쉼터)?(?:사이)?간격[이가은는도]?(?:짧|좁|촘촘|가깝|가까)[은아고게워운]?")
+_SHELTER_MANY = re.compile(r"쉼터[가이는도]?(?:많|여러|곳곳|넉넉|충분|풍부|고르게|군데군데)"
+                           r"|(?:많은|여러|곳곳에|곳곳의|넉넉한|충분한|풍부한|여러곳)쉼터")
+_SHELTER_NEGATED = re.compile(r"쉼터[가이는도]?(?:없|부족|드물)")
+_TOILET_NEGATED = re.compile(r"화장실[이가은는도]?(?:없|부족|멀)")
+_DISTANCE_SHORT = re.compile(r"거리[가이는도]?(?:짧|가깝|가까)|짧은(?:거리|길|코스|산책)|가까운거리")
+_TIME_SHORT = re.compile(r"금방|오래걸리지않|시간[이가]?짧|짧은시간|잠깐이면")
+_FLAT = re.compile(r"완만|평탄|평평|(?:오르막|경사)[이가]?(?:거의)?없|경사[가]?(?:낮|느슨)")
+_FEW_STAIRS = re.compile(r"계단[이가]?(?:거의)?없|계단없")
+_COUNT_UNIT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:곳|개|군데)")
+_KM_UNIT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:km|킬로)", re.IGNORECASE)
+_MINUTE_UNIT = re.compile(r"(\d+(?:\.\d+)?)\s*분")
+_HOUR_UNIT = re.compile(r"(\d+(?:\.\d+)?)\s*시간")
+
+
+@dataclass(frozen=True)
+class FactViolation:
+    """사실 대조 위반 1건. feedback은 재작성 지시용 글(재료 값만 담고 시설 이름 · 단계는 넣지 않음)."""
+
+    code: str
+    feedback: str
+
+
+def _same(value: float, target: float | None) -> bool:
+    return target is not None and abs(value - float(target)) < 0.05
+
+
+def _toilet_count(course: CourseCandidate) -> int:
+    return sum(1 for name in course.facility_names if TOILET_WORD in name)
+
+
+def _unit_violations(sentence: str, course: CourseCandidate) -> list[FactViolation]:
+    """숫자 + 단위가 맞는 사실에 붙었는지: 'N곳'은 쉼터 수 · 화장실 수, 'Nkm'는 거리, 'N분'은 걷는 시간 · 쉼터 간격."""
+    found: list[FactViolation] = []
+    counts = {float(course.shelter_count), float(_toilet_count(course))}
+    if any(float(value) not in counts for value in _COUNT_UNIT.findall(sentence)):
+        found.append(FactViolation("COUNT_MISMATCH", f"'곳 · 개' 앞 숫자가 쉼터_수 {course.shelter_count}와 다름"))
+    if any(not _same(float(value), course.distance_km) for value in _KM_UNIT.findall(sentence)):
+        found.append(FactViolation("DISTANCE_MISMATCH", f"km 앞 숫자가 거리_km {course.distance_km}와 다름"))
+    minutes = [course.standard_walk_minutes, course.average_shelter_interval_minutes]
+    if any(not any(_same(float(value), item) for item in minutes) for value in _MINUTE_UNIT.findall(sentence)):
+        found.append(FactViolation("MINUTES_MISMATCH", "'분' 앞 숫자가 표준_걷는_시간_분 · 쉼터_사이_평균_분과 다름"))
+    if any(not _same(float(value) * 60, course.standard_walk_minutes) for value in _HOUR_UNIT.findall(sentence)):
+        found.append(FactViolation("HOURS_MISMATCH", "'시간' 앞 숫자가 표준_걷는_시간_분과 다름"))
+    return found
+
+
+def check_facts(sentence: str, course: CourseCandidate) -> list[FactViolation]:
+    """문장 표현이 코스 DB 사실값(쉼터 수 · 간격 · 화장실 · 거리 · 시간 · 오르막 · 계단)과 어긋나는지 대조함.
+
+    방법: 띄어쓰기를 지운 글에서 주장 표현을 찾고, 그 주장을 받쳐 주는 DB 값인지 기준값으로 판정함.
+    값이 없는(미확인) 사실을 주장해도 위반으로 봄(근거 없는 단정). 근거 글보다 DB 값이 우선임.
+    반환값: 위반 목록(빈 목록이면 통과). 예시: 쉼터 1곳 코스에 "쉼터가 많아 편해요" → SHELTER_MANY.
+    """
+    compact = _compact(sentence)
+    found = _unit_violations(sentence, course)
+    interval = course.average_shelter_interval_minutes
+    if _INTERVAL_SHORT.search(compact) and (interval is None or interval > SHORT_INTERVAL_MAX_MINUTES):
+        found.append(FactViolation("SHELTER_INTERVAL_SHORT",
+                                   f"쉼터_사이_평균_분이 {interval if interval is not None else '미확인'}인데 "
+                                   "쉼터 간격이 짧다 · 자주 쉰다고 씀"))
+    if _SHELTER_MANY.search(compact) and course.shelter_count < MANY_SHELTERS_MIN:
+        found.append(FactViolation("SHELTER_MANY", f"쉼터_수가 {course.shelter_count}인데 쉼터가 많다 · 여러 곳이라고 씀"))
+    if (course.shelter_count == 0 and "쉼터" in compact and not _SHELTER_NEGATED.search(compact)):
+        found.append(FactViolation("SHELTER_ABSENT", "쉼터_수가 0인데 쉼터가 있다고 씀"))
+    if TOILET_WORD in compact:
+        has_toilet = _toilet_count(course) > 0
+        negated = _TOILET_NEGATED.search(compact) is not None
+        if negated and has_toilet:
+            found.append(FactViolation("TOILET_CONTRADICT", "화장실이 있는 코스인데 없다 · 멀다고 씀"))
+        if not negated and not has_toilet:
+            found.append(FactViolation("TOILET_ABSENT", "확인되지 않은 화장실을 말함"))
+    rest = _INTERVAL_PHRASE.sub("", compact)  # '간격이 짧은 길'의 '짧은 길'을 거리 주장으로 잘못 보지 않게 뺌
+    if _DISTANCE_SHORT.search(rest) and (course.distance_km is None or course.distance_km > SHORT_DISTANCE_MAX_KM):
+        found.append(FactViolation("DISTANCE_SHORT",
+                                   f"거리_km가 {course.distance_km if course.distance_km is not None else '미확인'}인데 "
+                                   "거리가 짧다고 씀"))
+    minutes = course.standard_walk_minutes
+    if _TIME_SHORT.search(rest) and (minutes is None or minutes > SHORT_WALK_MAX_MINUTES):
+        found.append(FactViolation("WALK_TIME_SHORT",
+                                   f"표준_걷는_시간_분이 {minutes if minutes is not None else '미확인'}인데 금방 걷는다고 씀"))
+    if _FLAT.search(compact) and course.ascent_level not in FLAT_ASCENT_LEVELS:
+        found.append(FactViolation("FLAT_UNSUPPORTED", "코스 자료로 확인되지 않는 '완만 · 평탄 · 오르막 없음'을 씀"))
+    if _FEW_STAIRS.search(compact) and course.stair_level not in FEW_STAIR_LEVELS:
+        found.append(FactViolation("STAIRS_UNSUPPORTED", "코스 자료로 확인되지 않는 '계단 없음'을 씀"))
+    return found
+
+
+def fact_reason(violations: list[FactViolation]) -> TemplateReason:
+    """사실 위반을 기존 틀 사유로 바꿈(코스 서비스 · 화면 계약의 9값 안, 새 값을 만들지 않음).
+
+    화장실 · 시설 사실 → VALIDATION_FACILITY_NAME, 그 밖(수량 · 간격 · 거리 · 시간 · 오르막 · 계단) → VALIDATION_NUMBER.
+    """
+    if violations and all(item.code.startswith("TOILET_") for item in violations):
+        return TemplateReason.VALIDATION_FACILITY_NAME
+    return TemplateReason.VALIDATION_NUMBER
+
+
+def fact_feedback(violations: list[FactViolation]) -> str:
+    """재작성 피드백 글: 사실 위반 내용 + '재료 값과 맞게 다시 쓰기'."""
+    reasons = "; ".join(dict.fromkeys(item.feedback for item in violations))
+    return f"코스 사실과 어긋남: {reasons}. <material> 값과 맞는 표현만 쓰거나 그 내용을 빼고 다시 씀"
 
 
 def fingerprint(course: CourseCandidate, prompt_version: str, evidence_fingerprint: str,

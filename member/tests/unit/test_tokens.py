@@ -117,3 +117,14 @@ def test_gateway_claims_verifier_reads_headers():
         GatewayClaimsVerifier().verify(headers, {TokenKind.PARENT})
     with pytest.raises(MemberError):
         GatewayClaimsVerifier().verify({}, {TokenKind.OPERATOR})
+
+
+def test_child_link_key_carries_contract_claims():
+    """자녀 링크 열쇠 클레임: 나들이 yaml(childLinkKey)대로 자녀 번호 · 부부 번호 · 수락한 부모님 번호 목록."""
+    key = ISSUER.issue_child_link_key("k1", "ch1", ["signup"], ["p1"], CLOCK.now() + timedelta(hours=72), "couple-1")
+    claims = jwt.decode(key, _pem(EC, public=True), algorithms=["ES256"], options={"verify_aud": False,
+                                                                               "verify_iss": False})
+    assert (claims["sub"], claims["couple_id"], claims["accepted_parent_ids"]) == ("ch1", "couple-1", ["p1"])
+    unpaired = ISSUER.issue_child_link_key("k2", "ch1", ["signup"], [], CLOCK.now() + timedelta(hours=72))
+    assert "couple_id" not in jwt.decode(unpaired, _pem(EC, public=True), algorithms=["ES256"],
+                                         options={"verify_aud": False, "verify_iss": False})

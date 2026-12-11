@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Banner, Button, Cta, ErrorLine, Headline, LegalLine, LoadError, Loading, Screen, ScreenBody, SwitchRow, TopBar } from '@/components/common'
 import { ControlBlock } from '../course/CourseParts'
 import { useMarkOutingReady } from '@/hooks/useOutingStart'
@@ -10,7 +10,7 @@ import { P1 } from '../../paths'
 import { P2 } from '../walk/_parts/paths'
 import { useCourseView } from '../course/useCourseView'
 import { CourseRow, SunsetCard, WhoRow } from './_parts/TogetherParts'
-import { CONTROL_STALE_DAYS, useAfter, useWatchedOuting } from './_parts/togetherHooks'
+import { controlStaleMs, useAfter, useWatchedOuting } from './_parts/togetherHooks'
 
 /** 19 시작 확인. 두 분 모두 준비되면 같은 시각에 20으로. 통제 중 · 통제 정보 오래됨은 시작을 막고, 특보는 한 번 더 물음 */
 export default function StartCheckPage() {
@@ -43,7 +43,7 @@ export default function StartCheckPage() {
   const permitted = geo.state === 'granted' && !!consentVersion
   const control = view.control
   const checkedAt = control?.status_checked_at ? Date.parse(control.status_checked_at) : null
-  const stale = checkedAt != null && openedAt - checkedAt > CONTROL_STALE_DAYS * 86_400_000
+  const stale = checkedAt != null && openedAt - checkedAt > controlStaleMs()
   const controlled = control?.control_status === 'CONTROLLED'
   const noBundle = !view.stored
   const blocked = controlled || stale || !permitted
@@ -105,7 +105,7 @@ export default function StartCheckPage() {
                 icon="wifi"
                 title="길 정보를 아직 받지 않았어요"
                 text="받아 두면 전파가 없어도 길을 볼 수 있어요"
-                action={<a className="link-btn" style={{ color: 'inherit' }} href={P1.download(o.course_id)}>길 정보 받기</a>}
+                action={<Link className="link-btn" style={{ color: 'inherit' }} to={P1.download(o.course_id)}>길 정보 받기</Link>}
               />
             )
           ) : null}

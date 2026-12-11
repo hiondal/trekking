@@ -47,6 +47,19 @@ class ConfigStoreReader(ConfigPort):
                 logger.warning("설정 표 읽기 실패, 마지막 값 유지: %s", exc)
             return self._cached
 
+    def get_fresh_snapshot(self) -> dict[str, Any]:
+        """캐시 기한과 상관없이 표를 다시 읽고 캐시를 갱신함.
+
+        예외: 읽기 실패면 DependencyUnavailableError(아웃박스가 다시 시도).
+        """
+        with self._lock:
+            try:
+                self._cached = self._read()
+            except SQLAlchemyError as exc:
+                raise DependencyUnavailableError("설정 표를 읽지 못함") from exc
+            self._loaded_at = time.monotonic()
+            return self._cached
+
     def _read(self) -> dict[str, Any]:
         with self._engine.connect() as conn:
             rows = conn.execute(text("SELECT config_key, config_value FROM config_entry")).all()

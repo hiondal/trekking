@@ -13,7 +13,7 @@ from app.presentation.workers.pending_cleanup_job import run_cleanup_once
 def test_consumer_processes_sns_wrapped_event_and_acks(harness):
     """대기열의 SNS 봉투 사건을 풀어 처리하고 지움. 처리한 사건 번호가 기록됨."""
     family = harness.signup("prepared")
-    event_id = f"evt-{uuid.uuid4()}"
+    event_id = str(uuid.uuid4())
     body = {"event_id": event_id, "event_type": "OutingFinished", "couple_id": family.couple_id,
             "completed_to_end": False, "rest_count": 1}
     s = harness.settings

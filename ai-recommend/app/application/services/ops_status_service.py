@@ -1,6 +1,9 @@
 """운영 상태 확인 흐름(/ready 의존 확인 · /internal/metrics 지표 묶음)."""
+from datetime import datetime
+
 from app.application import config_keys
 from app.application.models import (
+    CircuitBreakerMetrics,
     LatencyStats,
     LlmUsageMetrics,
     MetricsResponse,
@@ -9,6 +12,7 @@ from app.application.models import (
     TokenUsage,
 )
 from app.application.ports import (
+    BreakerStatePort,
     ClockPort,
     ConfigPort,
     LanguageModelPort,
@@ -28,7 +32,10 @@ class OpsStatusService:
 
     def __init__(self, recommend_repo: RecommendRepositoryPort, sentence_repo: SentenceRepositoryPort,
                  queue: RecomputeQueuePort, usage: LlmUsagePort, llm: LanguageModelPort, config: ConfigPort,
-                 clock: ClockPort) -> None:
+                 clock: ClockPort, breaker_state: BreakerStatePort | None = None,
+                 breaker_key: str = "groq") -> None:
+        self.breaker_state = breaker_state
+        self.breaker_key = breaker_key
         self.recommend_repo = recommend_repo
         self.sentence_repo = sentence_repo
         self.queue = queue
@@ -67,5 +74,13 @@ class OpsStatusService:
             cost_usd=round(usage.cost_usd, 6), monthly_cap_usd=cap, cost_ratio=round(ratio, 4),
             alert_threshold_ratio=alert, throttled=llm_call_rules.is_throttled(ratio),
             latency_ms=LatencyStats(avg=usage.latency_avg_ms, p95=usage.latency_p95_ms))
-        return MetricsResponse(generated_at=now, llm_usage=llm_usage, circuit_breaker=self.llm.circuit_state(),
+        return MetricsResponse(generated_at=now, llm_usage=llm_usage, circuit_breaker=self._circuit_state(now),
                                sentence_stats=stats, recompute_queue=self.queue.get_metrics())
+
+    def _circuit_state(self, now: datetime) -> CircuitBreakerMetrics:
+        """작업자가 공유한 차단기 상태(LLM을 부르는 쪽은 작업자). 공유 행이 없으면(한 번도 바뀐 적 없음) 이 프로세스 값."""
+        if self.breaker_state is not None:
+            shared = self.breaker_state.load(self.breaker_key)
+            if shared is not None:
+                return shared.to_metrics(now)
+        return self.llm.circuit_state()

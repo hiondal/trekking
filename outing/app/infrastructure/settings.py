@@ -36,13 +36,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILES, extra="ignore")
 
     app_env: Literal["local", "test", "prod"]  # APP_ENV
-    service_name: str = "outing"  # OTEL_SERVICE_NAME과 별개, 토큰 aud · 서비스 토큰 iss로 씀
+    service_name: str = "outing"  # OTEL_SERVICE_NAME과 별개, 사람 토큰 aud 확인에 씀
     service_version: str = "0.1.0"
     auth_mode: Literal["local_jwt", "gateway_claims"]  # AUTH_MODE
     token_public_key: SecretStr = SecretStr("")  # TOKEN_PUBLIC_KEY(PEM, ES256 사람 토큰 검증)
-    token_issuer: str = "member"  # TOKEN_ISSUER, 사람 토큰 발급자
+    token_issuer: str = "member-service"  # TOKEN_ISSUER, 사람 토큰 발급자(회원 서비스 MEMBER_TOKEN_ISSUER와 같은 값)
     internal_service_token: SecretStr = SecretStr("")  # INTERNAL_SERVICE_TOKEN(PEM, 서비스 JWT 서명 개인 키)
     service_token_ttl_seconds: int = 60  # SERVICE_TOKEN_TTL_SECONDS
+    service_token_subject: str = "outing-service"  # SERVICE_TOKEN_SUBJECT, 서비스 토큰 iss · sub(호출자 이름 규약)
+    service_token_algorithm: str = "RS256"  # SERVICE_TOKEN_ALGORITHM
     config_cache_ttl_seconds: int  # CONFIG_CACHE_TTL_SECONDS
 
     db_host: str  # DB_HOST

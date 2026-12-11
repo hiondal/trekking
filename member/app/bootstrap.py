@@ -85,7 +85,7 @@ def _boto_client(settings: Settings, service: str):  # noqa: ANN202
 def _create_sms_gateway(settings: Settings) -> SmsGatewayPort:
     """SMS_MODE에 따라 SENS 실발송 또는 가짜(파일 기록) 어댑터를 고름."""
     if settings.sms_mode == "fake":
-        return FakeSmsGateway(settings.sms_fake_outbox_file)
+        return FakeSmsGateway(settings.sms_local_outbox_file)
     missing = [name for name, value in (("NCP_ACCESS_KEY", settings.ncp_access_key),
                                         ("NCP_SECRET_KEY", settings.ncp_secret_key),
                                         ("NCP_SENS_SERVICE_ID", settings.ncp_sens_service_id),

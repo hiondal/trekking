@@ -21,6 +21,10 @@ class DependencyUnavailableError(Exception):
     """바깥 의존(DB 제외 서비스 · 대기열 · 저장소) 일시 불가. 서비스가 폴백 또는 503으로 바꿈."""
 
 
+class MalformedMessageError(ValueError):
+    """대기열 메시지의 필수 칸이 없거나 모양이 틀림. 다시 받아도 같으므로 삭제하지 않고 거절(재전달 한도 뒤 DLQ)."""
+
+
 class ErrorDetail(BaseModel):
     """오류 상세 한 건(필드 이름과 사유)."""
 
@@ -96,6 +100,7 @@ class ChildLinkClaims:
     child_id: str
     couple_id: str
     accepted_parent_ids: tuple[str, ...] = ()
+    key_id: str | None = None
 
 
 @dataclass(frozen=True)

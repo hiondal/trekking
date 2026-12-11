@@ -368,6 +368,14 @@ class MemberClientPort(Protocol):
         """제한 1초 · 차단기. 실패 · 차단기 열림은 DependencyUnavailableError."""
 
 
+class ChildLinkKeyStatusPort(Protocol):
+    """자녀 링크 열쇠의 폐기 · 만료 상태 확인(회원 서비스가 상태 원본)."""
+
+    @abstractmethod
+    def is_active(self, key_id: str, child_id: str) -> bool:
+        """열쇠가 살아 있으면 True, 폐기 · 만료 · 없음이면 False. 확인 실패는 DependencyUnavailableError(닫힘)."""
+
+
 class RecordRepositoryPort(Protocol):
     """나들이 기록 · 후기 · 사진 · 질문 답 · 좋아요 저장소."""
 

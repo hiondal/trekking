@@ -22,7 +22,7 @@ export default function PinLoginPage() {
   const appellation = useDeviceStore((s) => s.appellation)
   const clearDevice = useDeviceStore((s) => s.clearDevice)
   const accessToken = useAuthStore((s) => s.accessToken)
-  const login = useLoginWithPin()
+  const { mutate: loginMutate, isPending: loginPending } = useLoginWithPin()
   const [pin, setPin] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [dotErr, setDotErr] = useState(false)
@@ -50,7 +50,7 @@ export default function PinLoginPage() {
   const onFull = useCallback(
     (p: string) => {
       if (!deviceId) return
-      login.mutate(
+      loginMutate(
         { deviceId, pin: p },
         {
           onSuccess: () => navigate(from && from !== P1.pin ? from : P1.main, { replace: true }),
@@ -84,7 +84,7 @@ export default function PinLoginPage() {
         },
       )
     },
-    [deviceId, login, navigate, from, clearDevice],
+    [deviceId, loginMutate, navigate, from, clearDevice],
   )
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export default function PinLoginPage() {
           받아 다시 연결해 주세요
         </p>
       </ScreenBody>
-      <Keypad onKey={onKey} disabled={locked || login.isPending} />
+      <Keypad onKey={onKey} disabled={locked || loginPending} />
     </Screen>
   )
 }

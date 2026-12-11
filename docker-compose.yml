@@ -50,7 +50,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # moto 기동 뒤 주제 · 대기열 · DLQ · 구독 · 버킷을 만드는 일회성 컨테이너(여러 번 실행해도 결과 같음)
+  # moto 기동 뒤 주제 · 대기열 · DLQ · 구독 · 버킷(사진 · 묶음 · RAG 색인)을 만드는 일회성 컨테이너(여러 번 실행해도 결과 같음)
   # 다시 만들기: docker compose run --rm moto-init
   moto-init:
     image: python:3.12-slim
@@ -63,6 +63,7 @@ services:
       AWS_REGION: ${AWS_REGION:-ap-northeast-2}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}                 # 로컬 가짜 키
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}         # 로컬 가짜 키
+      RAG_INDEX_BUCKET: ${RAG_INDEX_BUCKET:-trekking-rag-index}     # AI RAG 색인 버킷(ai-recommend RAG_INDEX_BUCKET과 같은 값)
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PIP_ROOT_USER_ACTION: ignore
     volumes:

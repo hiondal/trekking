@@ -1,6 +1,6 @@
 """moto 서버에 로컬 메시지 자원을 만든다(여러 번 실행해도 결과 같음).
 
-만드는 것: SNS 주제 1, SQS 대기열 6 + DLQ 6, 구독(원본 전달 + event_type 필터), S3 버킷 2.
+만드는 것: SNS 주제 1, SQS 대기열 6 + DLQ 6, 구독(원본 전달 + event_type 필터), S3 버킷 3(사진 · 코스 묶음 · AI RAG 색인).
 moto는 메모리 저장이라 재기동하면 사라지므로 기동 뒤 매번 실행한다(compose의 moto-init이 자동 실행).
 """
 import json
@@ -13,7 +13,9 @@ from botocore.exceptions import ClientError
 ENDPOINT = os.environ.get("AWS_ENDPOINT_URL", "http://localhost:5000")
 REGION = os.environ.get("AWS_REGION", "ap-northeast-2")
 TOPIC = os.environ.get("EVENT_TOPIC_NAME", "trekking-events")
-BUCKETS = ["trekking-photo", "trekking-bundle"]
+# AI RAG 색인 버킷 이름은 ai-recommend 설정 RAG_INDEX_BUCKET과 같은 값(기본 trekking-rag-index)
+RAG_INDEX_BUCKET = os.environ.get("RAG_INDEX_BUCKET", "trekking-rag-index")
+BUCKETS = ["trekking-photo", "trekking-bundle", RAG_INDEX_BUCKET]
 MAX_RECEIVE = 5          # 최대 수신 횟수(HLA 8.3.1 시작값 가정)
 DAY = 24 * 3600
 
@@ -51,7 +53,14 @@ def ensure_queue(sqs, name, retention_days, dlq_arn=None):
     attrs = {"MessageRetentionPeriod": str(retention_days * DAY), "VisibilityTimeout": "60"}
     if dlq_arn:
         attrs["RedrivePolicy"] = json.dumps({"deadLetterTargetArn": dlq_arn, "maxReceiveCount": MAX_RECEIVE})
-    url = sqs.create_queue(QueueName=name, Attributes=attrs)["QueueUrl"]
+    try:
+        url = sqs.create_queue(QueueName=name, Attributes=attrs)["QueueUrl"]
+    except ClientError as e:
+        # 같은 이름이 다른 속성으로 이미 있으면(시험이 속성을 바꾼 경우 등) 속성만 맞춰 다시 실행해도 결과가 같게 함
+        if e.response["Error"]["Code"] not in ("QueueAlreadyExists", "QueueNameExists"):
+            raise
+        url = sqs.get_queue_url(QueueName=name)["QueueUrl"]
+        sqs.set_queue_attributes(QueueUrl=url, Attributes=attrs)
     arn = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
     return url, arn
 

@@ -4,7 +4,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from app.application.models.common import ConfigSnapshot
+from app.application.models.common import ConfigSnapshot, MalformedMessageError
 from app.application.services.queue_consumers import LocationQueueConsumer, SubscriptionConsumer
 from app.application.services.schedule_worker_service import ScheduleWorkerService
 from app.presentation import worker_runner
@@ -122,3 +122,53 @@ def test_ticks_registry_names_match_entry_points():
     )
     assert worker_runner.outbox_tick(workers) == 8
     assert worker_runner.inner_tick(workers) == 7
+
+
+def test_bundle_runs_every_worker_including_inner_event_dispatch(monkeypatch):
+    """묶음 실행기는 안쪽 사건 분배(기록 행 생성)와 예약 작업자를 포함해 작업자 5개를 모두 띄움.
+
+    안쪽 사건 분배가 빠지면 걷기를 마쳐도 기록 행이 안 생겨 후기 · 사진 · 추억 API가 404가 됨(프론트 실연동 결함 1).
+    """
+    started: list[str] = []
+    monkeypatch.setattr("app.bootstrap.create_workers", lambda: SimpleNamespace(config=CONFIG))
+    monkeypatch.setattr(worker_runner, "install_signal_handlers", lambda stop: stop.set())  # 바로 종료
+    monkeypatch.setattr(worker_runner, "run_loop", lambda name, tick, workers, stop: started.append(name))
+
+    worker_runner.run_bundle()
+
+    assert sorted(started) == sorted(worker_runner.TICKS)
+    assert {"inner-event-consumer", "schedule-worker"} <= set(started)
+
+
+def test_location_consumer_rejects_malformed_message_without_stopping():
+    """outing_id 없는 메시지는 거절(삭제하지 않아 재전달 한도 뒤 DLQ), 다음 메시지는 계속 처리."""
+    saved = []
+
+    def save(body):
+        if "outing_id" not in body:
+            raise MalformedMessageError("outing_id missing")
+        saved.append(body)
+        return 1
+
+    queue = FakeQueue([("bad", {"person_id": "p"}), ("ok", {"outing_id": "o", "person_id": "p"})])
+    consumer = LocationQueueConsumer(queue, SimpleNamespace(save_batch=save), CONFIG)
+    assert consumer.run_once() == 1
+    assert queue.deleted == ["ok"] and len(saved) == 1
+
+
+def test_save_batch_raises_malformed_for_missing_or_bad_fields():
+    import pytest
+
+    from app.application.services.walk.location_services import LocationSaveService
+
+    service = LocationSaveService(None, None, None, None, None, None)  # type: ignore[arg-type]
+    for body in (
+        {},
+        {"person_id": "p"},
+        {"outing_id": "o"},
+        {"outing_id": "", "person_id": "p"},
+        {"outing_id": "o", "person_id": "p", "points": "x"},
+        {"outing_id": 5, "person_id": "p"},
+    ):
+        with pytest.raises(MalformedMessageError):
+            service.save_batch(body)  # DB를 건드리기 전에 거절

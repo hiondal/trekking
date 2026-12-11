@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Bullets, Button, Choice, Cta, ErrorLine, Headline, LoadError, Loading, ResultBlock, Screen, ScreenBody, SectionTitle, StateDot, TopBar } from '@/components/common'
-import { useConsentForm, useSubmitConsent } from '@/hooks/useMember'
+import { Bullets, Button, Choice, Cta, ErrorLine, Headline, Icon, LoadError, Loading, ResultBlock, Screen, ScreenBody, SectionTitle, Sheet, StateDot, TopBar } from '@/components/common'
+import { useLocationConsentDocument, usePersonalConsentDocument } from '@/hooks/useMember'
 import { useGeolocationPermission, useNotificationPermission, type PermState } from '@/hooks/usePermissions'
 import { errorMessage } from '@/services/api'
 import { useDeviceStore } from '@/store'
 import { P1 } from '../../paths'
-import { pickConsentDocs } from '../onboarding/consentDocs'
 
 function PermRow({ name, state, action, onAction }: { name: string; state: PermState; action: string; onAction: () => void }) {
   const ok = state === 'granted'
@@ -30,16 +29,18 @@ export default function LocationConsentPage() {
   const setVersion = useDeviceStore((s) => s.setLocationConsentVersion)
   const battery = useDeviceStore((s) => s.batteryExceptionConfirmed)
   const setBattery = useDeviceStore((s) => s.setBatteryExceptionConfirmed)
-  const form = useConsentForm(!stored)
-  const submit = useSubmitConsent()
+  const form = useLocationConsentDocument()
   const geo = useGeolocationPermission()
   const note = useNotificationPermission()
   const [on, setOn] = useState(false)
+  const personalDoc = usePersonalConsentDocument()
   const [declined, setDeclined] = useState(false)
+  const [terms, setTerms] = useState<'location' | 'privacy' | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   const bar = <TopBar title="위치 동의" back={P1.waiting(outingId)} />
-  const doc = stored ?? (form.data ? pickConsentDocs(form.data).location : null)
+  // 현재 판은 서버 창구에서 받고, 받지 못하면 가입 때 받아 둔 문서를 씀
+  const doc = form.data ? { version: form.data.version } : stored
   const version = doc?.version ?? null
   if (!stored && form.isPending) return <Screen>{bar}<Loading /></Screen>
   if (!stored && form.isError) return <Screen>{bar}<LoadError message={errorMessage(form.error)} onRetry={() => form.refetch()} /></Screen>
@@ -62,16 +63,19 @@ export default function LocationConsentPage() {
     )
   }
 
+  // 약관 · 처리방침 아래 창에 보여 줄 문서(위치 이용 약관 = 위치 동의 문서, 처리방침 = 개인정보 동의 문서)
+  const termsDoc =
+    terms === 'location'
+      ? { title: '위치 이용 약관', version: doc?.version ?? null, summary: form.data?.summary ?? stored?.summary ?? null, url: form.data?.document_url ?? stored?.documentUrl ?? null }
+      : terms === 'privacy'
+        ? { title: '개인정보 처리방침', version: personalDoc.data?.version ?? null, summary: personalDoc.data?.summary ?? null, url: personalDoc.data?.document_url ?? null }
+        : null
+
+  // 위치 동의는 회원 동의 창구(연결 단계 전용)가 아니라 19의 준비 기록(location_consent_version)으로 남음
   const agree = async () => {
     setErr(null)
     if (!version) {
       setErr('위치 동의 문서를 불러오지 못했어요. 잠시 뒤 다시 해 주세요')
-      return
-    }
-    try {
-      await submit.mutateAsync({ decision: 'AGREE', consents: [{ consent_type: 'LOCATION', version, agreed: true }] })
-    } catch (e) {
-      setErr(errorMessage(e))
       return
     }
     setVersion(version)
@@ -102,12 +106,39 @@ export default function LocationConsentPage() {
           <PermRow name="화면 켜 두기(절전 예외)" state={battery ? 'granted' : 'prompt'} action="설정했어요" onAction={() => setBattery(true)} />
         </div>
         <p className="body-sm sub mt-16" style={{ padding: '0 4px' }}>동의를 거두려면 내 정보 → 전화로 요청하기에서 할 수 있어요.</p>
+        <div className="row-flex mt-8" style={{ flexWrap: 'wrap', gap: '0 16px' }}>
+          <button type="button" className="link-btn" onClick={() => setTerms('location')}>
+            위치 이용 약관 <Icon name="chevron" />
+          </button>
+          <button type="button" className="link-btn" onClick={() => setTerms('privacy')}>
+            개인정보 처리방침 <Icon name="chevron" />
+          </button>
+        </div>
         {err ? <div className="mt-12"><ErrorLine>{err}</ErrorLine></div> : null}
       </ScreenBody>
       <Cta note={on ? undefined : '위 동의 칸을 눌러야 다음으로 갈 수 있어요'}>
-        <Button disabled={!on} loading={submit.isPending} onClick={() => void agree()}>동의하고 다음</Button>
+        <Button disabled={!on} onClick={() => void agree()}>동의하고 다음</Button>
         <Button kind="ghost" onClick={() => { setVersion(null); setDeclined(true) }}>동의하지 않을게요</Button>
       </Cta>
+      {termsDoc ? (
+        <Sheet onClose={() => setTerms(null)} labelledBy="terms-title">
+          <h2 id="terms-title">{termsDoc.title}</h2>
+          {terms === 'privacy' && personalDoc.isPending ? <Loading /> : null}
+          {termsDoc.summary ? <p className="sheet-text">{termsDoc.summary}</p> : null}
+          {termsDoc.version ? <p className="body-sm sub">약관 판 {termsDoc.version}</p> : null}
+          {terms === 'privacy' && personalDoc.isError ? <ErrorLine>{errorMessage(personalDoc.error)}</ErrorLine> : null}
+          {termsDoc.url ? (
+            <a className="link-btn" href={termsDoc.url} target="_blank" rel="noopener noreferrer">
+              전문 보기 <Icon name="chevron" />
+            </a>
+          ) : null}
+          <div className="mt-24 stack">
+            <Button kind="ghost" onClick={() => setTerms(null)}>
+              닫기
+            </Button>
+          </div>
+        </Sheet>
+      ) : null}
     </Screen>
   )
 }

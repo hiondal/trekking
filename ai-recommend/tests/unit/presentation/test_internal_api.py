@@ -29,7 +29,8 @@ BODY = {"target_type": "REGION", "region": "SEOUL-NORTH", "reason": "WEIGHT_CHAN
 def build(queue_up=True):
     repo = FakeRecommendRepo()
     repo.save_couple_input(CoupleInput("ps_1", 1, "60s", "SEOUL-NORTH", 1, 1))
-    queue = FakeQueue(up=queue_up)
+    repo.replace_candidates("SEOUL-NORTH", [], 1)
+    queue = FakeQueue(up=queue_up, fail=not queue_up)
     intake = EventIntakeService(FakeProcessed(), repo, FakeSentenceRepo(), queue, FakeOutbox(), FakeUow(), FixedClock())
     ops = OpsStatusService(repo, FakeSentenceRepo(), queue, FakeUsage(), FakeLlm(), FakeConfig(), FixedClock())
     services = SimpleNamespace(intake=intake, ops=ops, token_verifier=FakeVerifier())
@@ -41,7 +42,9 @@ def test_recompute_202_and_request_id_echo():
     res = client.post("/internal/recompute", json=BODY,
                       headers={"Authorization": "Bearer ok-ai.recompute", "X-Request-Id": "req_abc-1"})
     assert res.status_code == 202 and res.headers["X-Request-Id"] == "req_abc-1"
-    assert res.json() == {"request_id": "req_abc-1", "target_couple_count": 1, "accepted_job_count": 1}
+    body = res.json()
+    assert (body["request_id"], body["target_type"]) == ("req_abc-1", "REGION")
+    assert (body["target_couple_count"], body["accepted_job_count"]) == (1, 1) and body["accepted_at"]
     assert len(queue.jobs) == 1
 
 
@@ -87,7 +90,7 @@ def test_metrics_and_ready():
     client, _ = build()
     res = client.get("/internal/metrics", headers={"Authorization": "Bearer ok-ai.metrics.read"})
     assert res.status_code == 200
-    assert set(res.json()) >= {"llm_usage", "circuit_breaker", "sentence_stats", "queue", "collected_at"}
+    assert set(res.json()) >= {"llm_usage", "circuit_breaker", "sentence_stats", "recompute_queue", "generated_at"}
     assert client.get("/ready").status_code == 200
     down, _ = build(queue_up=False)
     ready = down.get("/ready")

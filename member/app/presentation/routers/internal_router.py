@@ -29,4 +29,9 @@ def build_internal_router(api: ApiContext) -> APIRouter:
         """S-3 알림 대상."""
         return api.services().couple_query.notification_targets(couple_id)
 
+    @router.get("/child-link-keys/{key_id}", responses=_ERRORS, operation_id="getChildLinkKeyStatus")
+    def get_child_link_key_status(key_id: str, child_id: str, _caller: Service) -> dict[str, bool]:
+        """나들이가 자녀 열쇠 폐기 · 만료를 확인하는 내부 창구(yaml 밖 추가, 클로니 확인 필요)."""
+        return {"active": api.services().child_link.key_is_active(key_id, child_id)}
+
     return router

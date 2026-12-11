@@ -33,8 +33,9 @@ from app.application.ports import (
     UnitOfWorkPort,
 )
 from app.domain import llm_call_rules, rag_rules, sentence_rules
-from app.domain.entities import ReasonSentence, RetrievedChunk, SentenceKey, SentenceMaterial
+from app.domain.entities import CourseCandidate, ReasonSentence, RetrievedChunk, SentenceKey, SentenceMaterial
 from app.domain.enums import SentenceType, TemplateReason
+from app.domain.sentence_rules import FactViolation
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +94,9 @@ class ReasonSentenceService:
         """조합 키 1개의 이유 문장을 만듦.
 
         분기(LLM을 부르지 않는 경우 먼저): 코스 재료 없음 → SKIPPED_NO_INPUT, 근거 검색 실패 → 저장 AI 문장 유지
-        또는 GENERATION_FAILED 틀, 지문 같은 AI 문장 → REUSED, 월 비용 100% → COST_LIMIT 틀, 근거 0건 →
-        NO_EVIDENCE 틀. 그 밖에는 LLM 생성 · 인용 검증 → 출력 검사 → 저장 + E-9.
+        또는 GENERATION_FAILED 틀, 지문 같은 AI 문장 → REUSED, 월 비용 100% → COST_LIMIT 틀, 코스 · 길 근거 0건
+        (공통 안내만 · 0건) → NO_EVIDENCE 틀. 그 밖에는 근거를 코스 우선으로 줄 세워 LLM 생성 · 인용 검증(글자 대조 +
+        코스 근거 인용) → 출력 검사 4종 → 사실 대조(위반 시 재작성 1회) → 저장 + E-9.
         예외: 작업 칸이 비면 ValueError(처리 실패 → 재전달).
         """
         if job.job_type is not RecomputeJobType.SENTENCE_GENERATE or job.sentence_key is None:
@@ -132,23 +134,35 @@ class ReasonSentenceService:
         if llm_call_rules.is_throttled(llm_call_rules.cost_ratio(snapshot.cost_usd, settings.monthly_cap_usd)):
             self._save_template(key, TemplateReason.COST_LIMIT, current_fp, None, settings)
             return HandleOutcome.APPLIED
-        if not evidence:
+        if not any(rag_rules.is_course_scoped(chunk) for chunk in evidence):
+            # 코스 · 길 근거 0건(공통 안내만)이면 '그 코스'의 이유를 댈 수 없음 → LLM 없이 틀(6.3 범위 밖 기대 결과)
             self._save_template(key, TemplateReason.NO_EVIDENCE, current_fp, None, settings)
             return HandleOutcome.APPLIED
 
         budget = _CallBudget(limit=settings.max_llm_calls_per_key)
+        ordered = rag_rules.prioritize_evidence(evidence)
+        model_used: str | None = None
         try:
-            result = self._generate_grounded(material, evidence, settings, budget, month)
+            result = self._generate_grounded(material, ordered, settings, budget, month)
+            model_used = result.model_used
+            sentence, failure = self._check_output(result, material, course, settings)
+            if isinstance(failure, list):
+                # 사실 대조 위반: 위반 내용을 피드백으로 1회만 다시 씀(키당 호출 상한 안). 그래도 어긋나면 틀
+                if budget.exhausted():
+                    raise _TemplateOutcome(sentence_rules.fact_reason(failure))
+                logger.info("사실 대조 위반 → 재작성 key=%s codes=%s", key, [item.code for item in failure])
+                result = self._generate_grounded(material, ordered, settings, budget, month,
+                                                 first_feedback=sentence_rules.fact_feedback(failure), rounds=1)
+                model_used = result.model_used
+                sentence, failure = self._check_output(result, material, course, settings)
+                if isinstance(failure, list):
+                    raise _TemplateOutcome(sentence_rules.fact_reason(failure))
+            if failure is not None:
+                raise _TemplateOutcome(failure)
         except _TemplateOutcome as outcome:
-            self._save_template(key, outcome.reason, current_fp, budget, settings)
-            return HandleOutcome.APPLIED
-
-        sentence = (result.sentence or "").strip()
-        check = sentence_rules.check_sentence(sentence, material, course.facility_names, settings.forbidden_words,
-                                              settings.generic_facility_words)
-        if not check.passed and check.reason is not None:
             # 버린 문장 본문은 저장 · 기록하지 않음(사유만, NFR-COMM-080a)
-            self._save_template(key, check.reason, current_fp, budget, settings, model_used=result.model_used)
+            logger.info("문장 틀 key=%s reason=%s", key, outcome.reason.value)
+            self._save_template(key, outcome.reason, current_fp, budget, settings, model_used=model_used)
             return HandleOutcome.APPLIED
 
         cited = next(chunk for chunk in evidence if chunk.chunk_id == result.chunk_id)
@@ -195,15 +209,33 @@ class ReasonSentenceService:
         """조합 키 재료로 조회문을 만들어 그 코스 범위의 근거를 찾음(역할 · 코스 번호는 서버 값)."""
         return self.retriever.retrieve(rag_rules.build_query(material, key.course_id))
 
+    def _check_output(self, result: GenerationResult, material: SentenceMaterial, course: CourseCandidate,
+                      settings: SentenceSettings) -> tuple[str, TemplateReason | list[FactViolation] | None]:
+        """출력 검사 4종(길이 · 숫자 · 금칙어 · 시설 이름) → 사실 대조 순서로 봄.
+
+        반환값: (문장, 실패). 실패가 None이면 통과, TemplateReason이면 4종 탈락(재작성 없음, 4.2 표),
+        FactViolation 목록이면 사실 대조 위반(재작성 1회 대상).
+        """
+        sentence = (result.sentence or "").strip()
+        check = sentence_rules.check_sentence(sentence, material, course.facility_names, settings.forbidden_words,
+                                              settings.generic_facility_words)
+        if not check.passed and check.reason is not None:
+            return sentence, check.reason
+        violations = sentence_rules.check_facts(sentence, course)
+        return sentence, (violations or None)
+
     def _generate_grounded(self, material: SentenceMaterial, evidence: list[RetrievedChunk],
-                           settings: SentenceSettings, budget: _CallBudget, month: str) -> GenerationResult:
+                           settings: SentenceSettings, budget: _CallBudget, month: str, first_feedback: str = "",
+                           rounds: int | None = None) -> GenerationResult:
         """LLM 생성 + 인용 검증 재작성(최대 max_citation_rewrites회, 키당 호출 상한 안).
 
+        인용 검증 = 글자 그대로 대조(rag_rules.verify_citation) + 코스 근거 인용 규칙(verify_course_citation).
+        first_feedback은 사실 대조 재작성 때 첫 호출에 넣는 피드백, rounds는 이번 호출 횟수 상한(없으면 설정값 + 1).
         예외: _TemplateOutcome(NO_EVIDENCE · CITATION_FAILED · CIRCUIT_OPEN · GENERATION_FAILED).
         """
         evidence_text = {chunk.chunk_id: chunk.text for chunk in evidence}
-        feedback = ""
-        for _round in range(settings.max_citation_rewrites + 1):
+        feedback = first_feedback
+        for _round in range(rounds if rounds is not None else settings.max_citation_rewrites + 1):
             if budget.exhausted():
                 break
             try:
@@ -217,7 +249,8 @@ class ReasonSentenceService:
                 raise _TemplateOutcome(TemplateReason.GENERATION_FAILED) from error
             if result.sentence is None or not result.sentence.strip():
                 raise _TemplateOutcome(TemplateReason.NO_EVIDENCE)
-            failures = rag_rules.verify_citation(result.chunk_id or "", result.quote or "", evidence_text)
+            failures = (rag_rules.verify_citation(result.chunk_id or "", result.quote or "", evidence_text)
+                        or rag_rules.verify_course_citation(result.chunk_id or "", evidence))
             if not failures:
                 return result
             feedback = "; ".join(failures)

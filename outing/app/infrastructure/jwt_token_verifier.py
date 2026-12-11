@@ -41,19 +41,32 @@ class JwtTokenVerifier(TokenVerifierPort):
         """sub = 사람 번호, couple_id 필수, device_id 선택. 자녀 열쇠 · 운영자 토큰은 거부함."""
         claims = self._decode(token)
         couple_id = claims.get("couple_id")
-        if not couple_id or "accepted_parent_ids" in claims or claims.get("token_use") not in (None, "parent"):
+        if (
+            not couple_id
+            or "accepted_parent_ids" in claims
+            or claims.get("token_use") not in (None, "parent")
+            or claims.get("typ") not in (None, "parent")
+        ):
             raise unauthorized()
         device = claims.get("device_id")
         return ParentClaims(str(claims["sub"]), str(couple_id), str(device) if device else None)
 
     def verify_child_link(self, token: str) -> ChildLinkClaims:
-        """sub = 자녀 번호, couple_id · accepted_parent_ids 필수."""
+        """sub = 자녀 번호, couple_id · accepted_parent_ids 필수, key_id는 열쇠 상태 확인에 씀."""
         claims = self._decode(token)
         couple_id = claims.get("couple_id")
         accepted = claims.get("accepted_parent_ids")
-        if not couple_id or not isinstance(accepted, list) or claims.get("token_use") not in (None, "child_link"):
+        if (
+            not couple_id
+            or not isinstance(accepted, list)
+            or claims.get("token_use") not in (None, "child_link")
+            or claims.get("typ") not in (None, "child_link")
+        ):
             raise unauthorized()
-        return ChildLinkClaims(str(claims["sub"]), str(couple_id), tuple(str(item) for item in accepted))
+        key_id = claims.get("key_id")
+        return ChildLinkClaims(
+            str(claims["sub"]), str(couple_id), tuple(str(item) for item in accepted), str(key_id) if key_id else None
+        )
 
     def verify_admin(self, token: str) -> AdminClaims:
         """sub = 운영자 번호, roles 목록. 역할이 없는 사람 토큰은 빈 역할로 돌려 권한 단계에서 403이 되게 함."""

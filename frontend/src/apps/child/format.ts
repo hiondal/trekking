@@ -16,7 +16,7 @@ export const isValidPhone = (raw: string): boolean => /^010\d{8}$/.test(digitsOf
 export const maskPhone = (raw: string): string => `010-****-${digitsOf(raw).slice(-4)}`
 
 /** 부부 이름 규칙: 한글 · 영어 · 숫자만, 1 ~ 10자 */
-export const isValidCoupleName = (v: string): boolean => /^[가-힣A-Za-z0-9]{1,10}$/.test(v)
+export const isValidCoupleName = (v: string): boolean => v.length <= 10 && /^[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*$/.test(v)
 
 /** 남은 초를 9:58 모양으로 */
 export function formatRemain(seconds: number): string {

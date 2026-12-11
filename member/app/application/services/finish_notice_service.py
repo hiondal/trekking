@@ -1,4 +1,6 @@
 """마침 문자 서비스: 나들이 마침 사건(E-5)을 받아, 공개를 켠 자녀에게만 안내 문자 작업을 적재함(UFR-WALK-340)."""
+import json
+
 from app.application.models.api import OutingFinishedEvent
 from app.application.services.context import MemberContext
 from app.application.services.outbox_factory import sms_job
@@ -22,6 +24,8 @@ class FinishNoticeService:
         예외: 본문이 사건 형식이 아니면 ValueError(pydantic ValidationError 포함)를 그대로 올림(대기열이 재전달 후 DLQ로 보냄).
         방법: 사건 번호 기록과 문자 작업 적재를 한 트랜잭션에 둠. 문구에는 켠 항목(끝낸 일 · 쉼 횟수 합계)만 넣음.
         """
+        if self._other_event_type(body):
+            return False  # 구독 대상이 아닌 사건은 건너뜀(대기열에서 지워 재전달 · DLQ 소음을 막음)
         event = OutingFinishedEvent.model_validate_json(body)
         with self.ctx.uow.transaction():
             now = self.ctx.clock.now()
@@ -33,6 +37,15 @@ class FinishNoticeService:
             for child_id in dict.fromkeys(c.child_id for c in accepted):
                 self._notify_child(event, child_id, [c for c in accepted if c.child_id == child_id], by_id)
             return True
+
+    @staticmethod
+    def _other_event_type(body: str) -> bool:
+        """본문이 JSON 객체이고 event_type이 OutingFinished가 아니면 True."""
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError:
+            return False
+        return isinstance(data, dict) and "event_type" in data and data["event_type"] != OUTING_FINISHED_EVENT
 
     def _notify_child(self, event: OutingFinishedEvent, child_id: str, connections: list[ChildConnection],
                       people: dict[str, Person]) -> None:

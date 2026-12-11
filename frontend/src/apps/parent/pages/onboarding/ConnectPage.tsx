@@ -2,10 +2,12 @@ import { useEffect, useId, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Banner, Button, Cta, ErrorLine, Headline, Icon, LegalLine, OtpBoxes, Screen, ScreenBody, Sheet, TopBar } from '@/components/common'
 import { useConnectFirstDevice } from '@/hooks/useMember'
+import { useToast } from '@/hooks/useToast'
 import { apiErrorOf, errorMessage } from '@/services/api'
 import type { DeviceInfo } from '@/services/api/member'
 import { durationLabel, timeLabel } from '../../format'
 import { P1 } from '../../paths'
+import { SUPPORT_PHONE } from '../family/myInfoText'
 
 const CODE_LEN = 6
 const PHONE_RE = /^010\d{8}$/
@@ -34,6 +36,7 @@ export default function ConnectPage() {
   const loc = useLocation()
   const cut = (loc.state as { cut?: boolean } | null)?.cut === true
   const connect = useConnectFirstDevice()
+  const toast = useToast()
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -67,6 +70,12 @@ export default function ConnectPage() {
       .catch(() => undefined)
     return () => ac.abort()
   }, [])
+
+  // 전화로 문의하기: 고객 센터 번호가 있으면 휴대폰 전화를 열고, 아직 없으면 그 사실을 알림
+  const callSupport = () => {
+    if (SUPPORT_PHONE) window.location.href = `tel:${SUPPORT_PHONE.replace(/[^0-9+]/g, '')}`
+    else toast('고객 센터 전화번호를 준비하고 있어요. 자녀분께 시작번호를 다시 받아 주세요')
+  }
 
   const locked = block?.kind === 'locked'
   const expired = block?.kind === 'expired'
@@ -105,7 +114,12 @@ export default function ConnectPage() {
           }
           setCodeErr(true)
           if (status === 400 && body?.remaining_attempts != null) {
-            setErr(`문자에 적힌 번호를 다시 확인해 주세요. ${body.remaining_attempts}번 더 넣을 수 있어요`)
+            // 남은 횟수가 0이면 '0번 더'라고 쓰지 않고 번호와 휴대폰 번호를 함께 다시 보도록 안내
+            setErr(
+              body.remaining_attempts > 0
+                ? `문자에 적힌 번호를 다시 확인해 주세요. ${body.remaining_attempts}번 더 넣을 수 있어요`
+                : '휴대폰 번호와 문자에 적힌 시작번호를 다시 확인해 주세요',
+            )
           } else setErr(errorMessage(e))
         },
       },
@@ -221,8 +235,8 @@ export default function ConnectPage() {
       <Cta>
         {expired ? (
           <>
-            <Button icon="info" onClick={() => setSheet(true)}>
-              다시 받는 법 보기
+            <Button icon="phone" onClick={callSupport}>
+              전화로 문의하기
             </Button>
             <Button kind="ghost" onClick={() => navigate(P1.intro, { replace: true })}>
               처음 화면으로
@@ -247,6 +261,9 @@ export default function ConnectPage() {
           </p>
           <LegalLine>시작번호는 정해진 기간이 지나거나 한 번 쓰면 다시 쓸 수 없어요</LegalLine>
           <div className="mt-24 stack">
+            <Button kind="secondary" icon="phone" onClick={callSupport}>
+              전화로 문의하기
+            </Button>
             <Button kind="ghost" onClick={() => setSheet(false)}>
               닫기
             </Button>

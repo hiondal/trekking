@@ -2455,8 +2455,8 @@ components:
             $ref: '#/components/schemas/SourceCheckTime'
         current_bundle_version:
           type: integer
-          minimum: 1
-          description: 코스 묶음 현재 판 번호
+          minimum: 0
+          description: 코스 묶음 현재 판 번호(0 = 아직 발행된 묶음 없음, Phase 3 D-11 보완)
           example: 15
         redownload_recommended:
           type: boolean

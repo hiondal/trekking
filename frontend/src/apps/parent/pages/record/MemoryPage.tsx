@@ -39,8 +39,12 @@ export default function MemoryPage() {
   const me = useMyTitle() ?? '나'
   const [pos, setPos] = useState(0)
 
+  // 열 때와 전파가 돌아올 때(online) 대기 사진을 올림
   useEffect(() => {
-    void flushPhotos(outingId).catch(() => undefined)
+    const flush = () => void flushPhotos(outingId).catch(() => undefined)
+    flush()
+    window.addEventListener('online', flush)
+    return () => window.removeEventListener('online', flush)
   }, [outingId])
 
   if (detail.isLoading) return <Loading />

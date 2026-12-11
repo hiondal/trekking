@@ -22,6 +22,7 @@ from app.application.models import (
     SentenceLookup,
     SentenceStatsMetrics,
     ServiceClaims,
+    SharedBreakerState,
     TokenUsage,
 )
 from app.domain.entities import (
@@ -230,6 +231,18 @@ class LlmUsagePort(Protocol):
     @abstractmethod
     def record_request(self, month: str, reused: bool) -> None:
         """문장 만들기 요청 1건 기록(reused면 재사용 적중). 재사용 적중률 집계용."""
+
+
+class BreakerStatePort(Protocol):
+    """LLM 차단기 상태 공유 계약(작업자가 쓰고 API 지표가 읽음). 예외: DB 연결 실패는 AiRecommendError(503)."""
+
+    @abstractmethod
+    def save(self, state: SharedBreakerState) -> None:
+        """차단기 키 1개의 현재 상태를 덮어씀(마지막으로 바뀐 작업자 값이 남음)."""
+
+    @abstractmethod
+    def load(self, breaker_key: str) -> SharedBreakerState | None:
+        """저장된 상태. 한 번도 바뀐 적 없으면 None."""
 
 
 class RecomputeQueuePort(Protocol):

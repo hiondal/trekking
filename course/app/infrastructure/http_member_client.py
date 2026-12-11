@@ -13,7 +13,7 @@ from app.domain.entities import WalkingCondition
 from app.domain.enums import FitnessLevel
 from app.infrastructure.resilience import CircuitBreaker
 
-SERVICE_NAME = "course"  # 서비스 토큰 sub(부르는 서비스, 회원 yaml 규약)
+SERVICE_NAME = "course-service"  # 서비스 토큰 sub(부르는 서비스, 로컬 인증 규약: {서비스}-service)
 MEMBER_AUDIENCE = "member"  # 서비스 토큰 aud(받는 서비스, 회원 yaml 규약)
 WALKING_CONDITION_PATH = "/internal/couples/{couple_id}/walking-conditions"
 

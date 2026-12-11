@@ -29,6 +29,7 @@ from app.presentation.parent_routes import CourseId, ShelterId
 Operator = Annotated[OperatorClaims, Depends(operator_claims)]
 INVALID_MESSAGE = "요청 내용을 다시 확인해 주세요"
 READ_CHUNK_BYTES = 1024 * 1024  # 경로 파일을 한 번에 읽는 크기
+MAX_PAYLOAD_BYTES = 64 * 1024  # 코스 정보 JSON 조각 상한(파일 조각으로 올 때 통째로 읽지 않음)
 
 admin_router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -47,18 +48,35 @@ def issue_photo_upload_keys(request: Request, operator: Operator, body: PhotoUpl
     operation_id="registerCourse",
 )
 def register_course(
-    request: Request, operator: Operator, payload: Annotated[str, Form()], gpx_file: Annotated[UploadFile, File()]
+    request: Request,
+    operator: Operator,
+    payload: Annotated[str | UploadFile, Form()],
+    gpx_file: Annotated[UploadFile, File()],
 ) -> Any:
-    """시범 코스 등록(경로 파일 + 코스 정보 JSON). 검사 탈락은 422 + deficiencies."""
+    """시범 코스 등록(경로 파일 + 코스 정보 JSON). 검사 탈락은 422 + deficiencies.
+
+    명세는 payload 조각을 application/json으로 정함. 글자 칸으로 오든, filename이 붙은 조각(브라우저 FormData에
+    Blob을 넣은 경우)으로 오든 같은 JSON으로 읽음.
+    """
     services = get_services(request)
     try:
-        parsed = CourseRegistrationRequest.model_validate_json(payload)
+        parsed = CourseRegistrationRequest.model_validate_json(_payload_text(payload))
     except ValidationError as exc:
         details = [{"field": ".".join(str(p) for p in e["loc"]), "reason": e["type"]} for e in exc.errors()]
         raise CourseError("INVALID_REQUEST", INVALID_MESSAGE, 400, details) from exc
     limit = services.registration.max_gpx_bytes()
     data = gpx_file.file.read(limit + 1)  # 한도보다 1바이트만 더 읽어 초과 여부를 알림(큰 파일을 통째로 읽지 않음)
     return services.registration.register(operator, parsed, data)
+
+
+def _payload_text(payload: str | UploadFile) -> str | bytes:
+    """payload 조각 본문. 파일 조각이면 상한까지만 읽고, 상한을 넘으면 형식 오류."""
+    if isinstance(payload, str):
+        return payload
+    data = payload.file.read(MAX_PAYLOAD_BYTES + 1)
+    if len(data) > MAX_PAYLOAD_BYTES:
+        raise CourseError("INVALID_REQUEST", INVALID_MESSAGE, 400, [{"field": "payload", "reason": "too_large"}])
+    return data
 
 
 @admin_router.post(

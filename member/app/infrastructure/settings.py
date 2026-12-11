@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     secret_hash_cost: int  # SECRET_HASH_COST, 핀 · 번호 느린 해시 비용(scrypt N의 2 거듭제곱 지수)
 
     sms_mode: Literal["fake", "sens"]  # SMS_MODE, fake = 가짜 발송 어댑터 / sens = 네이버클라우드 SENS
-    sms_fake_outbox_file: str  # SMS_FAKE_OUTBOX_FILE, 가짜 어댑터가 보낸 문자를 줄 단위로 적는 파일
+    sms_local_outbox_file: str  # SMS_LOCAL_OUTBOX_FILE, 가짜 어댑터가 보낸 문자를 줄 단위로 적는 파일
     sms_timeout_seconds: float  # SMS_TIMEOUT_SECONDS, 문자 발송 한 번 제한 시간
     sms_retry_attempts: int  # SMS_RETRY_ATTEMPTS, 발송 재시도 포함 총 시도 수
     sms_breaker_failure_threshold: int  # SMS_BREAKER_FAILURE_THRESHOLD, 연속 실패로 차단기를 여는 횟수

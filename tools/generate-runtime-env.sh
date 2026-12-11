@@ -27,6 +27,7 @@ MOCK_MODE=$(get_env "MOCK_MODE" "false")
 APP_ENV=$(get_env "APP_ENV" "development")
 API_GROUP=$(get_env "API_GROUP" "")
 OPS_AUTH_MODE=$(get_env "VITE_OPS_AUTH_MODE" "local")
+CONTROL_STALE_HOURS=$(get_env "VITE_CONTROL_STALE_HOURS" "72")
 
 if [ "$MOCK_MODE" = "true" ]; then
   MEMBER_HOST="http://localhost:$(get_env "PRISM_MEMBER_PORT" "4011")"
@@ -54,7 +55,8 @@ window.__runtime_config__ = {
   OUTING_HOST: "${OUTING_HOST}",
   AI_HOST: "${AI_HOST}",
   CDN_BASE: "${CDN_BASE}",
-  OPS_AUTH_MODE: "${OPS_AUTH_MODE}"
+  OPS_AUTH_MODE: "${OPS_AUTH_MODE}",
+  CONTROL_STALE_HOURS: ${CONTROL_STALE_HOURS}
 };
 EOT
 

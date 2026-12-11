@@ -576,6 +576,30 @@ class RetentionPolicy:
 
 
 @dataclass(frozen=True)
+class SharedBreakerState:
+    """작업자 차단기 상태 공유 행(llm_breaker_state, 2단계 Redis `ai:breaker:groq` Hash의 MVP DB 대체).
+
+    차단 판단은 작업자 프로세스 안 차단기가 하고(DB 설계 8절), 상태가 바뀔 때 이 행에 남겨 API의 /internal/metrics가
+    작업자 상태를 보이게 함. open_until이 지난 OPEN은 읽을 때 HALF_OPEN으로 보임(다음 호출이 시험 호출).
+    """
+
+    breaker_key: str
+    state: Literal["CLOSED", "OPEN", "HALF_OPEN"]
+    failure_count: int
+    opened_at: datetime | None
+    open_until: datetime | None
+    reporter: str
+    updated_at: datetime | None = None
+
+    def to_metrics(self, now: datetime) -> CircuitBreakerMetrics:
+        """지표 응답 모양으로 바꿈. 차단 시간이 지난 OPEN은 HALF_OPEN."""
+        state = self.state
+        if state == "OPEN" and self.open_until is not None and now >= self.open_until:
+            state = "HALF_OPEN"
+        return CircuitBreakerMetrics(state=state, recent_failure_count=self.failure_count, opened_at=self.opened_at)
+
+
+@dataclass(frozen=True)
 class LlmUsageSnapshot:
     """월 LLM 사용량 누적값."""
 

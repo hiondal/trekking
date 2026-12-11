@@ -31,7 +31,7 @@
     "치료", "예방", "진단", "처방", "관절염", "통증"
   ],
   "sentence.generic_facility_words": ["쉼터", "화장실", "그늘", "벤치", "정자", "의자", "매점", "약수터", "주차장"],
-  "llm.prompt_version": "reason-rag-v1",
+  "llm.prompt_version": "reason-rag-v2",
   "llm.monthly_cap_usd": 30,
   "llm.alert_threshold_ratio": 0.8,
   "llm.max_attempts": 3,

@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from app.domain.enums import (
     AgeBand,
@@ -21,7 +21,7 @@ from app.domain.enums import (
 PhoneNumber = Annotated[str, Field(pattern=r"^010[0-9]{8}$")]
 Appellation = Annotated[str, Field(min_length=1, max_length=10)]
 RegionCode = Annotated[str, Field(pattern=r"^[A-Z0-9-]{2,32}$")]
-Nickname = Annotated[str, Field(min_length=1, max_length=10, pattern=r"^[가-힣A-Za-z0-9]{1,10}$")]
+Nickname = Annotated[str, Field(min_length=1, max_length=10, pattern=r"^[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*$")]
 Uuid = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")]
 
 
@@ -68,8 +68,8 @@ class ParentRegistrationRequest(BaseModel):
 
     parents: list[ParentNumberEntry] = Field(min_length=2, max_length=2)
     child_phone_number: PhoneNumber
-    child_phone_consent: bool
-    parents_notified: bool
+    child_phone_consent: StrictBool
+    parents_notified: StrictBool
 
 
 class ParentRegistrationResult(BaseModel):
@@ -230,6 +230,17 @@ class ConsentDocument(BaseModel):
     document_url: str | None = None
 
 
+class ConsentDocumentResponse(BaseModel):
+    """현재 동의 문서 응답(가입 뒤 받는 동의 · 위치 동의 화면용)."""
+
+    consent_type: ConsentType
+    version: str
+    title: str
+    summary: str
+    document_url: str | None = None
+    effective_at: datetime
+
+
 class MyPreparedProfile(BaseModel):
     """자녀가 준비한 본인 정보(배우자 정보 없음)."""
 
@@ -252,7 +263,7 @@ class ConsentDecisionItem(BaseModel):
 
     consent_type: ConsentType
     version: Annotated[str, Field(min_length=1, max_length=20)]
-    agreed: bool
+    agreed: StrictBool
 
 
 class ProfileCorrection(BaseModel):
@@ -388,7 +399,7 @@ class ConnectionRequestListResponse(BaseModel):
 class ConnectionResponseRequest(BaseModel):
     """수락 · 거절 요청."""
 
-    accept: bool
+    accept: StrictBool
 
 
 class ConnectionResponseResult(BaseModel):
@@ -427,7 +438,7 @@ class VisibilitySettingUpdateRequest(BaseModel):
 
     child_id: Uuid
     item: VisibilityItem
-    enabled: bool
+    enabled: StrictBool
 
 
 class RegionUpdateRequest(BaseModel):
@@ -500,7 +511,7 @@ class RightsRequestListResponse(BaseModel):
 class RightsResolutionRequest(BaseModel):
     """처리 결과 등록."""
 
-    identity_verified: bool
+    identity_verified: StrictBool
     resolution_note: Annotated[str, Field(min_length=1, max_length=500)]
     corrections: ProfileCorrection | None = None
 

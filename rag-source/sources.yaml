@@ -1,0 +1,57 @@
+# 공개 문서 수집 목록(RAG 참조 1.3). 라이선스 허용분만 저장 · 커밋함
+# 판정 기준(2026-12-11, 자동 진행 모드 클로니 기준): 공공누리 1유형 · 공공데이터포털 이용허락(출처 표시)만 승인,
+# 재사용 제한(ALL RIGHTS RESERVED · 공공누리 3 · 4유형 · 라이선스 불명)은 제외
+#
+# 후보 판정 기록(저장하지 않은 후보 포함)
+# | ID  | 후보                                   | 라이선스                         | 판정 · 사유                                          |
+# | S01 | 두루누비 오픈API 코스 목록(courseList) | 공공데이터포털 이용허락범위 제한 없음 | 승인 · 수집(2026-12-11 키 활성화, 177코스) |
+# | S02 | 두루누비 오픈API 길 목록(routeList)    | 공공데이터포털 이용허락범위 제한 없음 | 승인 · 수집(같은 날, 4길)                 |
+# | S04 | 두루누비 누리집 화면 글                | ALL RIGHTS RESERVED              | 제외(재사용 제한)                                    |
+# | S07 | 정책브리핑 '단풍철 국립공원 안전산행'  | 공공누리 1유형(텍스트에 한함)     | 승인 · 저장(사진 · 이미지 제외)                      |
+# | S06 · S08 · S17 | 국립공원공단 누리집 · 가을 보도자료 · 서울둘레길 서술 | 확인 전 | 보류(설계 6.1 조건부, 시험 코스 이름과 대응 없음) |
+# | S09 | 공공누리 4유형 카드뉴스                | 공공누리 4유형(변경 금지)         | 제외                                                 |
+#
+# 두루누비 수집 기록(S01 · S02, 2026-12-11, 마법사)
+# - 이용 조건: 공공데이터포털 상세(https://www.data.go.kr/data/15101974/openapi.do, 수정일 2026-02-25) '이용허락범위 제한 없음',
+#   제공기관 한국관광공사, 비용 무료. 출처 표시 '한국관광공사 두루누비'
+# - 도구: ai-recommend/tools/durunubi_collect.py(키는 루트 .env, 값 출력 · 저장 안 함). 서버 도달 호출 4회 = 성공 2
+#   (courseList 1쪽 300행 · routeList 1쪽) + 403 2(Encoding 키 이중 인코딩, 도구에서 고침). TLS 검증 실패 1회는 서버 미도달
+# - 원문: durunubi/raw/courseList-p1.json(177코스 전체) · routeList-p1.json(4길 전체). 서술 칸 HTML은 색인 때 로더가 글로 바꿈
+# - 시드 짝: 심학산 둘레길(031) ↔ DMZ 평화의 길 5코스 1건만. 교체 시험에서 검색 회귀(근거 Top-5 밖) → 색인 보류, 가상 유지
+#   (사유 · 수치: test-data/rag/sources.yaml 머리말, test-data/rag/eval-result.md '031 회귀 원인')
+# - 범위 밖: 코리아둘레길 4길만 있어 서울 · 수도권 근교 코스는 짝 없음. 실제 근거 출처 후보(이번 범위 밖, 미수집):
+#   서울둘레길(S17) · 산림청 숲길 정보 · 지자체 둘레길 공개 자료 — 라이선스 확인 뒤 별도 판단
+# 인덱서는 test-data/rag/sources.yaml 하나를 읽고, 이 폴더 문서는 그 목록에서 ../../rag-source/ 경로로 참조함
+- file: safety/policynews-148973658.md
+  acquisition: public
+  source_url: https://www.korea.kr/news/policyNewsView.do?newsId=148973658
+  license: KOGL-Type1-text-only
+  attribution: "대한민국 정책브리핑(www.korea.kr), 국립공원공단"
+  doc_type: safety_guide
+  access_level: public
+  version: "2026-autumn"
+  effective_date: 2026-10-16
+  collected_at: 2026-12-11
+
+# 아래 2건은 수집 · 이용 조건 확인 완료, 색인 보류(인덱서 목록 test-data/rag/sources.yaml에 없음)
+- file: durunubi/course/durunubi-course-T_CRS_MNG0000005629.json   # DMZ 평화의 길 5코스 → 시드 031 심학산 둘레길(색인 보류)
+  acquisition: public
+  source_url: https://www.data.go.kr/data/15101974/openapi.do
+  license: KR-PUBLIC-DATA-UNRESTRICTED
+  attribution: "한국관광공사 두루누비"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000031"
+  route_key: "T_ROUTE_MNG0000000047"
+  version: "20260616081039"
+  collected_at: 2026-12-11
+- file: durunubi/route/durunubi-route-T_ROUTE_MNG0000000047.json    # DMZ 평화의 길(색인 보류)
+  acquisition: public
+  source_url: https://www.data.go.kr/data/15101974/openapi.do
+  license: KR-PUBLIC-DATA-UNRESTRICTED
+  attribution: "한국관광공사 두루누비"
+  doc_type: route_intro
+  access_level: public
+  route_key: "T_ROUTE_MNG0000000047"
+  version: "20240918085625"
+  collected_at: 2026-12-11

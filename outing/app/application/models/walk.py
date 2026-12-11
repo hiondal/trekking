@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.domain.walk.enums import (
     AlertStatus,
@@ -41,7 +41,7 @@ class OutingStartRequest(BaseModel):
     bundle_version: int
     start_request_id: UUID
     pacesetter_person_id: str = Field(min_length=1, max_length=64)
-    weather_warning_acknowledged: bool = False
+    weather_warning_acknowledged: StrictBool = False
 
 
 class OutingStartResponse(BaseModel):
@@ -76,8 +76,8 @@ class OutingReadyRequest(BaseModel):
     """준비(위치 동의 · 권한) 요청."""
 
     location_consent_version: str = Field(min_length=1, max_length=32)
-    permissions_granted: bool
-    location_visible_to_partner: bool = False
+    permissions_granted: StrictBool
+    location_visible_to_partner: StrictBool = False
 
 
 class OutingReadyResponse(BaseModel):

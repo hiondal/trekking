@@ -21,8 +21,15 @@ export const outingStartKeys = {
   memorySummary: ['outing', 'memory-summary'] as const,
 }
 
+/** 함께 걷기 요청 목록. 웹에는 앱 푸시가 없어, 메인 · 요청 화면이 열려 있는 동안 15초마다 다시 읽어 배우자 요청을 놓치지 않게 함 */
 export function usePendingInvitations(enabled = true) {
-  return useQuery({ queryKey: outingStartKeys.invitations, queryFn: getPendingInvitations, enabled })
+  return useQuery({
+    queryKey: outingStartKeys.invitations,
+    queryFn: getPendingInvitations,
+    enabled,
+    staleTime: 0,
+    refetchInterval: 15_000,
+  })
 }
 
 export function useMemorySummary(enabled = true) {

@@ -24,7 +24,7 @@ from app.application.services.support import new_id
 from app.application.services.walk.location_services import LocationRetentionService
 from app.domain.entities import kst_date
 from app.domain.walk.entities import AdminActionEntry, LocationAuditEntry, ScheduleJob
-from app.domain.walk.enums import AdminRequestType, AuditKind, ScheduleKind
+from app.domain.walk.enums import AdminRequestType, AuditKind, ScheduleKind, WithdrawalType
 from app.domain.walk.retention_rules import affects_location, expires_on
 
 logger = logging.getLogger(__name__)
@@ -89,20 +89,25 @@ class ConsentWithdrawnHandler:
     clock: ClockPort
 
     def handle(self, event: dict[str, Any]) -> str:
-        """이미 처리했으면 건너뜀. 처음이면 멈춤 · 표시 · 예약 · 처리 완료를 한 트랜잭션으로, 뒤이어 위치 삭제."""
+        """이미 처리했으면 건너뜀. 처음이면 멈춤 · 표시 · 예약 · 처리 완료를 한 트랜잭션으로, 뒤이어 위치 삭제.
+
+        예외: 계약(회원 yaml E-2)의 필수 칸(couple_id · withdrawal_type)이 없거나 철회 종류가 6종 밖이면
+        KeyError · ValueError(삭제하지 않고 다시 받게 둠 → 최대 수신 횟수 뒤 DLQ). 조용히 넘기면 위치 삭제가 빠지므로 막음.
+        """
         event_id = str(event["event_id"])
+        couple_id = str(event["couple_id"])
+        withdrawal_type = WithdrawalType(str(event["withdrawal_type"])).value
         now = self.clock.now()
         targets: list[str] = []
         with self.uow.transaction():
             if self.processed.is_processed(event_id):
                 return "ACKED"
-            withdrawal_type = str(event.get("withdrawal_type") or event.get("kind") or "")
             if affects_location(withdrawal_type):
-                target = event.get("target_person_id") or event.get("person_id")
+                target = event.get("target_person_id")
                 if target:
                     targets = [str(target)]
                 else:
-                    targets = self._couple_people(str(event.get("couple_id", "")))
+                    targets = self._couple_people(couple_id)
                 detail = {"event_id": event_id, "withdrawal_type": withdrawal_type}
                 for person_id in targets:
                     self.withdrawal.stop_and_mark(person_id, now, detail)

@@ -8,7 +8,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from app.application.models.common import CourseError, DependencyUnavailableError
 from app.domain.enums import FitnessLevel, WarningType
@@ -159,10 +159,10 @@ def test_jwt_verifier_human_service_and_forbidden():
     verifier = JwtTokenVerifier(pub, pub, "ES256")
     now = int(datetime.now(UTC).timestamp())
     human = jwt.encode({"sub": "p1", "couple_id": "c1", "exp": now + 60}, priv, algorithm="ES256")
-    service = jwt.encode({"sub": "outing", "aud": "course", "exp": now + 60}, priv, algorithm="ES256")
+    service = jwt.encode({"sub": "outing-service", "aud": "course", "exp": now + 60}, priv, algorithm="ES256")
     expired = jwt.encode({"sub": "p1", "exp": now - 10}, priv, algorithm="ES256")
     assert verifier.verify_human(human)["couple_id"] == "c1"
-    assert verifier.verify_service(service).subject == "outing"
+    assert verifier.verify_service(service).subject == "outing-service"
     with pytest.raises(CourseError) as forbidden:
         verifier.verify_service(human)
     assert forbidden.value.status_code == 403
@@ -171,6 +171,51 @@ def test_jwt_verifier_human_service_and_forbidden():
     assert unauthorized.value.status_code == 401
     with pytest.raises(CourseError):
         JwtTokenVerifier("", "", "ES256").verify_human(human)
+
+
+def rsa_pair():
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    priv = private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    pub = (
+        private.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+    return priv, pub
+
+
+def test_jwt_verifier_uses_separate_algorithms_for_human_and_service_tokens():
+    """사람 토큰은 ES256, 서비스 토큰은 RS256처럼 알고리즘과 키 쌍이 달라도 각각 검증함."""
+    human_priv, human_pub = key_pair()
+    service_priv, service_pub = rsa_pair()
+    verifier = JwtTokenVerifier(human_pub, service_pub, "ES256", "RS256")
+    now = int(datetime.now(UTC).timestamp())
+    human = jwt.encode({"sub": "p1", "couple_id": "c1", "exp": now + 60}, human_priv, algorithm="ES256")
+    service = jwt.encode(
+        {"sub": "outing-service", "aud": "course", "exp": now + 60}, service_priv, algorithm="RS256"
+    )
+    assert verifier.verify_human(human)["sub"] == "p1"
+    assert verifier.verify_service(service).subject == "outing-service"
+    with pytest.raises(CourseError) as wrong:
+        verifier.verify_service(jwt.encode({"sub": "x", "aud": "course", "exp": now + 60}, human_priv, "ES256"))
+    assert wrong.value.status_code == 401
+
+
+def test_member_client_signs_with_service_algorithm():
+    priv, pub = rsa_pair()
+    seen = {}
+
+    def ok(request):
+        seen["auth"] = request.headers["authorization"]
+        return httpx.Response(500)
+
+    member = HttpMemberClient("https://m.test", priv, "RS256", 60, CircuitBreaker("m", 5, 60), client_with(ok))
+    with pytest.raises(DependencyUnavailableError):
+        member.get_walking_condition("c1", 1.0)
+    claims = jwt.decode(seen["auth"].split()[1], pub, algorithms=["RS256"], audience="member")
+    assert claims["sub"] == "course-service"
 
 
 def test_member_client_parses_and_maps_failures():
@@ -196,7 +241,7 @@ def test_member_client_parses_and_maps_failures():
     condition = member.get_walking_condition("c1", 1.0)
     assert condition.weaker_fitness_level == FitnessLevel.LOW and condition.profile_version == 3
     claims = jwt.decode(seen["auth"].split()[1], pub, algorithms=["ES256"], audience="member")
-    assert claims["sub"] == "course"
+    assert claims["sub"] == "course-service"  # 호출자 이름 규약: {서비스}-service
 
     for status in (404, 500):
         failing = HttpMemberClient(

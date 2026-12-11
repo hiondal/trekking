@@ -23,12 +23,16 @@ def _pem(value: str) -> str:
 class JwtTokenVerifier(TokenVerifierPort):
     """TokenVerifierPort를 PyJWT로 구현함. 공개 키는 설정에서 받음."""
 
-    def __init__(self, human_public_key: str, service_public_key: str, algorithm: str):
+    def __init__(
+        self, human_public_key: str, service_public_key: str, algorithm: str, service_algorithm: str | None = None
+    ):
+        """algorithm은 사람 토큰, service_algorithm은 서비스 토큰 서명 방식(비우면 algorithm과 같음)."""
         self._human_key, self._service_key, self._algorithm = (
             _pem(human_public_key),
             _pem(service_public_key),
             algorithm,
         )
+        self._service_algorithm = service_algorithm or algorithm
 
     def verify_human(self, token: str) -> dict[str, Any]:
         """사람(부모님 · 운영자) 토큰을 검증하고 클레임을 돌려줌. 예외: 검증 실패면 CourseError(UNAUTHORIZED, 401)."""
@@ -46,7 +50,7 @@ class JwtTokenVerifier(TokenVerifierPort):
             claims = jwt.decode(
                 token,
                 self._service_key,
-                algorithms=[self._algorithm],
+                algorithms=[self._service_algorithm],
                 audience=SERVICE_AUDIENCE,
                 options={"require": ["exp", "sub", "aud"]},
             )

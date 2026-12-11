@@ -1,4 +1,5 @@
 """회원 서비스 통합 시험(실제 MariaDB · moto): 대리가입 → 동의 → 핀 → 권리 요청 · 내부 호출 · 사건 · 정리 작업."""
+import json
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -328,3 +329,134 @@ def test_retention_cleanup_runs(harness):
     """보관 기간 정리가 표별 지운 수를 반환함."""
     result = harness.services.retention.run_once()
     assert isinstance(result, dict)
+
+
+def _operator_headers(harness):
+    import re
+    from pathlib import Path
+
+    readme = (Path(OPERATOR_SEED).parent / "README.md").read_text(encoding="utf-8")
+    code = re.search(r"ops-rights \| RIGHTS_HANDLER \| (\S+)", readme).group(1)
+    r = harness.client.post("/admin/auth/local-login", json={"operator_id": "ops-rights", "access_code": code})
+    return bearer(r.json()["access_token"])
+
+
+@pytest.mark.parametrize("request_type, expected", [
+    ("LOCATION_CONSENT_WITHDRAWAL", "LOCATION_CONSENT_WITHDRAWAL"),
+    ("OPTIONAL_CONSENT_OFF", "OPTIONAL_CONSENT_WITHDRAWAL"),
+])
+def test_e2_consent_withdrawn_payload_matches_contract(harness, request_type, expected):
+    """E-2 CoupleConsentWithdrawn은 couple_id · pseudonym_id · withdrawal_type · consent_version을 싣고 발행됨(계약 필수 칸)."""
+    family = harness.signup("prepared")
+    info, setup = harness.connect(family)
+    tokens = harness.consent_and_pin(setup)
+    c = harness.client
+    rid = c.post("/me/rights-requests", headers=bearer(tokens["access_token"]),
+                 json={"request_type": request_type}).json()["request_id"]
+    resolve = c.post(f"/admin/rights-requests/{rid}/resolution", headers=_operator_headers(harness),
+                     json={"identity_verified": True, "resolution_note": "철회 처리"})
+    assert resolve.status_code == 200, resolve.text
+    pseudonym = harness.sql("SELECT pseudonym_id FROM couple WHERE couple_id = :c", c=family.couple_id)[0][0]
+    rows = [json.loads(p) if isinstance(p, str) else p for t, p in harness.sql(
+        "SELECT event_type, payload FROM outbox WHERE event_type = 'CoupleConsentWithdrawn'") if pseudonym in str(p)]
+    assert len(rows) == 1
+    payload = rows[0]
+    for field in ("couple_id", "pseudonym_id", "withdrawal_type", "consent_version"):
+        assert payload.get(field) not in (None, ""), field
+    assert payload["pseudonym_id"] == pseudonym and payload["withdrawal_type"] == expected
+    requester = harness.sql("SELECT person_id FROM person WHERE phone_hash = :h", h=harness._hash(family.phones[0]))[0][0]
+    assert payload["target_person_id"] == requester
+    # 중계된 봉투에도 같은 칸이 있어야 함
+    from datetime import UTC, datetime
+
+    from app.application.models.messaging import OutboxChannel, OutboxRecord, envelope
+
+    body = envelope(OutboxRecord("e", "CoupleConsentWithdrawn", datetime.now(UTC), OutboxChannel.SERVICE_EVENT, payload))
+    assert {"event_id", "event_type", "occurred_at", "pseudonym_id", "couple_id"} <= body.keys()
+
+
+def test_child_link_key_claims_include_couple_after_connection_accepted(harness):
+    """연결 수락 뒤 발급된 자녀 링크 열쇠에 부부 번호 · 수락 부모님 클레임이 있음(나들이 verify_child_link 계약)."""
+    import jwt
+
+    family = harness.signup("prepared")
+
+    def claims_of(raw):
+        return jwt.decode(raw, options={"verify_signature": False})
+
+    registered = claims_of(family.link_key)  # 부모님이 아직 부부로 묶이기 전 발급: 부부 번호 없음(응원 범위도 없음)
+    assert "couple_id" not in registered and registered["accepted_parent_ids"] == []
+    info, setup = harness.connect(family)
+    parent = bearer(harness.consent_and_pin(setup)["access_token"])
+    parent_id = next(p["parent_id"] for p in harness.client.get("/child-link", headers={**family.link_headers, "X-Device-Marker": "dm_claims"})
+                     .json()["parents"] if p["appellation"] == "아버지")
+    harness.client.post("/child-link/connection-requests", headers=family.link_headers, json={
+        "parent_ids": [parent_id], "child_name": "김아들", "child_appellation": "큰아들"})
+    request_id = harness.client.get("/me/connection-requests", headers=parent).json()["requests"][0]["request_id"]
+    harness.client.post(f"/me/connection-requests/{request_id}/response", headers=parent, json={"accept": True})
+    harness.relay()
+    link = harness.sms_to(family.child_phone, "/c/")
+    raw = link.split("/c/")[1].split()[0]
+    accepted = claims_of(raw)
+    assert accepted["couple_id"] == family.couple_id and accepted["accepted_parent_ids"] == [parent_id]
+
+
+def test_current_consent_document_for_logged_in_parent(harness):
+    """GET /consent-documents/{종류}: 로그인한 부모님은 현재 판(위치 포함)을 받고, 연결 단계 토큰 · 무토큰은 401, 모르는 종류는 404."""
+    family = harness.signup("prepared")
+    info, setup = harness.connect(family)
+    tokens = harness.consent_and_pin(setup)
+    parent = bearer(tokens["access_token"])
+    c = harness.client
+    got = c.get("/consent-documents/LOCATION", headers=parent)
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert body["consent_type"] == "LOCATION" and body["version"] and body["title"] and body["summary"]
+    assert body["effective_at"]
+    latest = harness.sql("SELECT version FROM consent_terms WHERE consent_type = 'LOCATION' AND effective_at <= NOW(6) "
+                         "ORDER BY effective_at DESC LIMIT 1")[0][0]
+    assert body["version"] == latest
+    before = harness.sql("SELECT COUNT(*) FROM consent_record")[0][0]
+    assert c.get("/consent-documents/PERSONAL_INFO", headers=parent).status_code == 200
+    assert harness.sql("SELECT COUNT(*) FROM consent_record")[0][0] == before  # 동의 기록은 하지 않음
+    assert c.get("/consent-documents/LOCATION").status_code == 401
+    assert c.get("/consent-documents/LOCATION", headers=setup).status_code == 401
+    assert c.get("/consent-documents/UNKNOWN", headers=parent).status_code == 404
+
+
+def test_internal_child_link_key_status_reports_revoked_and_wrong_child(harness):
+    """나들이가 묻는 열쇠 상태: 살아 있으면 true, 폐기 · 다른 자녀 · 없는 열쇠는 false, 사람 토큰은 401."""
+    family = harness.signup("prepared")
+    claims = jwt.decode(family.link_key, options={"verify_signature": False})
+    key_id, child_id = claims["key_id"], claims["sub"]
+    s = load_settings()
+    service = jwt.encode({"sub": s.internal_allowed_callers.split(",")[0], "aud": s.service_token_audience,
+                          "exp": datetime.now(UTC) + timedelta(minutes=5)}, _service_key(), algorithm="RS256")
+    url = f"/internal/child-link-keys/{key_id}"
+    ask = lambda path, child: harness.client.get(path, params={"child_id": child}, headers=bearer(service))  # noqa: E731
+    assert ask(url, child_id).json() == {"active": True}
+    assert ask(url, "00000000-0000-0000-0000-000000000000").json() == {"active": False}
+    assert ask("/internal/child-link-keys/00000000-0000-0000-0000-000000000000", child_id).json() == {"active": False}
+    assert harness.client.get(url, params={"child_id": child_id}, headers=family.link_headers).status_code == 401
+    harness.sql("UPDATE child_link_key SET revoked_at = UTC_TIMESTAMP() WHERE key_id = :k", k=key_id)
+    assert ask(url, child_id).json() == {"active": False}
+
+
+def test_consent_correction_saves_couple_nickname_with_space(harness):
+    """본인 정보 고치기로 '솔바람 부부'(띄어쓰기 한 칸)가 저장되고, 두 칸 · 앞공백은 400."""
+    c = harness.client
+    family = harness.signup("prepared")
+    _, setup = harness.connect(family)
+    form = c.get("/consents/form", headers=setup).json()["consent_documents"]
+    agreed = [{"consent_type": d["consent_type"], "version": d["version"], "agreed": True} for d in form]
+
+    def submit(name):
+        return c.post("/consents", headers=setup, json={
+            "decision": "AGREE", "profile_confirmation": "CORRECT",
+            "corrections": {"couple_nickname": name}, "consents": agreed})
+
+    for bad in ("두  칸", " 앞공백", "뒤공백 ", "특수!", "열한글자이름입니다아아"):
+        assert submit(bad).status_code in (400, 422), bad
+    ok = submit("솔바람 부부")
+    assert ok.status_code == 200, ok.text
+    assert "솔바람 부부" in [r[0] for r in harness.sql("SELECT nickname FROM couple")]

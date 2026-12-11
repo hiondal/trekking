@@ -98,6 +98,17 @@ class MariaDbShelterReportRepository(SqlRepository, ShelterReportRepositoryPort)
             for r in rows
         ]
 
+    def existing_group_ids(self, shelter_id: str, group_ids: list[str]) -> set[str]:
+        """주어진 번호 중 이 쉼터의 제보 묶음(처리 전 · 후 모두)으로 실제 있는 번호만 돌려줌."""
+        found: set[str] = set()
+        for group_id in dict.fromkeys(group_ids):
+            rows = self._rows(
+                "SELECT report_group_id FROM shelter_report_group WHERE report_group_id = :g AND shelter_id = :s",
+                {"g": group_id, "s": shelter_id},
+            )
+            found.update(str(r["report_group_id"]) for r in rows)
+        return found
+
     def resolve(self, shelter_id: str, group_ids: list[str], operator_id: str, at: datetime) -> int:
         """쉼터의 처리 전 묶음 중 지정한 것을 처리 완료로 표시함. 반환값: 처리한 수."""
         done = 0

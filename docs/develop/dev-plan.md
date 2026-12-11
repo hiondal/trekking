@@ -529,6 +529,27 @@ Must 67개 전부를 아래 TC가 덮음(TC당 여러 스토리). '로컬 대체
 | 동의 범위 | 동의 전 E-1 미발행 · 추천 계산 0건, 위치 · 체력은 동의 범위 안에서만, 철회(E-2) 삭제 전파, 위치 열람 기록 자동 적재 | NFR-C07 · C03 · S07 |
 | 비밀 관리 | 실제 값은 `.env`(git 제외)만, `.env.example`에 이름만. `VITE_` 변수에 비밀 금지 | HLA 11.2.2 |
 
+#### 로컬 인증 규약 (2026-12-11 통합 확정, 4개 서비스 공통)
+
+사람 토큰(회원 발급)과 서비스 토큰(서비스 간 호출)을 분리해 아래 한 벌로 맞춤. 비밀 아닌 값은 `{service}/.run/*.run.xml`, 키는 루트 `.env`(서비스 설정 로더가 `../.env` → `.env` 순으로 읽음).  
+
+| 구분 | 항목 | 값 | 설정 위치 |
+|------|------|------|-----------|
+| 사람 토큰 | 서명 · 알고리즘 | member만 서명(개인 키 `member/.env`), ES256 | member `MEMBER_TOKEN_PRIVATE_KEY` |
+| 사람 토큰 | 발급자 `iss` · 키 ID `kid` | `member-service` · `member-local-1` | member `MEMBER_TOKEN_ISSUER` · `MEMBER_TOKEN_KEY_ID`, outing `TOKEN_ISSUER` |
+| 사람 토큰 | 검증 공개 키 | member `MEMBER_TOKEN_PUBLIC_KEY`, course · outing `TOKEN_PUBLIC_KEY`(같은 값, 루트 `.env`) | course `JWT_ALGORITHM=ES256` |
+| 서비스 토큰 | 알고리즘 · 키 쌍 | RS256, 개인 키 `INTERNAL_SERVICE_TOKEN`(course · outing, 루트 `.env`, 원본 `.temp/local-keys/`) | course `SERVICE_JWT_ALGORITHM`, outing `SERVICE_TOKEN_ALGORITHM` |
+| 서비스 토큰 | 검증 공개 키 | `SERVICE_TOKEN_PUBLIC_KEY`(member · course · ai-recommend, 루트 `.env`) | 루트 `.env` |
+| 서비스 토큰 | 호출자 `sub`(규약 `{서비스}-service`) | `course-service`(→ member S-1), `outing-service`(→ course S-2 · member S-3) | course 코드 상수, outing `SERVICE_TOKEN_SUBJECT` |
+| 서비스 토큰 | 받는 쪽 `aud` | member `member`, course `course`, ai-recommend `ai-recommend` | member `SERVICE_TOKEN_AUDIENCE`, ai-recommend `SERVICE_TOKEN_AUDIENCE` |
+| 서비스 토큰 | 허용 호출자 | member `course-service,outing-service,ai-recommend-service`, course S-2는 `outing-service`만 | member `INTERNAL_ALLOWED_CALLERS` |
+| 서비스 토큰 | ai-recommend 내부 창구 | RS256, `iss=trekking-services`, `aud=ai-recommend`, `scope`(예 `ai.recompute`), 운영 도구 · 정기 작업이 서명 | ai-recommend `SERVICE_TOKEN_ISSUER` · `SERVICE_TOKEN_AUDIENCE` |
+| 서비스 토큰 | 기한 | 60초 | course · outing `SERVICE_TOKEN_TTL_SECONDS` |
+| RAG 색인 | S3 버킷 | `trekking-rag-index`(moto 초기화와 같은 이름) | ai-recommend `RAG_INDEX_BUCKET` |
+
+- 서비스 토큰 개인 키가 RSA라 서비스 토큰만 RS256, 사람 토큰은 설계대로 ES256(위 인증 방식 행의 "ES256"은 사람 토큰 기준)  
+- 확인: 부모님 핀 로그인 토큰으로 course 메인 추천(S-1) 200, outing 걷기 시작(S-2 · S-3) `departure_check=CONFIRMED`, ai-recommend 서비스 JWT 202 · 사람 토큰 401  
+
 ### 10-4. AI 서비스 구조
 
 | 항목 | 값 | 근거 |
@@ -647,6 +668,24 @@ Must 67개 전부를 아래 TC가 덮음(TC당 여러 스토리). '로컬 대체
 
 - 대기열 주소 형식(로컬): `http://localhost:5000/123456789012/{대기열 이름}`, 주제 ARN `arn:aws:sns:ap-northeast-2:123456789012:trekking-events`  
 - 초기화 스크립트: `tools/backing/bootstrap_messaging.py`, 메시지 경로 시험: `tools/backing/verify_messaging.py`(Q-1 PASS)  
+
+### 10-6-2. Phase 2 추가 환경변수 (클로니 반영)
+
+| 변수 | 사용처 | 용도 | 기본값(로컬) |
+|------|--------|------|-------------|
+| `MARIADB_PORT` | compose · 실행 프로파일 | 다른 프로젝트가 3306 점유해 우회 | `3308`(이 PC) |
+| `AWS_ENDPOINT_URL` | 백엔드 3 · AI | moto 주소. macOS AirPlay가 `localhost:5000`을 잡아 `127.0.0.1` 사용 | `http://127.0.0.1:5000` |
+| `TOKEN_PRIVATE_KEY` · `TOKEN_PUBLIC_KEY` · `TOKEN_ISSUER` · `TOKEN_KEY_ID` | member(서명) · course · outing(검증) | 로컬 대체 인증 JWT(RS256) | `member/.env`에 생성 |
+| `FIELD_ENCRYPTION_KEY` · `SEARCH_HASH_KEY` | member | 칸 암호화 · 검색용 해시 | `member/.env`에 생성 |
+| `INTERNAL_SERVICE_TOKEN` · `SERVICE_TOKEN_ISSUER` · `SERVICE_TOKEN_AUDIENCE` · `SERVICE_TOKEN_TTL_SECONDS` | 서비스 간 호출 | S-1 ~ S-3 · AI 내부 창구 서비스 JWT | 로컬 생성 |
+| `SENS_BASE_URL` · `SMS_LOCAL_OUTBOX_FILE` · `SMS_*` | member | EXT-03 문자(미설정 시 로컬 파일 발송) | 설정 파일 기본값 |
+| `KMA_BASE_URL` · `DURUNUBI_BASE_URL` · `PUBLIC_DATA_*` · `NATIONAL_PARK_*` · `DATA_GO_KR_MOBILE_APP` | course | EXT-06 · 07 · 08 · 09 주소 · 앱 이름 | 설정 파일 기본값 |
+| `BUNDLE_STATIC_ENABLED` · `BUNDLE_BUCKET` · `CDN_DISTRIBUTION_ID` · `PHOTO_KEY_PREFIX` · `PHOTO_URL_TTL_SECONDS` | course · outing | 묶음 정적 제공 · 사진 Valet Key | 설정 파일 기본값 |
+| `FCM_BASE_URL` · `PUSH_HTTP_TIMEOUT_SECONDS` · `SYNC_CALL_TIMEOUT_SECONDS` | outing | EXT-04 · 동기 호출 제한 시간 | 설정 파일 기본값 |
+| `GROQ_BASE_URL` · `LLM_*` · `EMBEDDING_*` · `RAG_*` · `OUTBOX_RELAY_*` · `QUEUE_*` | ai-recommend | LLM 게이트웨이 · RAG 색인 · 작업자 | 설정 파일 기본값 |
+| `VITE_SUPPORT_PHONE` | 화면 35 | 고객센터 전화번호(비면 요청 접수만) | 빈 값(번호 미정) |
+
+- 전체 키 목록은 `{service}/app/infrastructure/settings.py`, 로컬 실행값은 `{service}/.run/{service}.run.xml`  
 
 ## 11. 설계 대비 변경
 

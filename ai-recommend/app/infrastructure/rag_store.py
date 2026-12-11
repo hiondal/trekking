@@ -136,6 +136,18 @@ class RagStore:
         if self._bucket:
             self._prune_remote()
 
+    def ensure_remote(self, generation: Path) -> bool:
+        """S3를 쓰는데 원격 포인터가 없으면(저장소 초기화 · 버킷 재생성) 로컬 활성 세대를 다시 올림.
+
+        반환값: 다시 올렸으면 True. 임베딩은 다시 하지 않음(이미 검증된 세대 폴더를 그대로 올림).
+        예외: S3 읽기 · 업로드 실패면 RagStoreError.
+        """
+        if not self._bucket or self._read_remote_pointer() is not None:
+            return False
+        self._upload_generation(generation)
+        self._put_remote_pointer(generation.name)
+        return True
+
     # ───────── 읽기 쪽 동기화 ─────────
     def sync_active(self) -> Path | None:
         """활성 세대를 로컬에 맞춤. S3를 쓰면 원격 포인터를 읽어 없으면 내려받고 로컬 포인터를 바꿈.

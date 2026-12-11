@@ -87,11 +87,45 @@ class RecordingPush:
         self.sent.append(message)
 
 
+# 시험이 만든 부부 번호의 머리글. 개발 DB·대기열을 실제 서비스와 같이 쓰므로, 정리는 이 머리글의 나들이에만 적용함
+# (서비스가 막 받은 마침 사건 · 위치 메시지를 시험이 지워 기록이 안 생기던 결함 방지)
+TEST_COUPLE_PREFIX = "7e570000-"
+TEST_OUTING_IDS = f"SELECT outing_id FROM outing WHERE couple_id LIKE '{TEST_COUPLE_PREFIX}%'"
+
+
+def cleanup_test_leftovers(engine: Any) -> None:
+    """앞선 시험이 남긴 대기 작업만 정리(실제 서비스 · 다른 사람이 만든 나들이의 줄은 건드리지 않음)."""
+    with engine.begin() as conn:
+        cleanup_test_leftovers_in(conn)
+
+
+def cleanup_test_leftovers_in(conn: Any) -> None:
+    """같은 연결 · 트랜잭션 안에서 정리(시험용으로 분리)."""
+    conn.execute(
+        text(
+            "UPDATE schedule_job SET status = 'CANCELLED' WHERE status = 'PENDING' "
+            f"AND outing_id IN ({TEST_OUTING_IDS})"
+        )
+    )
+    conn.execute(
+        text(
+            "UPDATE outbox SET status = 'SENT' WHERE status = 'PENDING' "
+            f"AND JSON_VALUE(payload, '$.outing_id') IN ({TEST_OUTING_IDS})"
+        )
+    )
+    conn.execute(
+        text(
+            "UPDATE outing_participant SET status = 'STOPPED' WHERE status IN ('WALKING', 'CHECKING') "
+            f"AND outing_id IN ({TEST_OUTING_IDS})"
+        )
+    )
+
+
 @dataclass
 class Couple:
     """시험용 부부(약한 쪽 · 강한 쪽)."""
 
-    couple_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    couple_id: str = field(default_factory=lambda: TEST_COUPLE_PREFIX + uuid.uuid4().hex[:4] + str(uuid.uuid4())[13:])
     weak: str = field(default_factory=lambda: f"p-{uuid.uuid4().hex[:12]}")
     strong: str = field(default_factory=lambda: f"p-{uuid.uuid4().hex[:12]}")
     child_id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -154,7 +188,15 @@ class World:
 
     def child_link(self, couple: Couple, accepted: list[str]) -> dict[str, str]:
         """자녀 링크 열쇠."""
-        return self.token({"sub": couple.child_id, "couple_id": couple.couple_id, "accepted_parent_ids": accepted})
+        return self.token(
+            {
+                "sub": couple.child_id,
+                "couple_id": couple.couple_id,
+                "accepted_parent_ids": accepted,
+                "typ": "child_link",
+                "key_id": "key-test",
+            }
+        )
 
     def admin(self, roles: list[str]) -> dict[str, str]:
         """운영자 토큰."""
@@ -210,16 +252,34 @@ def settings(keypair: tuple[str, str]) -> Settings:
     return Settings(token_public_key=keypair[1], auth_mode="local_jwt")  # type: ignore[arg-type]
 
 
+def _is_test_message(body: str) -> bool:
+    """시험이 만든 메시지인지(부부 번호 머리글)."""
+    return TEST_COUPLE_PREFIX in body
+
+
+def drain_test_messages(sqs: Any, url: str) -> None:
+    """한 대기열에서 시험이 남긴 메시지만 지우고, 다른 메시지는 바로 다시 보이게 돌려 둠."""
+    foreign: list[str] = []
+    while True:
+        messages = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=0).get("Messages", [])
+        if not messages:
+            break
+        for message in messages:
+            if _is_test_message(message["Body"]):
+                sqs.delete_message(QueueUrl=url, ReceiptHandle=message["ReceiptHandle"])
+            else:
+                foreign.append(message["ReceiptHandle"])
+        if len(foreign) > 200:
+            break
+    for handle in foreign:
+        sqs.change_message_visibility(QueueUrl=url, ReceiptHandle=handle, VisibilityTimeout=0)
+
+
 def _drain_queues(settings: Settings) -> None:
-    """남은 메시지를 읽어서 지움(purge는 60초에 한 번만 허용되어 쓰지 않음)."""
+    """시험이 남긴 메시지만 지움(purge는 60초에 한 번만 허용 · 실제 서비스 메시지는 건드리지 않음)."""
     sqs = boto3.client("sqs", region_name=settings.aws_region, endpoint_url=settings.aws_endpoint_url)
     for url in (settings.location_queue_url, settings.subscription_queue_url):
-        while True:
-            messages = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=0).get("Messages", [])
-            if not messages:
-                break
-            for message in messages:
-                sqs.delete_message(QueueUrl=url, ReceiptHandle=message["ReceiptHandle"])
+        drain_test_messages(sqs, url)
 
 
 @pytest.fixture(scope="session")
@@ -243,10 +303,7 @@ def world(settings: Settings, keypair: tuple[str, str], backing_ready: None) -> 
     clock, course, member, push = MutableClock(), FakeCourseClient(), FakeMemberClient(), RecordingPush()
     assembly = assemble(settings, Overrides(clock=clock, course_client=course, member_client=member, push=push))
     w = World(assembly, settings, keypair[0])
-    with w.db.begin() as conn:  # 개발 DB 공유: 앞선 시험이 남긴 대기 작업이 이번 시험 숫자에 섞이지 않게 정리
-        conn.execute(text("UPDATE schedule_job SET status = 'CANCELLED' WHERE status = 'PENDING'"))
-        conn.execute(text("UPDATE outbox SET status = 'SENT' WHERE status = 'PENDING'"))
-        conn.execute(text("UPDATE outing_participant SET status = 'STOPPED' WHERE status IN ('WALKING', 'CHECKING')"))
+    cleanup_test_leftovers(w.db)
     w.clock, w.course, w.member, w.push = clock, course, member, push
     w.workers = assembly.workers
     for consumer in (assembly.workers.location_consumer, assembly.workers.subscription_consumer):

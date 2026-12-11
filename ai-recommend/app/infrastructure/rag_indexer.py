@@ -157,6 +157,12 @@ class RagIndexer(DocumentIndexerPort):
             return summary
         if previous is not None and not plan.changed and not plan.removed and plan.reuse_all_vectors:
             logger.info("RAG 색인 변경 없음(no-op) generation=%s", previous.name)
+            try:
+                if self.store.ensure_remote(previous):
+                    logger.warning("원격 포인터 없음 → 로컬 활성 세대를 다시 게시 generation=%s", previous.name)
+                    summary.published_generation = previous.name
+            except RagStoreError as error:
+                raise AiRecommendError("RAG_INDEX_FAILED", f"원격 세대 재게시 실패: {error}", 500) from error
             return summary
         return self._build(entries, plan, profile, proper_nouns, previous, summary)
 

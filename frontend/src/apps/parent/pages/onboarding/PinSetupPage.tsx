@@ -14,7 +14,7 @@ const MISMATCH_CLEAR_MS = 700
 export default function PinSetupPage() {
   const navigate = useNavigate()
   const toast = useToast()
-  const setup = useSetupPin()
+  const { mutate: setupMutate, isPending: setupPending } = useSetupPin()
   const [pin, setPin] = useState('')
   const [first, setFirst] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null)
@@ -35,7 +35,7 @@ export default function PinSetupPage() {
         return
       }
       if (p === first) {
-        setup.mutate(p, {
+        setupMutate(p, {
           onSuccess: () => {
             navigate(P1.main, { replace: true })
             toast('준비가 끝났어요. 두 분 길을 골라 드릴게요')
@@ -48,15 +48,14 @@ export default function PinSetupPage() {
         })
         return
       }
+      // 틀린 값은 즉시 비움(남겨 두면 새 첫 핀으로 다시 읽힘). 점 흔들림만 잠깐 보여 줌
       setFirst(null)
+      setPin('')
       setDotErr(true)
       setMsg({ text: '두 번 넣은 숫자가 달라요. 처음부터 다시 넣어 주세요', error: true })
-      setTimeout(() => {
-        setPin('')
-        setDotErr(false)
-      }, MISMATCH_CLEAR_MS)
+      setTimeout(() => setDotErr(false), MISMATCH_CLEAR_MS)
     },
-    [first, setup, navigate, toast],
+    [first, setupMutate, navigate, toast],
   )
 
   useEffect(() => {
@@ -115,7 +114,7 @@ export default function PinSetupPage() {
           다음에 앱을 열 때 이 숫자만 넣으면 돼요
         </p>
       </ScreenBody>
-      <Keypad onKey={onKey} disabled={setup.isPending} />
+      <Keypad onKey={onKey} disabled={setupPending} />
     </Screen>
   )
 }

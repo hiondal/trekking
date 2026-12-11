@@ -57,11 +57,22 @@ def test_circuit_opens_after_threshold_and_half_opens_after_reset():
 
 def test_service_token_claims_and_missing_key():
     private, public = ec_pair()
-    token = ServiceTokenIssuer(private, "outing", 60).issue("member")
+    token = ServiceTokenIssuer(private, "outing-service", 60, algorithm="ES256").issue("member")
     claims = jwt.decode(token, public, algorithms=["ES256"], audience="member", options={"verify_exp": False})
-    assert claims["sub"] == "outing" and claims["aud"] == "member" and claims["exp"] - claims["iat"] == 60
+    assert claims["sub"] == "outing-service" and claims["aud"] == "member" and claims["exp"] - claims["iat"] == 60
     with pytest.raises(DependencyUnavailableError):
         ServiceTokenIssuer("", "outing", 60).issue("member")
+
+
+def test_service_token_default_algorithm_is_rs256():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    token = ServiceTokenIssuer(private, "outing-service", 60).issue("course")
+    claims = jwt.decode(token, public, algorithms=["RS256"], audience="course", options={"verify_exp": False})
+    assert claims["sub"] == "outing-service" and claims["iss"] == "outing-service"
 
 
 def make_token(private, **claims):
@@ -82,6 +93,29 @@ def test_verifier_accepts_each_kind_and_rejects_cross_use():
         verifier.verify_parent(make_token(private, sub="k1", couple_id="c1", accepted_parent_ids=[]))
     with pytest.raises(OutingError):
         verifier.verify_child_link(make_token(private, sub="p1", couple_id="c1"))
+
+
+def test_verifier_accepts_child_link_claims_exactly_as_member_service_issues_them():
+    """회원 서비스 발급기(issue_child_link_key)가 싣는 클레임 그대로 통과, 부부 번호가 없으면 401."""
+    private, public = ec_pair()
+    verifier = JwtTokenVerifier(public, "member-service", "outing")
+    member_claims = {
+        "iss": "member-service",
+        "sub": "child-1",
+        "typ": "child_link",
+        "jti": "j1",
+        "iat": 1,
+        "key_id": "k1",
+        "scope": ["signup", "connection"],
+        "accepted_parent_ids": ["p1"],
+        "couple_id": "couple-1",
+    }
+    child = verifier.verify_child_link(make_token(private, **member_claims))
+    assert (child.child_id, child.couple_id, child.accepted_parent_ids) == ("child-1", "couple-1", ("p1",))
+    without_couple = {k: v for k, v in member_claims.items() if k != "couple_id"}
+    with pytest.raises(OutingError) as error:  # 계약(yaml childLinkKey)의 필수 클레임
+        verifier.verify_child_link(make_token(private, **without_couple))
+    assert error.value.status_code == 401
 
 
 def test_verifier_rejects_bad_signature_expired_issuer_audience_and_empty_key():
@@ -106,7 +140,7 @@ def test_verifier_rejects_bad_signature_expired_issuer_audience_and_empty_key():
 
 def signer():
     private, _ = ec_pair()
-    return ServiceTokenIssuer(private, "outing", 60)
+    return ServiceTokenIssuer(private, "outing-service", 60, algorithm="ES256")
 
 
 def client_with(handler):
@@ -271,3 +305,30 @@ def test_fcm_partial_success_counts_as_sent(tmp_path):
 
 def test_web_feed_gateway_accepts_without_calling_anything():
     WebFeedPushGateway().send(message())
+
+
+def test_member_client_key_status_caches_active_only_and_fails_closed():
+    calls = []
+    answers = iter(
+        [
+            httpx.Response(200, json={"active": True}),
+            httpx.Response(200, json={"active": False}),
+            httpx.Response(404, json={}),
+            httpx.Response(503),
+        ]
+    )
+    now = [0.0]
+
+    def handler(request):
+        calls.append(str(request.url))
+        return next(answers)
+
+    member = HttpMemberClient("http://m", signer(), CircuitBreaker(99, 30), client_with(handler), lambda: now[0])
+    assert member.is_active("k1", "c1") and member.is_active("k1", "c1") and len(calls) == 1  # 15초 안 재사용
+    assert "/internal/child-link-keys/k1" in calls[0] and "child_id=c1" in calls[0]
+    now[0] = 16.0
+    assert member.is_active("k1", "c1") is False  # 폐기 답은 보관하지 않음
+    assert member.is_active("k2", "c1") is False  # 없는 열쇠(404)
+    assert member.is_active("", "c1") is False and len(calls) == 3
+    with pytest.raises(DependencyUnavailableError):
+        member.is_active("k3", "c1")

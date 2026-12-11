@@ -562,6 +562,41 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /consent-documents/{consent_type}:
+    get:
+      tags: [Consent]
+      summary: 현재 동의 문서 보기(위치 동의 등, 로그인한 부모님)
+      description: |
+        로그인한 부모님이 걷기 시작 전 위치 동의(18번 화면)처럼 가입 뒤에 받는 동의의 현재 판 · 제목 · 요약을 받음.
+        동의 기록은 하지 않음(위치 동의 판은 나들이 readiness 요청에 실어 기록).
+        Phase 3 개발 중 명세 빈틈 보완(2026-12-11, 클로니 결정: /consents/form은 가입 토큰 전용 · 2종만 돌려줌).
+      operationId: getCurrentConsentDocument
+      x-user-story: UFR-WALK-010
+      x-controller: ConsentRouter
+      parameters:
+        - name: consent_type
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [PERSONAL_INFO, FITNESS_INFO, OPTIONAL, LOCATION]
+          example: LOCATION
+      responses:
+        '200':
+          description: 현재 동의 문서
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentDocumentResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /consents:
     post:
       tags: [Consent]
@@ -1253,6 +1288,53 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /internal/child-link-keys/{key_id}:
+    get:
+      tags: [Internal-NotificationTarget]
+      summary: "[내부] 자녀 링크 열쇠 상태 확인(나들이 서비스 → 회원)"
+      description: |
+        API Gateway에 노출하지 않는 내부 창구. 로컬 · 게이트웨이 없는 환경에서 나들이가 자녀 링크 열쇠의 폐기 · 만료를 확인함.
+        나들이는 active=true 답만 15초 보관, 회원 장애 시 거부(닫힘). 게이트웨이 폐기 대조를 쓰는 환경에서는 부르지 않음.
+        Phase 3 API 시험 결함 D-02 보완(2026-12-11, 클로니 결정).
+      operationId: getChildLinkKeyStatus
+      x-user-story: UFR-WALK-330
+      x-controller: InternalRouter
+      x-internal: true
+      x-gateway-exposed: false
+      security:
+        - internalServiceAuth: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: child_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 열쇠 상태
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active]
+                properties:
+                  active:
+                    type: boolean
+                    description: 폐기 · 만료되지 않았으면 true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
 components:
   securitySchemes:
     parentAuth:
@@ -1745,10 +1827,10 @@ components:
       properties:
         couple_nickname:
           type: string
-          description: 부부 닉네임 1 ~ 10자, 한글 · 영어 · 숫자만(이모지 · 특수문자 불가)
+          description: 부부 닉네임 1 ~ 10자, 한글 · 영어 · 숫자, 단어 사이 띄어쓰기 한 칸 허용(앞뒤 · 연속 띄어쓰기 · 이모지 · 특수문자 불가. Phase 3 클로니 결정, 프로토타입 '솔바람 부부')
           minLength: 1
           maxLength: 10
-          pattern: '^[가-힣A-Za-z0-9]{1,10}$'
+          pattern: '^[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*$'
           example: 북한산부부
         parents:
           type: array
@@ -1973,6 +2055,30 @@ components:
           type: string
           description: 걸음 빠르기 생활 표현(상 · 중 · 하 글자 없음)
           example: 30분쯤 걷고 한 번 쉬어요
+    ConsentDocumentResponse:
+      type: object
+      description: 현재 동의 문서(판 · 제목 · 요약)
+      required: [consent_type, version, title, summary, effective_at]
+      properties:
+        consent_type:
+          type: string
+          enum: [PERSONAL_INFO, FITNESS_INFO, OPTIONAL, LOCATION]
+          example: LOCATION
+        version:
+          type: string
+          example: 2026.12-v1
+        title:
+          type: string
+          example: 위치 정보 이용 동의
+        summary:
+          type: string
+          description: 목적 · 보유 기간 · 배우자에게 보이는 범위 요약
+        document_url:
+          type: string
+          nullable: true
+        effective_at:
+          type: string
+          format: date-time
     ConsentFormResponse:
       type: object
       required: [consent_documents, my_profile]
@@ -2007,8 +2113,8 @@ components:
           type: string
           minLength: 1
           maxLength: 10
-          pattern: '^[가-힣A-Za-z0-9]{1,10}$'
-          description: 고칠 부부 닉네임(10자 이하 · 한글 · 영어 · 숫자)
+          pattern: '^[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*$'
+          description: 고칠 부부 닉네임(10자 이하 · 한글 · 영어 · 숫자, 단어 사이 띄어쓰기 한 칸 허용)
           example: 둘레길부부
         age_band:
           $ref: '#/components/schemas/AgeBand'

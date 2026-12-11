@@ -15,7 +15,7 @@ from app.infrastructure.database import create_database_url
 from app.infrastructure.settings import load_settings
 from app.presentation.api import create_app
 
-SMS_FILE = Path(load_settings().sms_fake_outbox_file)
+SMS_FILE = Path(load_settings().sms_local_outbox_file)
 
 
 @dataclass

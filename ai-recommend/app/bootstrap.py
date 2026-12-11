@@ -1,4 +1,6 @@
 """구현체 생성 · 주입을 담당하는 유일한 조립 지점(API · 작업자 · 예약 작업 · 색인 배치 · 평가)."""
+import os
+import socket
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -21,6 +23,7 @@ from app.infrastructure.circuit_breaker import CircuitBreaker
 from app.infrastructure.config_store_reader import ConfigStoreReader
 from app.infrastructure.groq_gateway import GroqGateway
 from app.infrastructure.jwt_service_token_verifier import JwtServiceTokenVerifier
+from app.infrastructure.mariadb_breaker_state_repository import MariaDbBreakerStateRepository
 from app.infrastructure.mariadb_llm_usage_repository import MariaDbLlmUsageRepository
 from app.infrastructure.mariadb_outbox_repository import MariaDbOutboxRepository
 from app.infrastructure.mariadb_processed_event_repository import MariaDbProcessedEventRepository
@@ -84,14 +87,19 @@ def _core() -> _Core:
         sentence_repo=MariaDbSentenceRepository(uow.connection), usage=MariaDbLlmUsageRepository(uow.connection))
 
 
-def _language_model(settings: Settings) -> GroqGateway:
-    """LLM 게이트웨이(차단기 · 요청 제한은 프로세스 안 상태)."""
+BREAKER_KEY = "groq"  # 공유 행 키(2단계 Redis 키 ai:breaker:groq와 같은 이름)
+
+
+def _language_model(settings: Settings, breaker_store: MariaDbBreakerStateRepository | None = None,
+                    reporter: str = "") -> GroqGateway:
+    """LLM 게이트웨이(차단 판단 · 요청 제한은 프로세스 안 상태). breaker_store를 주면 차단기 상태를 공유 행에 남김."""
     return GroqGateway(
         api_key=settings.groq_api_key.get_secret_value(), model=settings.groq_model,
         timeout_seconds=settings.llm_timeout_seconds, temperature=settings.llm_temperature,
         max_completion_tokens=settings.llm_max_completion_tokens, reasoning_effort=settings.llm_reasoning_effort,
         estimated_tokens=settings.llm_estimated_tokens,
-        breaker=CircuitBreaker(settings.breaker_failure_threshold, settings.breaker_open_seconds),
+        breaker=CircuitBreaker(settings.breaker_failure_threshold, settings.breaker_open_seconds,
+                               state_store=breaker_store, breaker_key=BREAKER_KEY, reporter=reporter),
         rate_limiter=RateLimiter(settings.llm_max_concurrency, settings.llm_requests_per_minute,
                                  settings.llm_tokens_per_minute),
         base_url=settings.groq_base_url)
@@ -124,7 +132,8 @@ def create_service() -> ApiServices:
     core = _core()
     settings = core.settings
     ops = OpsStatusService(core.recommend_repo, core.sentence_repo, core.queue, core.usage,
-                           _language_model(settings), core.config, core.clock)
+                           _language_model(settings), core.config, core.clock,
+                           breaker_state=MariaDbBreakerStateRepository(core.uow.connection), breaker_key=BREAKER_KEY)
     verifier = JwtServiceTokenVerifier(settings.service_token_issuer, settings.service_token_audience,
                                        settings.service_token_public_key.get_secret_value())
     return ApiServices(intake=_intake(core), ops=ops, token_verifier=verifier)
@@ -134,8 +143,10 @@ def create_reason_sentence_service() -> ReasonSentenceService:
     """이유 문장 서비스(작업자 · 밤 작업)."""
     core = _core()
     store, embeddings = _rag_parts(core.settings, core.client_factory)
+    llm = _language_model(core.settings, MariaDbBreakerStateRepository(core.uow.connection),
+                          reporter=f"ai-worker:{socket.gethostname()}:{os.getpid()}")
     return ReasonSentenceService(
-        core.sentence_repo, _retriever(core.settings, store, embeddings), _language_model(core.settings),
+        core.sentence_repo, _retriever(core.settings, store, embeddings), llm,
         core.usage, core.config, core.outbox, core.queue, core.uow, core.clock, embeddings.config_key())
 
 

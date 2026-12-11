@@ -62,7 +62,15 @@ export default function RestPage() {
             label={`${model.bundle.course_name} 그림 지도`}
           />
         ) : null}
-        {signal !== 'good' ? (
+        {data.bundleMissing ? (
+          <div className="banner warn float-banner" role="status">
+            <Icon name="download" />
+            <div className="b-main">
+              <div className="b-title">이 길 정보를 아직 받지 않았어요</div>
+              <div className="b-text">전파가 있을 때 받으면 다음 쉴곳을 알려 드려요</div>
+            </div>
+          </div>
+        ) : signal !== 'good' ? (
           <div className="banner warn float-banner" role="status">
             <Icon name="signalLow" />
             <div className="b-main">

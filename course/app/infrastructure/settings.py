@@ -63,7 +63,8 @@ class Settings(BaseSettings):
     service_token_public_key: str = ""  # SERVICE_TOKEN_PUBLIC_KEY, 서비스 토큰 검증 공개 키
     internal_service_token: SecretStr = SecretStr("")  # INTERNAL_SERVICE_TOKEN, 서비스 토큰 서명 개인 키(PEM)
     service_token_ttl_seconds: int = 60  # SERVICE_TOKEN_TTL_SECONDS, 보내는 서비스 토큰 기한
-    jwt_algorithm: str = "ES256"  # JWT_ALGORITHM
+    jwt_algorithm: str = "ES256"  # JWT_ALGORITHM, 사람 토큰(회원 서비스 발급) 서명 방식
+    service_jwt_algorithm: str = "RS256"  # SERVICE_JWT_ALGORITHM, 서비스 토큰 서명 · 검증 방식(로컬 키 쌍은 RSA)
 
     circuit_failure_threshold: int = 5  # CIRCUIT_FAILURE_THRESHOLD, 연속 실패 몇 번에 차단기를 여는지
     circuit_open_seconds: int = 300  # CIRCUIT_OPEN_SECONDS, 차단기가 열려 있는 시간
@@ -73,11 +74,12 @@ class Settings(BaseSettings):
     kma_base_url: str = "https://apis.data.go.kr/1360000"  # KMA_BASE_URL
     kma_warning_station_id: str = "109"  # KMA_WARNING_STATION_ID, 특보 발표 지점(109 = 수도권 관할)
     public_data_base_url: str = "https://apis.data.go.kr"  # PUBLIC_DATA_BASE_URL
-    public_data_trail_path: str = "/1400000/service/cultureInfoService2/mntInfoOpenAPI2"  # PUBLIC_DATA_TRAIL_PATH
+    public_data_trail_path: str = "/1400000/trailInfoService/getforestspatialdataservice"  # PUBLIC_DATA_TRAIL_PATH
     public_data_fire_control_url: str = (
         ""  # PUBLIC_DATA_FIRE_CONTROL_URL, 산불 입산통제 요청 주소(전체 URL, 비우면 꺼짐)
     )
     durunubi_base_url: str = "https://apis.data.go.kr/B551011/Durunubi"  # DURUNUBI_BASE_URL
+    durunubi_max_pages: int = 5  # DURUNUBI_MAX_PAGES, 코스 목록을 한 번에 최대 몇 쪽(쪽당 100건)까지 읽는지
     national_park_base_url: str = ""  # NATIONAL_PARK_BASE_URL
     national_park_fetch_enabled: bool = False  # NATIONAL_PARK_FETCH_ENABLED, 기본 꺼짐(수기 확인)
 

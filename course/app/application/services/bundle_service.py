@@ -20,7 +20,7 @@ from app.application.ports import (
     WeatherCachePort,
 )
 from app.application.services.common import attributions, control_notice, iso, new_event
-from app.application.services.policy import CoursePolicy, load_policy
+from app.application.services.policy import CoursePolicy, load_fresh_policy, load_policy
 from app.domain.control_rules import decide_control_status
 from app.domain.entities import Course, GeoPoint
 from app.domain.enums import ControlStatus, OutboxChannel, ShelterAvailability, ShelterType
@@ -111,9 +111,11 @@ class BundleService:
     def publish_config(self) -> int:
         """설정 묶음 새 판을 발행하고 목록 파일을 갱신함. 반환값: 새 판 번호.
 
+        방법: 설정 표를 캐시 없이 읽음. ConfigChanged를 받은 작업자가 캐시(CONFIG_CACHE_TTL_SECONDS)에 남은
+        바뀌기 전 값으로 발행하면 다시 발행할 계기가 없어 화면이 예전 값을 계속 받기 때문임.
         예외: 저장 실패면 DependencyUnavailableError(아웃박스가 다시 시도).
         """
-        policy = load_policy(self._config)
+        policy = load_fresh_policy(self._config)
         now = self._clock.now()
         manifest = self._read_manifest() or {"courses": []}
         version = int(manifest.get("config", {}).get("version", 0)) + 1
@@ -192,6 +194,7 @@ class BundleService:
                         "walk_minutes": s.access_path.walk_minutes,
                         "distance_m": s.access_path.distance_m,
                         "description": s.access_path.description,
+                        "points": [],  # 명세 필수 칸. 등록 입력 · DB에 접근로 좌표가 없어 빈 목록(명세 빈틈, 보고)
                     }
                     if s.access_path
                     else None,

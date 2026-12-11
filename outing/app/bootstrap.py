@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 from app.application.container import ServiceContainer, WorkerContainer
 from app.application.models import ApiConfig
 from app.application.models.events import PHOTO_POSTED, REST_STARTED, REVIEW_POSTED, WALK_ENDED, WALK_STOPPED
-from app.application.ports import ClockPort, CourseClientPort, MemberClientPort, PushPort
+from app.application.ports import ChildLinkKeyStatusPort, ClockPort, CourseClientPort, MemberClientPort, PushPort
 from app.application.services.auth_service import AuthService
 from app.application.services.cheerpoint_services import (
     CheerOpenService,
@@ -135,6 +135,7 @@ class Overrides:
     clock: ClockPort | None = None
     course_client: CourseClientPort | None = None
     member_client: MemberClientPort | None = None
+    key_status: ChildLinkKeyStatusPort | None = None
     push: PushPort | None = None
 
 
@@ -169,7 +170,10 @@ def assemble(settings: Settings, overrides: Overrides | None = None) -> Assembly
     storage = S3PhotoStorage(s3, settings.photo_bucket, settings.photo_key_prefix)
 
     tokens = ServiceTokenIssuer(
-        settings.internal_service_token.get_secret_value(), settings.service_name, settings.service_token_ttl_seconds
+        settings.internal_service_token.get_secret_value(),
+        settings.service_token_subject,
+        settings.service_token_ttl_seconds,
+        settings.service_token_algorithm,
     )
     call_client = httpx.Client(timeout=settings.sync_call_timeout_seconds)
     course_client = overrides.course_client or HttpCourseClient(
@@ -204,9 +208,11 @@ def assemble(settings: Settings, overrides: Overrides | None = None) -> Assembly
     surveys = SurveyService(uow, records, outings, schedules, outbox, clock)
     nightly = LocationNightlyService(uow, location_store, audit, retention, config, clock)
 
+    key_status = overrides.key_status or (member_client if isinstance(member_client, HttpMemberClient) else None)
     api = ServiceContainer(
         auth=AuthService(
-            JwtTokenVerifier(settings.token_public_key.get_secret_value(), settings.token_issuer, settings.service_name)
+            JwtTokenVerifier(settings.token_public_key.get_secret_value(), settings.token_issuer, settings.service_name),
+            key_status,
         ),
         health=HealthService(
             MariaDbHealthProbe(db),

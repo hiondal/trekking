@@ -29,8 +29,7 @@ def test_location_queue_roundtrip_and_ping(world, settings):
         for handle, body in queue.receive(10, 0):
             if body.get("marker") == marker:
                 found = handle
-            else:
-                queue.delete(handle)
+            # 다른 메시지는 지우지 않음(개발 대기열을 실제 서비스와 같이 씀)
         if found:
             break
     assert found

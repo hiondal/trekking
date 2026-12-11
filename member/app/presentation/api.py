@@ -14,7 +14,7 @@ from app.presentation.error_handlers import register_error_handlers
 from app.presentation.routers.admin_rights_router import build_admin_rights_router
 from app.presentation.routers.auth_router import build_auth_router
 from app.presentation.routers.child_router import build_child_router
-from app.presentation.routers.consent_router import build_consent_router
+from app.presentation.routers.consent_router import build_consent_document_router, build_consent_router
 from app.presentation.routers.device_router import build_device_router
 from app.presentation.routers.internal_router import build_internal_router
 from app.presentation.routers.my_info_router import build_my_info_router
@@ -71,7 +71,8 @@ def create_app(service: MemberServices | None = None, config: ApiConfig | None =
         response.status_code = 200 if ok else 503
         return ReadinessResponse(status="READY" if ok else "NOT_READY", checks=checks, checked_at=datetime.now(UTC))
 
-    for build in (build_signup_router, build_auth_router, build_consent_router, build_device_router,
+    for build in (build_signup_router, build_auth_router, build_consent_router,
+                  build_consent_document_router, build_device_router,
                   build_child_router, build_my_info_router, build_admin_rights_router, build_internal_router):
         app.include_router(build(api))
     return app

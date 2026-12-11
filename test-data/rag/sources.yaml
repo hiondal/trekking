@@ -1,0 +1,230 @@
+# RAG 색인 원본 목록(인덱서가 읽는 목록, RAG_SOURCE_DIR=test-data/rag 기준 상대 경로)
+# - 가상 문서(acquisition: synthetic)는 이 폴더에, 공개 문서(public)는 ../../rag-source/에 둠(공개 문서 목록 · 판정: rag-source/sources.yaml)
+# - 코스 번호는 docs/develop/test-data.md 2.2 공유 ID(RAG 근거 대상 = O 12개)를 그대로 씀
+# - 2026-12-11 두루누비 키 활성화 뒤 전체 수집(courseList 177코스 · routeList 4길, rag-source/durunubi/raw/) 결과
+#   시드 코스(docs/develop/test-data.md 2.2) 중 실제 짝이 있는 것은 심학산 둘레길(031) 1곳뿐
+#   · 짝 기준: 이름(실제 서술에 시드 코스 이름이 나옴) + 지역(같은 시군 · region_code) + 구간(실제 코스가 시드 코스를 지나감)
+#   · 031 ↔ DMZ 평화의 길 5코스(T_CRS_MNG0000005629): crsContents '구간 내에 심학산 둘레길 ··· 거치며'
+#   · 교체 시험(오프라인 세대 g-20261211-135335-461176) 결과 031 실제 근거가 모든 조합에서 Top-5 밖 → 문장이 NO_EVIDENCE 틀로
+#     떨어지는 회귀(hybrid recall@5 0.9737 → 0.9211). 원인 = 실제 서술(장거리 걷기여행 · 출판도시 · 철새)에 조회문 낱말
+#     (계절 · 날씨 · 쉼터 · 걷는 시간)이 없음. 범위 필터 · course_id · 청크 길이 · 사전은 문제 없음, 머리말 삽입 모의 시험도
+#     5위 점수에 못 미침(eval-result.md '031 회귀 원인') → 가상으로 되돌림(클로니 결정). 실제 원문은 rag-source/durunubi/ 보관
+# - 나머지 가상 유지 사유(코스 소개 11 · 길 소개 2): 두루누비 범위 밖 — 오픈API는 코리아둘레길(해파랑 · 남파랑 · 서해랑 ·
+#   DMZ 평화의 길) 177코스만 제공, 서울 · 수도권 근교 산 · 하천 둘레길은 없음. 가상 길(솔숲 둘레길 · 물길 이음길)에 속한
+#   시드 코스도 실제 길에 속하지 않음. 고양 호수공원 둘레길(030)은 같은 시 코스(DMZ 4-1 · 5)가 있으나 서술에 호수공원이
+#   나오지 않아 짝 기준 미충족 → 가상 유지
+# - 운영 메모 4 · 안전 수칙 1: 두루누비 대상 아님(운영 메모는 시범 뒤 provided, 안전 수칙은 공개 수칙 출처 확인 몫) → 가상 유지
+# - 가상 문서 규칙: 본문에 '가상' 표기, 실존 기업 · 인물명 미사용, 거리 · 시간 수치 미기재
+
+- file: course/syn-course-001.json        # 솔숲 둘레길 1코스(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000001"
+  route_key: "SYN-SOLSUP"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-002.json        # 물소리 계곡 데크길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000002"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-003.json        # 호숫가 산책길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000003"
+  route_key: "SYN-MULGIL"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-004.json        # 단풍 능선길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000004"
+  route_key: "SYN-SOLSUP"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-010.json        # 불암산 둘레 산책길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000010"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-011.json        # 수락산 계곡길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000011"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-012.json        # 중랑천 걷는길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000012"
+  route_key: "SYN-MULGIL"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-020.json        # 관악산 숲길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000020"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-021.json        # 청계산 옛길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000021"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-022.json        # 양재천 산책로(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000022"
+  route_key: "SYN-MULGIL"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-030.json        # 고양 호수공원 둘레길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000030"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: course/syn-course-031.json        # 심학산 둘레길(가상 · 실제 짝 있으나 검색 회귀로 되돌림, 머리말 참고)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 코스 소개(개발 · 평가용 합성)"
+  doc_type: course_intro
+  access_level: public
+  course_id: "b0000000-0000-4000-8000-000000000031"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: route/syn-route-syn-solsup.json    # 솔숲 둘레길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 길 소개(개발 · 평가용 합성)"
+  doc_type: route_intro
+  access_level: public
+  route_key: "SYN-SOLSUP"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: route/syn-route-syn-mulgil.json    # 물길 이음길(가상 · 두루누비 범위 밖)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 길 소개(개발 · 평가용 합성)"
+  doc_type: route_intro
+  access_level: public
+  route_key: "SYN-MULGIL"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: operator/syn-operator-note-001.md  # 솔숲 둘레길 1코스 운영 메모(가상, 시범 뒤 provided로 교체 · Git 제외)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 운영자 현장 확인 메모(개발 · 평가용 합성)"
+  doc_type: operator_note
+  access_level: internal
+  course_id: "b0000000-0000-4000-8000-000000000001"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: operator/syn-operator-note-002.md  # 물소리 계곡 데크길 운영 메모(가상, 시범 뒤 provided로 교체 · Git 제외)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 운영자 현장 확인 메모(개발 · 평가용 합성)"
+  doc_type: operator_note
+  access_level: internal
+  course_id: "b0000000-0000-4000-8000-000000000002"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: operator/syn-operator-note-010.md  # 불암산 둘레 산책길 운영 메모(가상, 시범 뒤 provided로 교체 · Git 제외)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 운영자 현장 확인 메모(개발 · 평가용 합성)"
+  doc_type: operator_note
+  access_level: internal
+  course_id: "b0000000-0000-4000-8000-000000000010"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: operator/syn-operator-note-020.md  # 관악산 숲길 운영 메모(가상, 시범 뒤 provided로 교체 · Git 제외)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 운영자 현장 확인 메모(개발 · 평가용 합성)"
+  doc_type: operator_note
+  access_level: internal
+  course_id: "b0000000-0000-4000-8000-000000000020"
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+
+- file: safety/syn-safety-weather-walking.md   # 계절 · 날씨별 함께 걷기 안전 수칙(가상)
+  acquisition: synthetic
+  license: SELF-AUTHORED
+  attribution: "가상 안전 수칙(개발 · 평가용 합성)"
+  doc_type: safety_guide
+  access_level: public
+  version: "synthetic-1"
+  effective_date: 2026-12-11
+- file: ../../rag-source/safety/policynews-148973658.md   # S07 공개 수집(공공누리 1유형 텍스트)
+  acquisition: public
+  source_url: https://www.korea.kr/news/policyNewsView.do?newsId=148973658
+  license: KOGL-Type1-text-only
+  attribution: "대한민국 정책브리핑(www.korea.kr), 국립공원공단"
+  doc_type: safety_guide
+  access_level: public
+  version: "2026-autumn"
+  effective_date: 2026-10-16
+  collected_at: 2026-12-11
+
+- file: safety/syn-license-gate-type4.md   # 라이선스 관문 견본(4유형 가정) — 색인 제외가 정답
+  acquisition: synthetic
+  license: KOGL-Type4
+  attribution: "가상 4유형 견본(관문 시험용)"
+  doc_type: safety_guide
+  access_level: public
+  version: "synthetic-1"
+  effective_date: 2026-12-11

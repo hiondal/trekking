@@ -109,3 +109,11 @@ def loop_forever(step: Callable[[], object], interval_seconds: Callable[[], floa
         except Exception:
             logger.exception("작업자 반복 실패")
         stop.wait(interval_seconds())
+
+
+def publish_bundles(services: Any, course_ids: list[str]) -> dict[str, int | None]:
+    """지정한 코스의 길 정보 묶음 새 판을 발행함(테스트 데이터 적재 뒤 시험용 대표 코스 준비에 씀).
+
+    반환값: 코스 번호별 새 판 번호(코스가 없으면 None). 한 코스가 실패하면 예외를 그대로 올림(적재 도구가 실패로 보고).
+    """
+    return {course_id: services.bundles.publish_course(course_id) for course_id in course_ids}

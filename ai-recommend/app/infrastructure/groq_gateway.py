@@ -40,6 +40,16 @@ def _retry_after_seconds(error: groq.APIStatusError) -> float | None:
         return None
 
 
+def _error_detail(error: groq.APIStatusError) -> dict[str, Any]:
+    """오류 응답 본문의 error 객체(type · code · failed_generation 유무). 본문이 없거나 모양이 다르면 빈 dict."""
+    body = getattr(error, "body", None)
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict):
+            return inner
+    return {}
+
+
 class GroqGateway(LanguageModelPort):
     """이유 문장 1개를 Groq에 맡김. 요청 본문 칸은 prompts.ALLOWED_FIELDS 밖이면 보내지 않음(NFR-C08).
 
@@ -125,7 +135,14 @@ class GroqGateway(LanguageModelPort):
         if status == 429:
             return LanguageModelError(LlmErrorKind.RETRYABLE, "LLM 분당 한도 초과(429)",
                                       retry_after_seconds=_retry_after_seconds(error), latency_ms=latency_ms)
-        logger.error("LLM 요청 거절 status=%s(지시문 · 스키마 점검 필요)", status)
+        detail = _error_detail(error)
+        if status == 400 and (detail.get("code") == "json_validate_failed" or detail.get("failed_generation")):
+            # 업체가 모델 출력을 스키마로 만들지 못함 = 형식 오류(3.4 INVALID_OUTPUT → 재작성). 실패 출력 본문은 남기지 않음
+            logger.warning("LLM 출력 형식 오류(400) code=%s", detail.get("code"))
+            return LanguageModelError(LlmErrorKind.INVALID_OUTPUT, "LLM 출력이 지정 형식이 아님(400)",
+                                      latency_ms=latency_ms)
+        logger.error("LLM 요청 거절 status=%s type=%s code=%s(지시문 · 스키마 점검 필요)", status, detail.get("type"),
+                     detail.get("code"))
         return LanguageModelError(LlmErrorKind.FAILED, f"LLM 요청 거절 {status}", latency_ms=latency_ms)
 
     @staticmethod

@@ -4,7 +4,8 @@ import re
 from app.domain.entities import Person
 from app.domain.enums import AgeBand, FitnessLevel, WalkingPaceOption
 
-_NICKNAME = re.compile(r"^[가-힣A-Za-z0-9]{1,10}$")
+_NICKNAME = re.compile(r"[가-힣A-Za-z0-9]+( [가-힣A-Za-z0-9]+)*")
+_NICKNAME_MAX_LENGTH = 10
 _PACE_TO_FITNESS = {
     WalkingPaceOption.GENTLE: FitnessLevel.LOW,
     WalkingPaceOption.STEADY: FitnessLevel.MEDIUM,
@@ -15,8 +16,8 @@ _AGE_ORDER = list(AgeBand)
 
 
 def is_valid_nickname(nickname: str) -> bool:
-    """부부 닉네임 규칙(한글 · 영어 · 숫자 1 ~ 10자)을 확인함."""
-    return bool(_NICKNAME.match(nickname))
+    """부부 닉네임 규칙(한글 · 영어 · 숫자, 단어 사이 띄어쓰기 한 칸, 띄어쓰기 포함 1 ~ 10자)을 확인함."""
+    return len(nickname) <= _NICKNAME_MAX_LENGTH and _NICKNAME.fullmatch(nickname) is not None
 
 
 def fitness_of(pace: WalkingPaceOption) -> FitnessLevel:

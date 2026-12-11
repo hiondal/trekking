@@ -49,11 +49,16 @@ class JwtTokenIssuer(TokenIssuerPort):
                             {"couple_id": couple_id, "device_id": device_id, "scope": ["consent", "pin_setup"]})
 
     def issue_child_link_key(self, key_id: str, child_id: str, scopes: list[str], accepted_parent_ids: list[str],
-                             expires_at: datetime) -> str:
-        """자녀 링크 열쇠(Valet Key) 원문을 만듦. 만료는 발급 시각이 아니라 기록된 만료 시각에 맞춤."""
+                             expires_at: datetime, couple_id: str | None = None) -> str:
+        """자녀 링크 열쇠(Valet Key) 원문을 만듦. 만료는 발급 시각이 아니라 기록된 만료 시각에 맞춤.
+
+        클레임은 나들이 yaml(childLinkKey)대로 자녀 번호(sub) · 부부 번호(couple_id) · 수락한 부모님 번호 목록임.
+        """
         ttl = max(timedelta(seconds=1), expires_at - self._now())
-        return self._encode(TokenKind.CHILD_LINK, child_id, ttl,
-                            {"key_id": key_id, "scope": scopes, "accepted_parent_ids": accepted_parent_ids}).token
+        claims: dict[str, object] = {"key_id": key_id, "scope": scopes, "accepted_parent_ids": accepted_parent_ids}
+        if couple_id:
+            claims["couple_id"] = couple_id
+        return self._encode(TokenKind.CHILD_LINK, child_id, ttl, claims).token
 
     def issue_operator_token(self, operator_id: str, roles: list[str], ttl_seconds: int) -> IssuedToken:
         """로컬 로그인 운영자 토큰을 만듦(역할 클레임 포함)."""

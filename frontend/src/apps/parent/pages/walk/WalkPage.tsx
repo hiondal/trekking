@@ -191,9 +191,12 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
     )
   }
 
+  // 확인 창 · 도착 창이 떠 있는 동안 뒤 화면(큰 단추 넷 포함)은 누를 수도 읽힐 수도 없게 함 → 창 안 단추 이름과 겹치지 않음
+  const dialogOpen = arrived || (finishDialog && !arriving && !atEnd)
+
   return (
     <div className="scr" style={{ background: 'var(--surface)' }} aria-label="함께 걷기">
-      <>
+      <div style={{ display: 'contents' }} inert={dialogOpen || undefined} aria-hidden={dialogOpen || undefined}>
         <WalkStatus
           signal={signal}
           loc={loc}
@@ -221,7 +224,7 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
           ) : null}
           <WalkGrid outingId={outingId} restDistanceM={data.nextDistanceM} />
         </div>
-      </>
+      </div>
 
       {settings ? (
         <Sheet label="걷는 중 설정" onClose={() => setSettings(false)}>

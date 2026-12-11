@@ -199,3 +199,18 @@ def test_gateway_claims_mode_reads_claim_headers_not_tokens():
 def test_cors_origins_are_split_from_environment(monkeypatch):
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "http://a.test, http://b.test ,")
     assert load_api_config().cors_allowed_origins == ["http://a.test", "http://b.test"]
+
+
+def test_request_models_are_strict_about_booleans_and_photo_size():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.application.models.record import PhotoUploadKeyRequest
+    from app.application.models.walk import OutingReadyRequest
+
+    with pytest.raises(ValidationError):
+        OutingReadyRequest(location_consent_version="v1", permissions_granted="yes")
+    assert OutingReadyRequest(location_consent_version="v1", permissions_granted=True).permissions_granted is True
+    assert PhotoUploadKeyRequest(photo_id="p", file_size_bytes=1_048_576).file_size_bytes == 1_048_576
+    with pytest.raises(ValidationError):
+        PhotoUploadKeyRequest(photo_id="p", file_size_bytes=1_048_577)

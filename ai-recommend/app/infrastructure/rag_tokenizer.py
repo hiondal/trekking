@@ -8,7 +8,7 @@ from kiwipiepy import Kiwi
 # 내용어 품사만 남김: 명사(일반 · 고유 · 의존 · 수사) · 외국어 · 숫자 · 한자 · 어근 · 동사 · 형용사 어간
 _CONTENT_TAGS = frozenset({"NNG", "NNP", "NNB", "NR", "SL", "SN", "SH", "XR", "VV", "VA"})
 # 숫자 + 단위(3.2km · 15분)는 통째로도 색인해 글자가 같은 낱말 찾기를 보완함
-_WHOLE = re.compile(r"\d+(?:\.\d+)?[가-힣a-z%]*")
+_WHOLE = re.compile(r"\d+(?:\.\d+)?(?:km|m|%|분|시간|곳|개|층|군데|미터|킬로미터|킬로)")
 
 
 def _key(word: str) -> str:

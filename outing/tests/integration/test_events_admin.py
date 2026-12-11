@@ -34,8 +34,10 @@ def publish_e2(world, settings, couple, person, withdrawal_type="WITHDRAWAL", ev
         "schema_version": 1,
         "occurred_at": world.clock.now().isoformat(),
         "couple_id": couple.couple_id,
-        "person_id": person,
+        "pseudonym_id": f"ps_{uuid.uuid4().hex[:8]}",
+        "target_person_id": person,
         "withdrawal_type": withdrawal_type,
+        "consent_version": 5,
     }
     sns.publish(
         TopicArn=settings.event_topic_arn,

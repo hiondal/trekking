@@ -95,12 +95,30 @@ class ShelterCheckService:
             items=items,
         )
 
+    def _validate_recheck_input(self, shelter_id: str, request: ShelterRecheckRequest) -> None:
+        """미래 확인 날짜 · 이 쉼터에 없는 제보 묶음 번호를 400으로 막음(쉼터가 영원히 '최근 확인'이 되는 것을 방지)."""
+        errors: list[dict[str, str]] = []
+        if request.checked_date > load_policy(self._config).local_today(self._clock.now()):
+            errors.append({"field": "checked_date", "reason": "오늘보다 뒤 날짜는 쓸 수 없어요"})
+        wanted = list(request.resolved_report_group_ids)
+        if wanted:
+            with self._uow.transaction():
+                known = self._reports.existing_group_ids(shelter_id, wanted)
+            errors.extend(
+                {"field": "resolved_report_group_ids", "reason": group_id}
+                for group_id in dict.fromkeys(wanted)
+                if group_id not in known
+            )
+        if errors:
+            raise CourseError("INVALID_REQUEST", Messages.INVALID_REQUEST, 400, errors)
+
     def recheck(
         self, operator: OperatorClaims, shelter_id: str, request: ShelterRecheckRequest
     ) -> ShelterRecheckResponse:
         """쉼터를 재확인됨으로 바꾸고 관련 제보를 처리 완료로 표시함.
 
-        예외: 쉼터 없음 SHELTER_NOT_FOUND(404), 사진 키가 저장소에 없으면 PHOTO_REQUIRED(422),
+        예외: 확인 날짜가 오늘(지역 날짜)보다 뒤이거나 이 쉼터에 없는 제보 묶음 번호면 INVALID_REQUEST(400),
+        쉼터 없음 SHELTER_NOT_FOUND(404), 사진 키가 저장소에 없으면 PHOTO_REQUIRED(422),
         저장소 확인 실패 DEPENDENCY_UNAVAILABLE(503).
         부수효과: 쉼터 갱신 · 제보 처리 · CourseChanged(SHELTER_RECHECK) · 조작 기록을 한 트랜잭션으로.
         """
@@ -108,6 +126,7 @@ class ShelterCheckService:
             found = self._courses.find_shelter(shelter_id)
         if found is None:
             raise CourseError("SHELTER_NOT_FOUND", Messages.SHELTER_NOT_FOUND, 404)
+        self._validate_recheck_input(shelter_id, request)
         try:
             missing = [k for k in request.photo_keys if not self._photos.exists(k)]
         except DependencyUnavailableError as exc:

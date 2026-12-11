@@ -136,6 +136,33 @@ def verify_citation(chunk_id: str, quote: str, evidence: dict[str, str]) -> list
     return failures
 
 
+def is_course_scoped(chunk: RetrievedChunk) -> bool:
+    """그 코스(코스 소개 · 운영 메모) 또는 그 길(길 소개) 근거인지. 공통 안전 안내(common)는 아님."""
+    scope = chunk.metadata.get("scope_key")
+    return bool(scope) and scope != COMMON_SCOPE
+
+
+def prioritize_evidence(chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """출처 우선순위: 코스 · 길 근거를 앞에, 공통 안전 안내를 뒤에 둠(각 묶음 안은 검색 순위 그대로).
+
+    까닭(ai-service-design.md 6장 서두 · 6.2 범위 필터): 이유 문장은 '그 코스'의 이유여야 하고, 공통 안내는
+    모든 코스에 같은 글이라 그 코스를 고를 까닭이 되지 못함. 검색 Top-K 집합은 바꾸지 않음(recall 평가와 같은 집합).
+    """
+    return [chunk for chunk in chunks if is_course_scoped(chunk)] + [
+        chunk for chunk in chunks if not is_course_scoped(chunk)]
+
+
+def verify_course_citation(chunk_id: str, evidence: list[RetrievedChunk]) -> list[str]:
+    """인용 검증 추가 규칙: 근거에 코스 · 길 청크가 있으면 그중 하나를 인용해야 함(공통 안내만 인용하면 실패).
+
+    반환값: 실패 사유 목록(재작성 피드백으로 씀). 근거에 코스 청크가 없으면 이 규칙은 적용하지 않음.
+    """
+    course_ids = [chunk.chunk_id for chunk in evidence if is_course_scoped(chunk)]
+    if not course_ids or (chunk_id or "").strip() in course_ids:
+        return []
+    return [f"공통 안내가 아닌 이 코스 근거 <chunk kind=\"코스\">를 인용해야 함(가능한 id: {', '.join(course_ids)})"]
+
+
 def evidence_fingerprint(chunks: list[RetrievedChunk]) -> str:
     """근거 지문: 근거 청크 text_hash를 정렬해 SHA-256. 근거가 0건이어도 같은 규칙으로 계산함."""
     hashes = sorted(str(chunk.metadata.get("text_hash", "")) for chunk in chunks)

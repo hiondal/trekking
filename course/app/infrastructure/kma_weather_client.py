@@ -14,7 +14,7 @@ from app.infrastructure.public_data_client import PublicDataClient, items_of
 KMA_TZ = timezone(timedelta(hours=9))  # 기상청 발표 시각 기준 시간대(한국 표준시, 외부 API 규약)
 FORECAST_BASE_HOURS = [2, 5, 8, 11, 14, 17, 20, 23]  # 단기예보 발표 시각(외부 API 규약)
 FORECAST_PUBLISH_DELAY_MINUTES = 10  # 발표 뒤 자료가 올라오기까지(외부 API 규약)
-FORECAST_ROWS = 1000  # 한 번에 받을 예보 항목 수(발표 한 번이 약 800건)
+FORECAST_ROWS = 1500  # 한 번에 받을 예보 항목 수(발표 한 번이 약 1,000건: 실측 1,016건, 5일치)
 FORECAST_OPERATION = "VilageFcstInfoService_2.0/getVilageFcst"
 WARNING_OPERATION = "WthrWrnInfoService/getWthrWrnList"
 WARNING_KEYWORDS = {"호우": WarningType.HEAVY_RAIN, "강풍": WarningType.STRONG_WIND, "폭염": WarningType.HEAT_WAVE}

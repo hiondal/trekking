@@ -64,6 +64,18 @@ export const refreshAccessToken = (deviceId: string, refreshToken: string) =>
 
 export const getConsentForm = () => memberApi.get<ConsentFormResponse>('/consents/form').then((r) => r.data)
 
+/** 로그인한 부모님이 가입 뒤에 받는 동의 문서(위치 동의 등). 동의 기록은 하지 않음 */
+export interface CurrentConsentDocument {
+  consent_type: string
+  version: string
+  title: string
+  summary: string
+  document_url?: string | null
+  effective_at?: string
+}
+export const getCurrentConsentDocument = (consentType: 'PERSONAL_INFO' | 'FITNESS_INFO' | 'OPTIONAL' | 'LOCATION') =>
+  memberApi.get<CurrentConsentDocument>(`/consent-documents/${consentType}`).then((r) => r.data)
+
 export const submitConsent = (body: ConsentSubmitRequest) =>
   memberApi.post<ConsentSubmitResponse>('/consents', body).then((r) => r.data)
 

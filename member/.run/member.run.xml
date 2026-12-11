@@ -31,7 +31,7 @@
       <env name="INTERNAL_ALLOWED_CALLERS" value="course-service,outing-service,ai-recommend-service" />
       <env name="FIELD_ENCRYPTION_KEY_VERSION" value="1" />
       <env name="SECRET_HASH_COST" value="14" />
-      <env name="SMS_FAKE_OUTBOX_FILE" value="$PROJECT_DIR$/.temp/member/sms-outbox.jsonl" />
+      <env name="SMS_LOCAL_OUTBOX_FILE" value="$PROJECT_DIR$/.temp/member/sms-outbox.jsonl" />
       <env name="SMS_TIMEOUT_SECONDS" value="3" />
       <env name="SMS_RETRY_ATTEMPTS" value="3" />
       <env name="SMS_BREAKER_FAILURE_THRESHOLD" value="5" />

@@ -15,18 +15,22 @@
       <env name="DB_HOST" value="localhost" />
       <env name="DB_PORT" value="3308" />
       <env name="AWS_REGION" value="ap-northeast-2" />
-      <env name="AWS_ENDPOINT_URL" value="http://localhost:5000" />
+      <env name="AWS_ENDPOINT_URL" value="http://127.0.0.1:5000" />
       <env name="EVENT_TOPIC_ARN" value="arn:aws:sns:ap-northeast-2:123456789012:trekking-events" />
       <env name="DB_NAME" value="ai_recommend_db" />
       <env name="DB_USER" value="ai_recommend_app" />
       <env name="DB_MIGRATION_USER" value="ai_recommend_migrator" />
-      <env name="SUBSCRIPTION_QUEUE_URL" value="http://localhost:5000/123456789012/ai-sub" />
-      <env name="RECOMPUTE_QUEUE_URL" value="http://localhost:5000/123456789012/ai-recompute" />
+      <env name="SUBSCRIPTION_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/ai-sub" />
+      <env name="RECOMPUTE_QUEUE_URL" value="http://127.0.0.1:5000/123456789012/ai-recompute" />
       <env name="LLM_MODE" value="groq" />
       <env name="GROQ_MODEL" value="openai/gpt-oss-20b" />
       <env name="EMBEDDING_MODE" value="openai" />
       <env name="EMBEDDING_MODEL" value="text-embedding-3-small" />
-      <env name="RAG_SOURCE_DIR" value="./rag-source" />
+      <env name="RAG_SOURCE_DIR" value="../test-data/rag" />
+      <env name="RAG_INDEX_BUCKET" value="trekking-rag-index" />
+      <!-- 로컬 인증 규약(docs/develop/dev-plan.md 10-3): 서비스 토큰 RS256, iss = trekking-services, aud = ai-recommend. 공개 키는 루트 .env -->
+      <env name="SERVICE_TOKEN_ISSUER" value="trekking-services" />
+      <env name="SERVICE_TOKEN_AUDIENCE" value="ai-recommend" />
       <env name="RAG_INDEX_DIR" value="./rag-index" />
       <env name="DB_POOL_SIZE" value="5" />
       <!-- 로컬 moto 가짜 AWS 키(비밀 아님). 운영은 IRSA -->

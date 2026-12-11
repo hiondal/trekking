@@ -7,6 +7,7 @@ from typing import Any
 
 from app.application.models.common import (
     DependencyUnavailableError,
+    MalformedMessageError,
     OutingError,
     ParentClaims,
     RecordedResponse,
@@ -154,6 +155,14 @@ class SeparationCorrectionService:
         return True
 
 
+def _required_text(message: dict[str, Any], key: str) -> str:
+    """비어 있지 않은 문자열 칸을 꺼냄. 없거나 문자열이 아니면 MalformedMessageError."""
+    value = message.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise MalformedMessageError(f"{key} missing or invalid")
+    return value
+
+
 @dataclass
 class LocationSaveService:
     """위치 대기열 소비: 수집 가능한 점만 암호 저장 + 마지막 활동 갱신 + 떨어짐 보정."""
@@ -166,9 +175,14 @@ class LocationSaveService:
     clock: ClockPort
 
     def save_batch(self, message: dict[str, Any]) -> int:
-        """한 메시지 저장, 새로 저장한 점 수 반환. DB 오류는 예외로 올려 메시지를 다시 받게 함."""
-        outing = self.outings.get(str(message["outing_id"]))
-        person_id = str(message["person_id"])
+        """한 메시지 저장, 새로 저장한 점 수 반환. DB 오류는 예외로 올려 메시지를 다시 받게 함.
+
+        필수 칸(outing_id · person_id · points)이 없거나 모양이 틀리면 DB를 보기 전에 MalformedMessageError.
+        """
+        outing_key, person_id = _required_text(message, "outing_id"), _required_text(message, "person_id")
+        if not isinstance(message.get("points", []), list):
+            raise MalformedMessageError("points must be a list")
+        outing = self.outings.get(outing_key)
         if outing is None:
             return 0
         participant = outing.participant(person_id)

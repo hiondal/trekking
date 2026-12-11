@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Button,
@@ -37,6 +37,15 @@ export default function ConsentPage() {
   const [need, setNeed] = useState(false)
   const [decline, setDecline] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const wiped = useRef(false)
+
+  // 연결 토큰은 이 화면을 떠난 뒤에 지움: 먼저 지우면 연결 단계 보호막이 02로 되돌려 보내 01에 가지 못함
+  useEffect(
+    () => () => {
+      if (wiped.current) clearAuth()
+    },
+    [clearAuth],
+  )
 
   const bar = <TopBar title="개인정보 동의" home={false} back={P1.connect} />
   if (form.isPending) {
@@ -71,7 +80,7 @@ export default function ConsentPage() {
       { decision: 'DECLINE' },
       {
         onSuccess: () => {
-          clearAuth()
+          wiped.current = true
           clearDevice()
           setIntroSeen(false)
           clearBundles().catch(() => undefined)

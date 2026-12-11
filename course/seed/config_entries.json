@@ -113,7 +113,7 @@
     },
     {
       "region_code": "SEOUL-NORTHEAST",
-      "label": "서울 동북권"
+      "label": "서울 동부"
     },
     {
       "region_code": "SEOUL-SOUTH",
@@ -122,6 +122,14 @@
     {
       "region_code": "GYEONGGI-NORTH",
       "label": "경기 북부"
+    },
+    {
+      "region_code": "GYEONGGI-SOUTH",
+      "label": "경기 남부"
+    },
+    {
+      "region_code": "INCHEON-GYEONGGI-WEST",
+      "label": "인천 · 경기 서부"
     }
   ],
   "retention_days": {
@@ -194,29 +202,30 @@
   "survey_questions": [
     {
       "question_id": "q1",
-      "text": "오늘 길은 두 분께 편하셨어요?",
+      "text": "오늘 정한 끝까지 함께 걸으셨어요?",
       "choices": [
-        "편했어요",
-        "보통이에요",
-        "힘들었어요"
+        "네, 끝까지 함께 걸었어요",
+        "중간에 마쳤어요",
+        "따로 걸은 구간이 있었어요"
       ]
     },
     {
       "question_id": "q2",
-      "text": "쉬어 갈 곳은 충분했어요?",
+      "text": "말 못 하고 참은 일이 있었나요?",
       "choices": [
-        "충분했어요",
-        "보통이에요",
-        "부족했어요"
+        "있었어요",
+        "없었어요"
       ]
     },
     {
       "question_id": "q3",
-      "text": "다음에도 이런 길을 걷고 싶으세요?",
+      "text": "오늘 나들이는 어땠어요?",
       "choices": [
-        "네",
-        "잘 모르겠어요",
-        "아니요"
+        "아주 좋았어요",
+        "좋았어요",
+        "보통이었어요",
+        "조금 아쉬웠어요",
+        "아쉬웠어요"
       ]
     }
   ],

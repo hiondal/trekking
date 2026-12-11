@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from app.application.models.common import MalformedMessageError
 from app.application.models.events import COUPLE_CONSENT_WITHDRAWN
 from app.application.ports import ConfigPort, LocationQueuePort, SubscriptionQueuePort
 from app.application.services import config_keys as ck
@@ -34,6 +35,10 @@ class LocationQueueConsumer:
                 continue
             try:
                 self.saver.save_batch(body)
+            except MalformedMessageError as exc:
+                # 다시 받아도 같은 메시지: 삭제하지 않고 거절(재전달 한도 뒤 DLQ). 작업자는 다음 메시지로 계속
+                logger.error("location message rejected (malformed): %s", exc)
+                continue
             except Exception:  # noqa: BLE001 - 한 메시지 실패가 다른 메시지를 막지 않게 격리
                 logger.exception("location batch save failed, will be redelivered")
                 continue
