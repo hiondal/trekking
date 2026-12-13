@@ -1,0 +1,150 @@
+name: compose-cicd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'member/**'
+      - 'course/**'
+      - 'outing/**'
+      - 'ai-recommend/**'
+      - 'frontend/**'
+      - 'deployment/**'
+      - '.dockerignore'
+      - 'docker/mariadb/init/**'
+      - 'tools/backing/**'
+      - 'tools/generate-runtime-env.sh'
+      - 'test-data/**'
+      - 'rag-source/safety/**'
+      - 'docs/plan/design/uiux/prototype-v2/images/**'
+      - '.github/workflows/compose-cicd.yaml'
+      - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      skip_checks:
+        description: '빌드 검증 생략 (긴급 재배포)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compose-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.skip_checks) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Python 설정
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.14'
+
+      - name: Python 서비스 빌드 검증
+        run: python -m compileall -q -x '/(\.venv|tests)/' member course outing ai-recommend
+
+      - name: Node.js 설정
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 프론트엔드 빌드 검증
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  deploy:
+    needs: verify
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+        (needs.verify.result == 'success' ||
+         (needs.verify.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.skip_checks)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: SSH 설정
+        shell: bash
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          test -n "$VM_SSH_KEY" && test -n "$VM_KNOWN_HOSTS"
+          umask 077
+          install -m 700 -d "$RUNNER_TEMP/trekking-ssh"
+          printf '%s\n' "$VM_SSH_KEY" > "$RUNNER_TEMP/trekking-ssh/key"
+          printf '%s\n' "$VM_KNOWN_HOSTS" > "$RUNNER_TEMP/trekking-ssh/known_hosts"
+
+      - name: VM 소스 반영과 Compose 재배포
+        shell: bash
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_USER: ${{ vars.VM_USER }}
+          VM_APP_DIR: ${{ vars.VM_APP_DIR }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          [[ "$VM_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$VM_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$VM_APP_DIR" =~ ^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$ ]]
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          ssh -i "$RUNNER_TEMP/trekking-ssh/key" \
+            -o "UserKnownHostsFile=$RUNNER_TEMP/trekking-ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+            "$VM_USER@$VM_HOST" bash -s -- "$VM_APP_DIR" "$DEPLOY_SHA" <<'REMOTE'
+          set -euo pipefail
+          cd "$HOME/$1"
+          sha=$2
+          [[ "$(git remote get-url origin)" == 'https://github.com/hiondal/trekking.git' ]]
+          [[ "$(git symbolic-ref -q HEAD)" == 'refs/heads/main' ]]
+          [[ -z "$(git status --porcelain --untracked-files=no)" ]]
+          GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin refs/heads/main
+          git merge-base --is-ancestor "$sha" FETCH_HEAD
+          git merge --ff-only "$sha"
+          [[ "$(git rev-parse HEAD)" == "$sha" ]]
+          bash deployment/compose/scripts/deploy.sh
+          REMOTE
+
+      - name: 공개 HTTPS 스모크 테스트
+        shell: bash
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          url=${PUBLIC_URL%/}
+          [[ "$url" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+
+          expect() {
+            local path=$1 expected=$2 actual
+            actual=$(curl --silent --show-error --max-time 15 --retry 5 --retry-delay 3 \
+              --retry-connrefused --output /dev/null --write-out '%{http_code}' "$url$path")
+            printf '%s -> %s\n' "$path" "$actual"
+            [[ "$actual" == "$expected" ]]
+          }
+
+          expect / 200
+          expect /runtime-env.js 200
+          expect /api/member/me/info 401
+          expect /api/course/bundles/manifest.json 200
+          expect /api/outing/points/history 401
+
+          redirect=$(curl --silent --show-error --max-time 15 --output /dev/null \
+            --write-out '%{http_code} %{redirect_url}' "http://${url#https://}/")
+          [[ "$redirect" == "301 $url/" ]]
+          printf 'HTTP / -> %s\n' "$redirect"
