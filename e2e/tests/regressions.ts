@@ -68,14 +68,15 @@ export function regressions() {
     hold = new Promise((resolve) => { finishRequest = resolve; });
     try {
       await H.nav(page, `/courses/${secondCourse}/download`);
-      await page.getByRole('button', { name: '받기 멈추기' }).click();
-      await expect(page.getByText('받다가 멈췄어요', { exact: true })).toBeVisible();
+      // 3회차 수정: '받기 멈추기' 단추는 없어지고, 받는 중에도 [다 됐어요]를 눌러 나가면 '마저 받고 있어요'로 알림
+      await expect(page.getByRole('button', { name: '받기 멈추기' })).toHaveCount(0);
+      await page.getByRole('button', { name: '다 됐어요', exact: true }).click();
+      await expect(page.getByText(/마저 받고 있어요/).first()).toBeVisible();
       await H.shot(page, 'i-23-paused');
     } finally {
       finishRequest();
     }
-    await page.getByRole('button', { name: '처음부터 받기' }).click();
-    await expect(page.getByText(/다 받았어요/).first()).toBeVisible();
+    await expect(page.getByText(/다 받았어요/).first()).toBeVisible({ timeout: 20000 });
 
     await H.nav(page, `/courses/${H.C1}`);
     await page.route('**/bundles/manifest.json', async (route) => {

@@ -63,7 +63,7 @@ export default function DownloadPage() {
   const goBack = () => navigate(returnTo, { replace: true })
   const toast = useToast()
   const view = useCourseView(courseId)
-  const { state, start, stop } = useBundleDownload(courseId)
+  const { state, start, release } = useBundleDownload(courseId)
   const loc = useGeolocationPermission()
   const noti = useNotificationPermission()
   const battery = useDeviceStore((s) => s.batteryExceptionConfirmed)
@@ -72,8 +72,9 @@ export default function DownloadPage() {
 
   useEffect(() => {
     void start('auto')
-    return stop
-  }, [start, stop])
+    // 화면을 떠나거나 다시 그릴 때는 받기를 끊지 않음(멈춤은 전파 끊김일 때만)
+    return release
+  }, [start, release])
 
   const { phase, loaded, total, message, upToDate, savedAt } = state
   const pct = phase === 'done' || phase === 'outdated' ? 100 : total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0
@@ -104,7 +105,15 @@ export default function DownloadPage() {
   const finish = () => {
     const left = [locState, notiState, batteryState].filter((s) => s !== 'ok').length
     goBack()
-    toast(left > 0 ? '덜 된 칸은 출발 전에 한 번 더 봐 주세요' : upToDate ? '이미 최신 길 정보를 받아 두었어요' : '길 정보를 받아 뒀어요')
+    toast(
+      phase !== 'done'
+        ? '길 정보는 마저 받고 있어요. 다 받으면 알려 드릴게요'
+        : left > 0
+          ? '덜 된 칸은 출발 전에 한 번 더 봐 주세요'
+          : upToDate
+            ? '이미 최신 길 정보를 받아 두었어요'
+            : '길 정보를 받아 뒀어요',
+    )
   }
 
   return (
@@ -156,11 +165,7 @@ export default function DownloadPage() {
         </div>
       </ScreenBody>
       <Cta>
-        {phase === 'checking' || phase === 'downloading' ? (
-          <Button kind="secondary" icon="pause" onClick={stop}>
-            받기 멈추기
-          </Button>
-        ) : phase === 'outdated' || staleControl ? (
+        {phase === 'outdated' || staleControl ? (
           <>
             <Button icon="download" onClick={() => void start(staleControl ? 'fresh' : 'resume')}>
               새로 받기
@@ -181,7 +186,7 @@ export default function DownloadPage() {
             ) : null}
           </>
         ) : (
-          <Button onClick={finish} disabled={phase !== 'done'}>다 됐어요</Button>
+          <Button onClick={finish}>다 됐어요</Button>
         )}
       </Cta>
     </Screen>

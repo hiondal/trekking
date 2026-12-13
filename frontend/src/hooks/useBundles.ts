@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '@/services/api'
+import { useUiStore } from '@/store'
 import {
   downloadBundleFile,
   getBundleManifest,
@@ -125,9 +126,9 @@ const INITIAL: DownloadState = { phase: 'idle', loaded: 0, total: 0, message: nu
 /** 받는 도중 끊긴 것(전파 없음 · 응답 없음)인지: 서버가 답한 오류(4xx · 5xx)는 '받지 못함' */
 function isConnectionLoss(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
-  const e = err as { isAxiosError?: boolean; response?: unknown; name?: string } | null
-  if (e?.isAxiosError && !e.response) return true
-  return e instanceof TypeError || e?.name === 'TypeError'
+  const e = err as { isAxiosError?: boolean; response?: unknown; code?: string } | null
+  // 응답 없이 끊긴 연결만(ERR_NETWORK). 시간 초과 · 코드 오류는 '받지 못함'으로 둠
+  return !!e?.isAxiosError && !e.response && e.code === 'ERR_NETWORK'
 }
 
 function sameRef<T>(stored: StoredBundle<T> | null, ref: BundleFileRef) {
@@ -143,9 +144,20 @@ export function useBundleDownload(courseId: string | undefined) {
   const qc = useQueryClient()
   const [state, setState] = useState<DownloadState>(INITIAL)
   const ctrl = useRef<AbortController | null>(null)
+  /** 이 화면이 받기를 지켜보는 중인지. 화면을 떠나도 받기는 끊지 않고 끝까지 받은 뒤 알림만 띄움 */
+  const attached = useRef(true)
 
+  /** 받기 멈춤(전파 끊김 · 사용자가 멈춤). 'stopped'가 됨 */
   const stop = useCallback(() => {
     ctrl.current?.abort()
+  }, [])
+
+  /**
+   * 화면 정리(이탈 · 개발 모드 이중 실행): 받기를 끊지 않고 조용히 손을 뗌.
+   * 진행 중 받기는 이어서 저장되고, 다 받으면 알림으로 알려 줌. 다시 열면 새 start가 이전 받기를 정리함
+   */
+  const release = useCallback(() => {
+    attached.current = false
   }, [])
 
   const start = useCallback(async (mode: DownloadMode = 'resume') => {
@@ -153,6 +165,7 @@ export function useBundleDownload(courseId: string | undefined) {
     ctrl.current?.abort()
     const ac = new AbortController()
     ctrl.current = ac
+    attached.current = true
     const attemptId = crypto.randomUUID()
     const pendingKey = bundleKeys.download(courseId)
     const clearPending = async () => {
@@ -244,6 +257,7 @@ export function useBundleDownload(courseId: string | undefined) {
       }
       await clearPending()
       setState({ ...INITIAL, phase: 'done', loaded: total, total })
+      if (!attached.current && ctrl.current === ac) useUiStore.getState().showToast('길 정보를 다 받았어요')
     } catch (err) {
       if (ctrl.current !== ac) return
       if (ac.signal.aborted || (receiving && isConnectionLoss(err))) {
@@ -258,5 +272,5 @@ export function useBundleDownload(courseId: string | undefined) {
     }
   }, [courseId, qc])
 
-  return { state, start, stop }
+  return { state, start, stop, release }
 }
