@@ -1,27 +1,28 @@
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react'
+import { Suspense, type ComponentType, type LazyExoticComponent } from 'react'
+import { lazyPage } from '@/utils/chunkReload'
 import { Route, Routes, type RouteObject } from 'react-router-dom'
 import NotFound from '@/pages/NotFound'
 import ParentLayout, { RequireParent, RequireSetup } from './ParentLayout'
 import walkRoutes from './routes-walk'
 
-const IntroPage = lazy(() => import('./pages/onboarding/IntroPage'))
-const ConnectPage = lazy(() => import('./pages/onboarding/ConnectPage'))
-const ConsentPage = lazy(() => import('./pages/onboarding/ConsentPage'))
-const ProfilePage = lazy(() => import('./pages/onboarding/ProfilePage'))
-const PinSetupPage = lazy(() => import('./pages/onboarding/PinSetupPage'))
-const PinLoginPage = lazy(() => import('./pages/onboarding/PinLoginPage'))
-const MainPage = lazy(() => import('./pages/main/MainPage'))
-const RegionSheet = lazy(() => import('./pages/main/RegionSheet'))
-const ConnectionRequestPage = lazy(() => import('./pages/family/ConnectionRequestPage'))
-const VisibilityPage = lazy(() => import('./pages/family/VisibilityPage'))
-const CourseDetailPage = lazy(() => import('./pages/course/CourseDetailPage'))
-const SaveSheet = lazy(() => import('./pages/course/SaveSheet'))
-const SheltersPage = lazy(() => import('./pages/course/SheltersPage'))
-const ShelterDetailPage = lazy(() => import('./pages/course/ShelterDetailPage'))
-const DownloadPage = lazy(() => import('./pages/course/DownloadPage'))
-const MyInfoPage = lazy(() => import('./pages/family/MyInfoPage'))
-const WithdrawPage = lazy(() => import('./pages/family/WithdrawPage'))
-const DisconnectPage = lazy(() => import('./pages/family/DisconnectPage'))
+const IntroPage = lazyPage(() => import('./pages/onboarding/IntroPage'))
+const ConnectPage = lazyPage(() => import('./pages/onboarding/ConnectPage'))
+const ConsentPage = lazyPage(() => import('./pages/onboarding/ConsentPage'))
+const ProfilePage = lazyPage(() => import('./pages/onboarding/ProfilePage'))
+const PinSetupPage = lazyPage(() => import('./pages/onboarding/PinSetupPage'))
+const PinLoginPage = lazyPage(() => import('./pages/onboarding/PinLoginPage'))
+const MainPage = lazyPage(() => import('./pages/main/MainPage'))
+const RegionSheet = lazyPage(() => import('./pages/main/RegionSheet'))
+const ConnectionRequestPage = lazyPage(() => import('./pages/family/ConnectionRequestPage'))
+const VisibilityPage = lazyPage(() => import('./pages/family/VisibilityPage'))
+const CourseDetailPage = lazyPage(() => import('./pages/course/CourseDetailPage'))
+const SaveSheet = lazyPage(() => import('./pages/course/SaveSheet'))
+const SheltersPage = lazyPage(() => import('./pages/course/SheltersPage'))
+const ShelterDetailPage = lazyPage(() => import('./pages/course/ShelterDetailPage'))
+const DownloadPage = lazyPage(() => import('./pages/course/DownloadPage'))
+const MyInfoPage = lazyPage(() => import('./pages/family/MyInfoPage'))
+const WithdrawPage = lazyPage(() => import('./pages/family/WithdrawPage'))
+const DisconnectPage = lazyPage(() => import('./pages/family/DisconnectPage'))
 
 function screen<P extends object>(C: LazyExoticComponent<ComponentType<P>>, props?: P) {
   return (

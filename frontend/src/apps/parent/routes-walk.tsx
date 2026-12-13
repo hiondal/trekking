@@ -2,26 +2,27 @@
  * 부모님 걷기 화면(16 ~ 33) 경로 묶음(경로 문자열은 앞의 '/' 없이 부모님 틀 안 기준).
  * routes.tsx 가 이 배열을 부모님 틀 안에 붙임. 화면마다 지연 로딩
  */
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react'
+import { Suspense, type ComponentType, type LazyExoticComponent } from 'react'
+import { lazyPage } from '@/utils/chunkReload'
 import type { RouteObject } from 'react-router-dom'
 
-const WaitingPage = lazy(() => import('./pages/together/WaitingPage'))
-const InvitationPage = lazy(() => import('./pages/together/InvitationPage'))
-const LocationConsentPage = lazy(() => import('./pages/together/LocationConsentPage'))
-const StartCheckPage = lazy(() => import('./pages/together/StartCheckPage'))
-const WalkPage = lazy(() => import('./pages/walk/WalkPage'))
-const RestPage = lazy(() => import('./pages/walk/RestPage'))
-const SignalPage = lazy(() => import('./pages/walk/SignalPage'))
-const NearToiletPage = lazy(() => import('./pages/walk/NearToiletPage'))
-const PathPage = lazy(() => import('./pages/walk/PathPage'))
-const SosPage = lazy(() => import('./pages/walk/SosPage'))
-const ResultPage = lazy(() => import('./pages/record/ResultPage'))
-const ReviewPage = lazy(() => import('./pages/record/ReviewPage'))
-const PhotosPage = lazy(() => import('./pages/record/PhotosPage'))
-const SurveyPage = lazy(() => import('./pages/record/SurveyPage'))
-const LeaveDonePage = lazy(() => import('./pages/record/LeaveDonePage'))
-const MemoryPage = lazy(() => import('./pages/record/MemoryPage'))
-const PointsPage = lazy(() => import('./pages/record/PointsPage'))
+const WaitingPage = lazyPage(() => import('./pages/together/WaitingPage'))
+const InvitationPage = lazyPage(() => import('./pages/together/InvitationPage'))
+const LocationConsentPage = lazyPage(() => import('./pages/together/LocationConsentPage'))
+const StartCheckPage = lazyPage(() => import('./pages/together/StartCheckPage'))
+const WalkPage = lazyPage(() => import('./pages/walk/WalkPage'))
+const RestPage = lazyPage(() => import('./pages/walk/RestPage'))
+const SignalPage = lazyPage(() => import('./pages/walk/SignalPage'))
+const NearToiletPage = lazyPage(() => import('./pages/walk/NearToiletPage'))
+const PathPage = lazyPage(() => import('./pages/walk/PathPage'))
+const SosPage = lazyPage(() => import('./pages/walk/SosPage'))
+const ResultPage = lazyPage(() => import('./pages/record/ResultPage'))
+const ReviewPage = lazyPage(() => import('./pages/record/ReviewPage'))
+const PhotosPage = lazyPage(() => import('./pages/record/PhotosPage'))
+const SurveyPage = lazyPage(() => import('./pages/record/SurveyPage'))
+const LeaveDonePage = lazyPage(() => import('./pages/record/LeaveDonePage'))
+const MemoryPage = lazyPage(() => import('./pages/record/MemoryPage'))
+const PointsPage = lazyPage(() => import('./pages/record/PointsPage'))
 
 function screen<P extends object>(C: LazyExoticComponent<ComponentType<P>>, props?: P) {
   return (
