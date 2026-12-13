@@ -303,6 +303,7 @@ status
 ## 워크플로우 진행상황
 - create: Done
 ### deploy-compose
+- 상태: Done (2026-12-13)
 - 진행 모드: 자동 진행
 - BACKEND_STACK: PYTHON
 - CLOUD: AWS
@@ -311,7 +312,10 @@ status
 - PUBLIC_URL: https://13.124.48.44.nip.io
 - 서비스: 회원 · 코스 · 나들이 · AI 추천 · 프론트엔드 · MariaDB · moto, MCP 제외(소스 없음)
 - VM 기존 교육관리 컨테이너 9개 중지(사용자 지시), 80·443 사용 가능 확인
-- 마지막 완료 Phase/Step: Phase 2 / Step 3 (Dockerfile 3종, Compose · HTTPS · nginx 구성 검사 통과)
+- 검증: HTTP 301 · HTTPS 200, PIN 로그인 · 코스 상세 · 추억 목록, 인증서 갱신 모의시험 통과
+- 사인 키 설정 보완: 기존 키 유지, PEM 줄바꿈을 보존하여 나들이 조회 500 해결 (`9453e1b`)
+- 실습 범위: 공개 사진 저장소 연동 · 실문자 · 앱 알림 · 운영자 인증 미설정
+- 마지막 완료 Phase/Step: Phase 5 (상시 15개 기동, 결과 `docs/deploy-compose/compose-result.md`)
 ### develop
 - 상태: Done (2026-12-13)
 - 진행 모드: 자동 진행 (2026-12-11 03:11 사용자 지시 '설계 끝나면 바로 개발 시작해 끝까지'. 사용자 취침 중이라 Phase 0 값은  
