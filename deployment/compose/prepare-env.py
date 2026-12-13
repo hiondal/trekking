@@ -2,6 +2,7 @@
 """Create a private Compose configuration for the first deployment."""
 
 import base64
+import json
 import os
 import secrets
 import subprocess
@@ -35,7 +36,7 @@ def key_pair(algorithm, *options):
         check=True,
         capture_output=True,
     ).stdout
-    return tuple(pem.decode("ascii").strip().replace("\n", r"\n") for pem in (private, public))
+    return tuple(pem.decode("ascii").strip() for pem in (private, public))
 
 
 def configure():
@@ -59,6 +60,9 @@ def configure():
 
 
 def dotenv(value):
+    if value.startswith("-----BEGIN ") and "\n" in value:
+        # Compose expands escaped newlines inside double-quoted values.
+        return json.dumps(value)
     if any(char.isspace() or char in "#$'\\" for char in value):
         return "'" + value.replace("'", r"\'") + "'"
     return value
