@@ -303,13 +303,16 @@ status
 ## 워크플로우 진행상황
 - create: Done
 ### cicd-compose
+- 상태: Done (2026-12-13)
 - 진행 모드: 자동 진행
 - BACKEND_STACK: PYTHON
 - TEST_MODE: false (배포 전 빌드 검사 · 배포 후 접속 확인)
 - VM_HOST: trekking
 - PUBLIC_URL: https://13.124.48.44.nip.io
 - WORKFLOW_FILE: .github/workflows/compose-cicd.yaml
-- 마지막 완료 Phase/Step: Phase 2 / Step 2 (워크플로 · 재배포 스크립트 작성 및 로컬 빌드 검사 통과)
+- 실행 시도: 1/10 성공 (GitHub Actions 실행 ID 49092803530, 배포 커밋 `57591a3`)
+- 검증: 첫 실행 64초 · 빌드와 SSH 재배포 성공 · VM 배포 커밋 일치 · HTTPS 200 · 기존 DB 4개 보존
+- 마지막 완료 Phase/Step: Phase 4 (결과 `docs/cicd-compose/compose-cicd-result.md`)
 ### deploy-compose
 - 상태: Done (2026-12-13)
 - 진행 모드: 자동 진행
