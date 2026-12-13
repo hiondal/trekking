@@ -48,7 +48,7 @@ export default function PointsPage() {
       ) : (
         <div className="scr-body">
           <div className="card">
-            <div className="label sub">모은 포인트</div>
+            <h1 className="label sub">모은 포인트</h1>
             <div className="display t-primary num" style={{ marginTop: 4 }}>
               {total != null ? total.toLocaleString() : '-'}
               <span className="title-2" style={{ marginLeft: 4 }}>
@@ -95,7 +95,7 @@ export default function PointsPage() {
               ) : null}
             </>
           ) : (
-            <ResultBlock icon="coin" title="아직 모은 포인트가 없어요" text="쉼터에서 쉬면 자녀분 응원이 열려요" />
+            <ResultBlock icon="coin" headingLevel={2} title="아직 모은 포인트가 없어요" text="쉼터에서 쉬면 자녀분 응원이 열려요" />
           )}
           {how}
         </div>

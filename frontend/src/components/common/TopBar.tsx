@@ -36,9 +36,9 @@ export default function TopBar({ title, back = true, home = true, left, right, w
     ) : null
   const rightNode =
     right !== undefined ? right : home ? (
-      <button type="button" className="tb-btn" onClick={() => navigate('/')} aria-label="메인으로">
+      <button type="button" className="tb-btn" onClick={() => navigate('/')}>
         <Icon name="home" />
-        <span aria-hidden="true">메인</span>
+        <span>메인</span>
       </button>
     ) : null
   return (

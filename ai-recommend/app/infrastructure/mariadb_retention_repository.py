@@ -23,7 +23,7 @@ class MariaDbRetentionRepository(RetentionPort):
     def purge_expired(self, now: datetime, policy: RetentionPolicy) -> dict[str, int]:
         """기한 지난 행 삭제. 어느 지역 후보에도 없는 코스의 이유 문장 행도 정리함(DA-2)."""
         base = to_db_time(now)
-        statements = {
+        statements: dict[str, tuple[str, dict[str, datetime | str]]] = {
             "consent_withdrawal": ("DELETE FROM consent_withdrawal WHERE withdrawn_at < :t",
                                    {"t": base - timedelta(days=policy.consent_withdrawal_days)}),
             "llm_usage_monthly": ("DELETE FROM llm_usage_monthly WHERE month < :m",

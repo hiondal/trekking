@@ -188,6 +188,7 @@ export default function SignalPage() {
 
   return (
     <div className="scr" style={{ background: 'var(--surface)' }} aria-label="우리 쉼">
+      <h1 className="sr-only">우리 쉼</h1>
       <WalkTopBar outingId={outingId} title="우리 쉼" white />
       <div className="walk-map">
         {model ? (

@@ -3,7 +3,7 @@
  *  - 위치: Geolocation watchPosition → IndexedDB 대기열 → 설정 주기마다 묶음 전송(202 뒤 지움, 실패면 남김)
  *  - 미뤄 둔 요청: 전파가 돌아오면 순서대로 다시 보냄
  *  - 알림: 앱 푸시 대신 listOutingNotifications 를 poll_interval_seconds 간격으로 조회
- *  - 판정(20 화면만): 다음 쉴곳 '10분 전' 쉬어가자 · 쉼터 머무름 · 길 벗어남 · 해 지기 전 하산 — 모두 휴대폰 안 계산
+ *  - 위치 판정(20 화면만): 다음 쉴곳 '10분 전' 쉬어가자 · 쉼터 머무름 · 길 벗어남 — 모두 휴대폰 안 계산
  *  - 화면 꺼짐 막기: Screen Wake Lock(지원하는 브라우저만)
  */
 import { useCallback, useEffect, useRef } from 'react'
@@ -37,7 +37,6 @@ import {
   type QueuedPoint,
 } from './offlineDb'
 import { P2 } from './paths'
-import { minutesUntil, pathDown, sunsetFor } from './routeModel'
 import type { WalkData } from './useWalkData'
 import { useWalkStore } from './walkStore'
 
@@ -149,7 +148,7 @@ export async function flushQueues(outingId: string): Promise<void> {
 }
 
 interface EngineOptions {
-  /** 판정(쉬어가자 · 머무름 · 벗어남 · 하산)을 할 화면인지(20만) */
+  /** 위치 판정(쉬어가자 · 머무름 · 벗어남)을 할 화면인지(20만) */
   judge?: boolean
 }
 
@@ -335,7 +334,18 @@ export function useWalkEngine(outingId: string, data: WalkData, opt: EngineOptio
       }
     }
 
-    // 2) 다음 쉴곳 '10분 전' 쉬어가자(쉼터마다 한 번)
+    // 2) 길 벗어남(도착 반경 + 위치 오차 밖): 쉼터 알림보다 먼저 알림
+    if (radius != null && me.offsetM > radius + fix.accuracy) {
+      const track = s.offTrack.length ? s.offTrack : [me.point]
+      const last = track[track.length - 1]
+      s.set({
+        offTrack: distanceM(last, fix) > fix.accuracy ? [...track, { lat: fix.lat, lng: fix.lng }] : track,
+      })
+      return
+    }
+    if (s.offTrack.length) s.set({ offTrack: [] })
+
+    // 3) 다음 쉴곳 '10분 전' 쉬어가자(쉼터마다 한 번)
     if (next && nextMinutes != null && nextMinutes <= policy.rest_alert_lead_minutes && !cur.alertedShelters.includes(next.shelter.shelter_id)) {
       const alertId = `alt_${outingId}_${next.shelter.shelter_id}_REST_SOON`
       s.patch(outingId, { alertedShelters: [...cur.alertedShelters, next.shelter.shelter_id] })
@@ -351,28 +361,7 @@ export function useWalkEngine(outingId: string, data: WalkData, opt: EngineOptio
     }
     if (s.banner?.kind === 'restSoon' || s.banner?.kind === 'late') return
 
-    // 3) 길 벗어남(도착 반경 + 위치 오차 밖)
-    if (radius != null && me.offsetM > radius + fix.accuracy) {
-      const track = s.offTrack.length ? s.offTrack : [me.point]
-      const last = track[track.length - 1]
-      s.set({
-        banner: { kind: 'off' },
-        offTrack: distanceM(last, fix) > fix.accuracy ? [...track, { lat: fix.lat, lng: fix.lng }] : track,
-      })
-      return
-    }
-    if (s.offTrack.length) s.set({ offTrack: [] })
-
-    // 4) 해 지기 전 하산
-    const sunset = sunsetFor(model.bundle, new Date())
-    if (sunset) {
-      const down = pathDown(model, me)
-      if (minutesUntil(sunset, new Date()) <= down.minutes + policy.rest_alert_lead_minutes) {
-        s.set({ banner: { kind: 'down', minutes: Math.round(down.minutes) } })
-        return
-      }
-    }
-    // 5) 전파 약함
+    // 4) 전파 약함
     s.set({ banner: s.signal === 'good' ? null : { kind: 'weak', lastAt: s.lastSentAt } })
   }, [judge, model, me, fix, policy, paused, finished, next, nextMinutes, outingId, navigate])
 }

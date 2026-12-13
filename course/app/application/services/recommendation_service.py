@@ -120,7 +120,7 @@ class RecommendationService:
             return None, FallbackReason.VIEW_STALE
         if view.candidate_version < current_version:
             return None, FallbackReason.CANDIDATE_VERSION_OLD
-        ordered = [
+        ordered: list[tuple[Course, SentenceKey | None, SentenceType | None]] = [
             (safe[e.course_id], e.sentence_key, e.sentence_type)
             for e in sorted(view.entries, key=lambda e: e.rank)
             if e.course_id in safe
@@ -161,6 +161,7 @@ class RecommendationService:
         resolution = self._weather.resolve_for_main(region, policy)
         notice = self._weather_notice(resolution, policy)
 
+        fallback: FallbackReason | None
         if not condition.member_available:
             ordered, fallback = None, FallbackReason.MEMBER_UNAVAILABLE
         else:

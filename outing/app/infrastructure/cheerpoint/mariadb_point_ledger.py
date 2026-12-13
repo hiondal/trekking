@@ -76,15 +76,20 @@ class MariaDbPointLedger(PointLedgerPort):
             ).scalar()
         return int(value or 0)
 
-    def history(self, couple_id: str, offset: int, limit: int) -> list[PointEntry]:
-        """최근 이력."""
+    def history(self, couple_id: str, offset: int, limit: int, *, outing_id: str | None = None) -> list[PointEntry]:
+        """부부의 최근 이력. 나들이 번호가 있으면 쪽을 나누기 전에 해당 행만 걸러 냄."""
+        where = "couple_id = :c"
+        params: dict[str, int | str] = {"c": couple_id, "n": limit, "off": offset}
+        if outing_id is not None:
+            where += " AND outing_id = :o"
+            params["o"] = outing_id
         with self._uow.connection() as conn:
             rows = conn.execute(
                 text(
                     "SELECT entry_id, couple_id, outing_id, reason, unique_key, points, capped, earned_at "
-                    "FROM point_entry WHERE couple_id = :c ORDER BY earned_at DESC, entry_id LIMIT :n OFFSET :off"
+                    f"FROM point_entry WHERE {where} ORDER BY earned_at DESC, entry_id LIMIT :n OFFSET :off"
                 ),
-                {"c": couple_id, "n": limit, "off": offset},
+                params,
             ).fetchall()
         return [
             PointEntry(r[0], r[1], r[2], PointReason(r[3]), r[4], int(r[5]), bool(r[6]), from_db_required(r[7]))

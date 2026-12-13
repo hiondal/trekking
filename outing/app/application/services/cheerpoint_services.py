@@ -191,9 +191,9 @@ class CheerQueryService:
             cheer=CheerItem(sender_title=cheer.sender_title, message=cheer_text(cheer, phrases), points=cheer.points),
         )
 
-    def history(self, claims: ParentClaims, page: int, size: int) -> PointHistoryResponse:
-        """포인트 이력(쪽 번호 0부터)."""
-        rows = self.points.history(claims.couple_id, page * size, size + 1)
+    def history(self, claims: ParentClaims, page: int, size: int, outing_id: str | None = None) -> PointHistoryResponse:
+        """부부 포인트 이력(쪽 번호 0부터). 나들이 번호를 받으면 그 나들이만 조회함."""
+        rows = self.points.history(claims.couple_id, page * size, size + 1, outing_id=outing_id)
         items = [
             PointHistoryItem(earned_at=r.earned_at, reason=r.reason.value, points=r.points)  # type: ignore[arg-type]
             for r in rows[:size]

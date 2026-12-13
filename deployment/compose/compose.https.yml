@@ -1,0 +1,8 @@
+services:
+  gateway:
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./templates/https:/etc/nginx/conf.d:ro
+      - ./nginx:/etc/nginx/trekking:ro
+      - ./certbot/conf:/etc/letsencrypt:ro

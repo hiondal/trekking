@@ -54,3 +54,28 @@ ignore = ["D105", "D107", "E501"]  # E501: 한글 전각 폭 계산으로 120자
 files = ["app"]
 plugins = ["pydantic.mypy"]
 ignore_missing_imports = true
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "계층은 안쪽으로만 의존"
+type = "layers"
+containers = ["app"]
+layers = ["bootstrap", "presentation | infrastructure", "application", "domain"]
+exhaustive = true
+# 주입받지 못한 진입점은 조립 모듈을 호출함. 인프라 직접 참조는 금지함.
+ignore_imports = [
+    "app.presentation.api -> app.bootstrap",
+]
+
+[[tool.importlinter.contracts]]
+name = "업무 계층은 실행 SDK와 분리"
+type = "forbidden"
+source_modules = ["app.application", "app.domain"]
+forbidden_modules = [
+    "boto3", "botocore", "chromadb", "fastapi", "gpxpy", "groq", "httpx",
+    "langchain", "langchain_core", "langchain_text_splitters", "langgraph",
+    "openai", "psycopg", "requests", "sqlalchemy",
+]

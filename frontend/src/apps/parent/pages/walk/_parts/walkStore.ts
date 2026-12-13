@@ -65,8 +65,6 @@ export type SignalLevel = 'good' | 'weak' | 'none'
 export type WalkBanner =
   | { kind: 'restSoon'; shelterName: string; distanceM: number; alertId: string }
   | { kind: 'late'; title: string; minutes: number }
-  | { kind: 'down'; minutes: number }
-  | { kind: 'off' }
   | { kind: 'weak'; lastAt: number | null }
 
 interface WalkState {

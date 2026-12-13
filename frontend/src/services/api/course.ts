@@ -74,8 +74,8 @@ export const reportShelter = (courseId: string, shelterId: string, body: Shelter
 const bundleApi = axios.create({ baseURL: getBundleBaseUrl(), timeout: BUNDLE_DOWNLOAD_TIMEOUT_MS })
 
 /** 묶음 목록(판 번호 · sha256 · 크기) */
-export const getBundleManifest = () =>
-  bundleApi.get<BundleManifest>('/bundles/manifest.json', { headers: { 'Cache-Control': 'no-cache' } }).then((r) => r.data)
+export const getBundleManifest = (signal?: AbortSignal) =>
+  bundleApi.get<BundleManifest>('/bundles/manifest.json', { signal, headers: { 'Cache-Control': 'no-cache' } }).then((r) => r.data)
 
 /**
  * 묶음 파일을 날 바이트로 받음(sha256 검증용). 목록의 path(기준 주소에서의 상대 경로)를 그대로 씀.

@@ -496,8 +496,8 @@ class PointLedgerPort(Protocol):
         """누적 포인트."""
 
     @abstractmethod
-    def history(self, couple_id: str, offset: int, limit: int) -> list[PointEntry]:
-        """최근 이력."""
+    def history(self, couple_id: str, offset: int, limit: int, *, outing_id: str | None = None) -> list[PointEntry]:
+        """부부의 최근 이력. 나들이 번호를 받으면 그 나들이만 조회함."""
 
 
 class RetentionPort(Protocol):

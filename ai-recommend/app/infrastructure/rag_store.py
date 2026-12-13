@@ -16,12 +16,13 @@ from typing import Any
 import bm25s
 import chromadb
 from botocore.exceptions import BotoCoreError, ClientError
+from chromadb.api.collection_configuration import CreateHNSWConfiguration
 from chromadb.config import Settings as ChromaSettings
 
 logger = logging.getLogger(__name__)
 
 COLLECTION = "chunks"
-HNSW = {"space": "cosine", "ef_construction": 200, "ef_search": 100, "max_neighbors": 16}
+HNSW: CreateHNSWConfiguration = {"space": "cosine", "ef_construction": 200, "ef_search": 100, "max_neighbors": 16}
 POINTER = "active_generation.json"
 GENERATIONS = "generations"
 _CHROMA_SETTINGS = ChromaSettings(anonymized_telemetry=False, allow_reset=False)

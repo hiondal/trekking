@@ -1,6 +1,7 @@
 """기록 라우터: 결과 · 후기 · 사진 · 세 가지 질문 · 코스 좋아요 · 추억 · 포인트 · 쉼 응원."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -120,6 +121,7 @@ def point_history(
     svc: Services,
     page: Annotated[int, Query(ge=0)] = 0,
     size: Annotated[int, Query(ge=1, le=50)] = 20,
+    outing_id: Annotated[UUID | None, Query(description="이력을 조회할 나들이 번호")] = None,
 ) -> PointHistoryResponse:
-    """포인트 적립 이력."""
-    return svc.cheer_query.history(claims, page, size)
+    """포인트 적립 이력. 나들이 번호로 범위를 좁힐 수 있음."""
+    return svc.cheer_query.history(claims, page, size, str(outing_id) if outing_id is not None else None)

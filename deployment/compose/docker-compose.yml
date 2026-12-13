@@ -1,0 +1,309 @@
+name: trekking
+
+x-database-start: &database-start
+  mariadb:
+    condition: service_healthy
+
+x-worker: &worker
+  restart: unless-stopped
+  healthcheck:
+    disable: true
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set in .env}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?set in .env}
+      MIGRATION_DB_PASSWORD: ${DB_MIGRATION_PASSWORD:?set in .env}
+      LOCATION_DB_PASSWORD: ${LOCATION_DB_PASSWORD:?set in .env}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ../../docker/mariadb/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+    restart: unless-stopped
+
+  moto:
+    image: motoserver/moto:5.2.7
+    environment:
+      MOTO_ACCOUNT_ID: "123456789012"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/moto-api/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+    restart: unless-stopped
+
+  moto-init:
+    image: trekking/member:local
+    env_file: [env/member.env]
+    command: ["python", "/bootstrap/bootstrap_messaging.py"]
+    volumes:
+      - ../../tools/backing:/bootstrap:ro
+    depends_on:
+      moto:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    mem_limit: 192m
+    restart: "no"
+
+  member-migrate:
+    build:
+      context: ../..
+      dockerfile: deployment/container/Dockerfile-backend
+      args:
+        PROJECT_FOLDER: member
+    image: trekking/member:local
+    env_file: [env/member.env]
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on: *database-start
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+    restart: "no"
+
+  course-migrate:
+    build:
+      context: ../..
+      dockerfile: deployment/container/Dockerfile-backend
+      args:
+        PROJECT_FOLDER: course
+    image: trekking/course:local
+    env_file: [env/course.env]
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on: *database-start
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+    restart: "no"
+
+  outing-migrate:
+    build:
+      context: ../..
+      dockerfile: deployment/container/Dockerfile-backend
+      args:
+        PROJECT_FOLDER: outing
+    image: trekking/outing:local
+    env_file: [env/outing.env]
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on: *database-start
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+    restart: "no"
+
+  ai-recommend-migrate:
+    build:
+      context: ../..
+      dockerfile: deployment/container/Dockerfile-ai
+      args:
+        PROJECT_FOLDER: ai-recommend
+    image: trekking/ai-recommend:local
+    env_file: [env/ai-recommend.env]
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on: *database-start
+    healthcheck:
+      disable: true
+    mem_limit: 512m
+    restart: "no"
+
+  member:
+    image: trekking/member:local
+    env_file: [env/member.env]
+    command: ["sh", "-c", "umask 077; exec python run_api.py"]
+    depends_on:
+      member-migrate:
+        condition: service_completed_successfully
+      moto-init:
+        condition: service_completed_successfully
+    mem_limit: 384m
+    restart: unless-stopped
+
+  member-worker-events:
+    <<: *worker
+    image: trekking/member:local
+    env_file: [env/member.env]
+    command: ["python", "run_event_consumer.py"]
+    depends_on: &member-ready
+      member:
+        condition: service_healthy
+    mem_limit: 384m
+
+  member-worker-outbox:
+    <<: *worker
+    image: trekking/member:local
+    env_file: [env/member.env]
+    command: ["python", "run_outbox_relay_worker.py"]
+    depends_on: *member-ready
+    mem_limit: 384m
+
+  course:
+    image: trekking/course:local
+    env_file: [env/course.env]
+    depends_on:
+      course-migrate:
+        condition: service_completed_successfully
+      moto-init:
+        condition: service_completed_successfully
+    mem_limit: 384m
+    restart: unless-stopped
+
+  course-worker:
+    <<: *worker
+    image: trekking/course:local
+    env_file: [env/course.env]
+    command: ["python", "run_worker_bundle.py"]
+    depends_on:
+      course:
+        condition: service_healthy
+    mem_limit: 512m
+
+  outing:
+    image: trekking/outing:local
+    env_file: [env/outing.env]
+    depends_on:
+      outing-migrate:
+        condition: service_completed_successfully
+      moto-init:
+        condition: service_completed_successfully
+    mem_limit: 384m
+    restart: unless-stopped
+
+  outing-worker:
+    <<: *worker
+    image: trekking/outing:local
+    env_file: [env/outing.env]
+    command: ["python", "run_worker_bundle.py"]
+    depends_on:
+      outing:
+        condition: service_healthy
+    mem_limit: 640m
+
+  ai-recommend:
+    image: trekking/ai-recommend:local
+    env_file: [env/ai-recommend.env]
+    volumes:
+      - rag-index:/app/rag-index
+    depends_on:
+      ai-recommend-migrate:
+        condition: service_completed_successfully
+      moto-init:
+        condition: service_completed_successfully
+    mem_limit: 1g
+    restart: unless-stopped
+
+  ai-worker-events:
+    <<: *worker
+    image: trekking/ai-recommend:local
+    env_file: [env/ai-recommend.env]
+    command: ["python", "run_event_consumer.py"]
+    depends_on: &ai-ready
+      ai-recommend:
+        condition: service_healthy
+    mem_limit: 1g
+
+  ai-worker-outbox:
+    <<: *worker
+    image: trekking/ai-recommend:local
+    env_file: [env/ai-recommend.env]
+    command: ["python", "run_outbox_relay_worker.py"]
+    depends_on: *ai-ready
+    mem_limit: 1g
+
+  ai-worker-recompute:
+    <<: *worker
+    image: trekking/ai-recommend:local
+    env_file: [env/ai-recommend.env]
+    volumes:
+      - rag-index:/app/rag-index
+    command: ["python", "run_recompute_worker.py"]
+    depends_on: *ai-ready
+    mem_limit: 1g
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: deployment/container/Dockerfile-frontend
+      args:
+        PROJECT_FOLDER: frontend
+        BUILD_FOLDER: deployment/container
+    image: trekking/frontend:local
+    mem_limit: 128m
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:stable-alpine
+    ports:
+      - "${WEB_PORT:-80}:80"
+    volumes:
+      - ./nginx:/etc/nginx/conf.d:ro
+      - ./runtime:/usr/share/nginx/runtime:ro
+      - ./certbot/www:/var/www/certbot:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/gateway-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      frontend:
+        condition: service_healthy
+        restart: true
+      member:
+        condition: service_healthy
+        restart: true
+      course:
+        condition: service_healthy
+        restart: true
+      outing:
+        condition: service_healthy
+        restart: true
+      ai-recommend:
+        condition: service_healthy
+        restart: true
+    mem_limit: 128m
+    restart: unless-stopped
+
+  certbot:
+    image: certbot/certbot
+    profiles: ["certbot"]
+    volumes:
+      - ./certbot/www:/var/www/certbot
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/work:/var/lib/letsencrypt
+      - ./certbot/log:/var/log/letsencrypt
+    mem_limit: 192m
+    restart: "no"
+
+  demo-photos:
+    image: trekking/course:local
+    profiles: ["fixtures"]
+    working_dir: /fixtures/test-data
+    environment:
+      TEST_DATA_MOTO_URL: http://moto:5000
+      TEST_DATA_OUTING_PHOTO_PREFIX: outing/
+    command: ["python", "-c", "from load import upload_photos; raise SystemExit(bool(upload_photos()))"]
+    volumes:
+      - ../../test-data:/fixtures/test-data:ro
+      - ../../docs/plan/design/uiux/prototype-v2/images:/fixtures/docs/plan/design/uiux/prototype-v2/images:ro
+    depends_on:
+      moto-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    mem_limit: 192m
+    restart: "no"
+
+volumes:
+  mariadb-data:
+  rag-index:

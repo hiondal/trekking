@@ -3606,6 +3606,11 @@ export interface operations {
                 page?: components["parameters"]["Page"];
                 /** @description 한 쪽 건수 */
                 size?: components["parameters"]["Size"];
+                /**
+                 * Format: uuid
+                 * @description 이력을 조회할 나들이 번호. 생략하면 부부 전체 이력을 조회함.
+                 */
+                outing_id?: string;
             };
             header?: {
                 /** @description 요청 추적 번호. 없으면 서비스가 만들어 응답 · 로그에 남김 */

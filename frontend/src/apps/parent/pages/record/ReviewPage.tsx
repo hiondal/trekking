@@ -82,11 +82,10 @@ export default function ReviewPage() {
     <button
       type="button"
       className="tb-btn"
-      aria-label="메인으로"
       onClick={() => (has && text !== (mine?.message ?? '') ? setLeaving(true) : navigate(P1.main))}
     >
       <Icon name="home" />
-      <span aria-hidden="true">메인</span>
+      <span>메인</span>
     </button>
   )
 

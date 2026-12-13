@@ -3,6 +3,7 @@ import logging
 import random
 import time
 from dataclasses import dataclass
+from typing import Literal
 
 from app.application import config_keys
 from app.application.models import (
@@ -331,7 +332,7 @@ class ReasonSentenceService:
 
     def _published_event(self, sentence: ReasonSentence, metadata: PipelineMetadata) -> ReasonSentencePublishedEvent:
         """E-9 사건 본문(근거 · 인용문은 싣지 않음, R-9)."""
-        sentence_type = "AI" if sentence.sentence_type is SentenceType.AI else "TEMPLATE"
+        sentence_type: Literal["AI", "TEMPLATE"] = "AI" if sentence.sentence_type is SentenceType.AI else "TEMPLATE"
         return ReasonSentencePublishedEvent(
             **new_envelope_fields("ReasonSentencePublished", self.clock.now()), sentence_key=sentence.sentence_key,
             sentence=sentence.sentence, sentence_type=sentence_type, template_reason=sentence.template_reason,

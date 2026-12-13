@@ -263,7 +263,7 @@ class RagIndexer(DocumentIndexerPort):
     @staticmethod
     def _json_sections(entry: SourceEntry, fields: list[tuple[str, str]]) -> list[Section]:
         """JSON 서술 칸 = 1순위 경계. 길 소개는 칸 안 문단(빈 줄)도 1순위 경계."""
-        sections = []
+        sections: list[Section] = []
         for name, raw in fields:
             text = pseudonymize(clean_text(raw))
             parts = re.split(r"\n\s*\n", text) if entry.doc_type is DocType.ROUTE_INTRO else [text]
@@ -319,10 +319,10 @@ class RagIndexer(DocumentIndexerPort):
         courses: set[str] = set()
         common = False
         for name in [*plan.changed, *plan.removed]:
-            entry = by_file.get(name)
-            doc_type = entry.doc_type.value if entry else old_docs.get(name, {}).get("doc_type")
-            course_id = entry.course_id if entry else old_docs.get(name, {}).get("course_id")
-            route_key = entry.route_key if entry else old_docs.get(name, {}).get("route_key")
+            updated = by_file.get(name)
+            doc_type = updated.doc_type.value if updated else old_docs.get(name, {}).get("doc_type")
+            course_id = updated.course_id if updated else old_docs.get(name, {}).get("course_id")
+            route_key = updated.route_key if updated else old_docs.get(name, {}).get("route_key")
             if doc_type == DocType.SAFETY_GUIDE.value:
                 common = True
             elif doc_type == DocType.ROUTE_INTRO.value and route_key:

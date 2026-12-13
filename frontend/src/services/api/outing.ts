@@ -3,7 +3,7 @@
  * 계약: docs/design/api/outing-service-api.yaml · 타입: src/types/generated/outing.ts
  * 주소는 runtime-env.js 의 OUTING_HOST 만 바꾸면 Mock(Prism) → 실제 서버로 넘어감
  */
-import type { components } from '@/types/generated/outing'
+import type { components, operations } from '@/types/generated/outing'
 import { outingApi } from './client'
 
 type S = components['schemas']
@@ -181,8 +181,8 @@ export const getRestCheer = (outingId: string, restId: string) =>
     .get<RestCheerResponse>(`/outings/${enc(outingId)}/rests/${enc(restId)}/cheers`)
     .then((r) => r.data)
 
-export const getPointHistory = (params?: { page?: number; size?: number }) =>
-  outingApi.get<PointHistoryResponse>('/points/history', { params }).then((r) => r.data)
+export const getPointHistory = (params?: operations['getPointHistory']['parameters']['query'], signal?: AbortSignal) =>
+  outingApi.get<PointHistoryResponse>('/points/history', { params, signal }).then((r) => r.data)
 
 /* ───────── 자녀 링크 · 운영자 ───────── */
 

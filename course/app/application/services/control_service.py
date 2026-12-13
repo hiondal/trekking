@@ -153,6 +153,7 @@ class ControlService:
             in_use = [s for c in courses for s in c.control_sources if s.source_type == source_type]
             method = CheckMethod.AUTO if any(s.check_method == CheckMethod.AUTO for s in in_use) else CheckMethod.MANUAL
             state = states.get(source_type)
+            last: datetime | None
             if method == CheckMethod.AUTO and state is not None:
                 last = state.fetched_at
             else:

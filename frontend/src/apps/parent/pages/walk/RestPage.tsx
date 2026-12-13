@@ -1,9 +1,9 @@
 /**
  * 21 쉬는 중. 쉼터 가까이에 정한 시간 넘게 머물면 저절로 열림(누를 단추 없음).
- * 다시 움직이면(쉼터 반경 밖) 20 으로 돌아감. 큰 단추 넷은 20과 같은 자리 · 크기.
+ * 다시 움직이면(쉼터 반경 밖) 20 으로 돌아감. 큰 단추 넷은 20과 같은 자리 · 크기. 상태 줄 [설정]은 20과 같은 설정 창.
  * 열린 자녀 응원은 화면을 열 때와 잠시 뒤 한 번 더 조회(getRestCheer)
  */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import Icon from '@/components/common/Icon'
@@ -12,22 +12,28 @@ import { getRestCheer } from '@/services/api/outing'
 import { distanceM } from './_parts/geo'
 import { clock } from './_parts/format'
 import { P2 } from './_parts/paths'
+import { setPaused } from './_parts/walkActions'
+import { useSunsetAdvisory } from './_parts/useSunsetAdvisory'
 import { useWalkData } from './_parts/useWalkData'
 import { useWalkEngine } from './_parts/useWalkEngine'
 import WalkMap from './_parts/WalkMap'
-import { WalkGrid, WalkStatus } from './_parts/WalkParts'
-import { useWalkStore } from './_parts/walkStore'
+import { NextRest, SunsetAlert, WalkGrid, WalkStatus } from './_parts/WalkParts'
+import { WalkSettingsButton, WalkSettingsSheet } from './_parts/WalkSettings'
+import { useOutingLocal, useWalkStore } from './_parts/walkStore'
 
 export default function RestPage() {
   const { outingId = '', restId = '' } = useParams()
   const [sp] = useSearchParams()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const stopId = sp.get('stop')
   const navigate = useNavigate()
   const data = useWalkData(outingId)
   useWalkEngine(outingId, data)
   const signal = useWalkStore((s) => s.signal)
   const lastSentAt = useWalkStore((s) => s.lastSentAt)
+  const paused = useOutingLocal(outingId).paused
   const { model, fix, me, next, nextMinutes, policy } = data
+  const sunset = useSunsetAdvisory(model, paused ? null : me)
 
   // 응원은 쉼 시작 처리(비동기) 뒤 열리므로 처음 한 번 + 잠시 뒤 한 번 더
   const cheer = useQuery({
@@ -48,12 +54,17 @@ export default function RestPage() {
     }
   }, [here, fix, radius, navigate, outingId])
 
-
   const c = cheer.data?.cheer
   return (
     <div className="scr" style={{ background: 'var(--surface)' }} aria-label="쉬는 중">
-      <WalkStatus signal={signal} loc={fix ? 'on' : 'searching'} />
-      <div className="walk-map">
+      <div style={{ display: 'contents' }} inert={settingsOpen || undefined} aria-hidden={settingsOpen || undefined}>
+        <WalkStatus
+          signal={signal}
+          loc={paused ? 'paused' : fix ? 'on' : 'searching'}
+          right={<WalkSettingsButton onClick={() => setSettingsOpen(true)} />}
+        />
+      </div>
+      <div className="walk-map" inert={settingsOpen || undefined} aria-hidden={settingsOpen || undefined}>
         {model ? (
           <WalkMap
             route={model.route}
@@ -62,7 +73,9 @@ export default function RestPage() {
             label={`${model.bundle.course_name} 그림 지도`}
           />
         ) : null}
-        {data.bundleMissing ? (
+        {sunset?.message ? (
+          <SunsetAlert advisory={sunset} outingId={outingId} />
+        ) : data.bundleMissing ? (
           <div className="banner warn float-banner" role="status">
             <Icon name="download" />
             <div className="b-main">
@@ -80,7 +93,7 @@ export default function RestPage() {
           </div>
         ) : null}
       </div>
-      <div className="walk-panel">
+      <div className="walk-panel" inert={settingsOpen || undefined} aria-hidden={settingsOpen || undefined}>
         <div className="card rest" style={{ padding: '14px 16px', marginBottom: 12 }}>
           <div className="row-flex">
             <span className="ibox rest sm" style={{ background: 'var(--surface)' }}>
@@ -115,7 +128,9 @@ export default function RestPage() {
             </div>
           )}
         </div>
-        {next ? (
+        {paused ? (
+          <NextRest onResume={() => void setPaused(outingId, false)} />
+        ) : next ? (
           <div className="row-flex" style={{ padding: '0 6px 12px', font: '600 18px/1.3 var(--font-sans)' }}>
             <span className="row-flex sub" style={{ gap: 6 }}>
               <Icon name="bench" />
@@ -134,6 +149,7 @@ export default function RestPage() {
         ) : null}
         <WalkGrid outingId={outingId} restDistanceM={data.nextDistanceM} />
       </div>
+      {settingsOpen ? <WalkSettingsSheet outingId={outingId} onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   )
 }

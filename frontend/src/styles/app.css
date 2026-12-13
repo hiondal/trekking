@@ -285,7 +285,7 @@ button.row:active, a.row:active, .row.clickable:active { background: rgba(0,0,0,
 .stop .s-sub { font: 400 18px/1.45 var(--font-sans); color: var(--ink-sub); margin-top: 2px; }
 
 /* 아래 창 · 확인 창 */
-.overlay { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(15, 20, 18, 0.48); animation: fadeIn .18s ease; }
+.overlay { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(15, 20, 18, 0.48); animation: fadeBackdrop .18s ease; }
 .overlay.center { justify-content: center; padding: 24px; }
 .under { position: absolute; inset: 0; pointer-events: none; }
 .sheet { background: var(--surface); border-radius: 28px 28px 0 0; padding: 12px 20px 24px; max-height: 88%; overflow-y: auto; animation: slideUp .22s cubic-bezier(.2,.8,.2,1); }
@@ -295,8 +295,8 @@ button.row:active, a.row:active, .row.clickable:active { background: rgba(0,0,0,
 .dialog { background: var(--surface); border-radius: var(--radius-lg); padding: 28px 22px 18px; animation: pop .18s ease; }
 .dialog h2 { margin: 0 0 10px; font: 700 24px/1.4 var(--font-sans); }
 .dialog p { margin: 0 0 20px; font: 400 20px/1.5 var(--font-sans); color: var(--ink-sub); }
-@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
-@keyframes slideUp { from { transform: translateY(30%); opacity: .4 } to { transform: none; opacity: 1 } }
+@keyframes fadeBackdrop { from { background-color: transparent } }
+@keyframes slideUp { from { transform: translateY(30%) } to { transform: none } }
 @keyframes pop { from { transform: scale(.95); opacity: 0 } to { transform: none; opacity: 1 } }
 
 /* 잠깐 알림 */
@@ -310,7 +310,7 @@ button.row:active, a.row:active, .row.clickable:active { background: rgba(0,0,0,
 .result .r-icon.rest { background: var(--rest-soft); color: var(--rest-ink); }
 .result .r-icon.warn { background: var(--warning-soft); color: var(--warning); }
 .result .r-icon.danger { background: var(--danger-soft); color: var(--danger); }
-.result h1 { margin: 0; font: 700 28px/1.35 var(--font-sans); letter-spacing: -0.02em; }
+.result :is(h1, h2) { margin: 0; font: 700 28px/1.35 var(--font-sans); letter-spacing: -0.02em; }
 .result p { margin: 10px 0 0; font: 400 20px/1.5 var(--font-sans); color: var(--ink-sub); }
 
 /* 사진 */

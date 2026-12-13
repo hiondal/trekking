@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import io
-
 import gpxpy
-from gpxpy.gpx import GPXException
+from gpxpy.gpx import GPXException, GPXRoutePoint, GPXTrackPoint
 
 from app.application.models.common import GpxInvalidError
 from app.application.models.records import ParsedGpx
@@ -25,11 +23,14 @@ class GpxpyParser(GpxParserPort):
         예외: XML이 아니거나 GPX 모양이 아니거나 경로 점이 2개 미만이면 GpxInvalidError.
         """
         try:
-            gpx = gpxpy.parse(io.BytesIO(data))
+            gpx = gpxpy.parse(data)
         except (GPXException, ValueError, UnicodeDecodeError) as exc:
             raise GpxInvalidError(f"GPX 해석 실패: {type(exc).__name__}") from exc
-        points = [p for track in gpx.tracks for seg in track.segments for p in seg.points]
-        points += [p for route in gpx.routes for p in route.points] if not points else []
+        points: list[GPXTrackPoint | GPXRoutePoint] = [
+            p for track in gpx.tracks for seg in track.segments for p in seg.points
+        ]
+        if not points:
+            points = [p for route in gpx.routes for p in route.points]
         if len(points) < MIN_POINTS:
             raise GpxInvalidError("경로 점이 2개 미만")
         length_m = gpx.length_2d() if gpx.tracks else sum(r.length() for r in gpx.routes)

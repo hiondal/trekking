@@ -22,7 +22,7 @@ import { useMemoryDetail, useMyTitle, usePartnerTitle } from './_parts/useRecord
 
 function StarsView({ n }: { n: number }) {
   return (
-    <span style={{ display: 'inline-flex', gap: 2, color: 'var(--rest)' }} aria-label={`별 ${n}개`}>
+    <span role="img" style={{ display: 'inline-flex', gap: 2, color: 'var(--rest)' }} aria-label={`별 ${n}개`}>
       {Array.from({ length: n }, (_, i) => (
         <svg key={i} className="ic" viewBox="0 0 24 24" style={{ fill: 'currentColor', width: 22, height: 22 }} aria-hidden="true">
           <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" />
@@ -81,6 +81,7 @@ export default function MemoryPage() {
                   scrollbarWidth: 'none',
                   borderRadius: 'var(--radius-lg)',
                 }}
+                role="group"
                 aria-label={`두 분 사진 ${photos.length}장, 옆으로 넘겨 보세요`}
                 onScroll={(e) => {
                   const el = e.currentTarget

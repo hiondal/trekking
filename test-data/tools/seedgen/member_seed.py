@@ -5,7 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from .common import (Sql, ago, child_id, couple_id, device_id, kst_date, person_id, pseudonym, uuid_of, Raw)
+from .common import (Sql, ago, child_id, couple_id, device_id, kst_date, person_id, pseudonym, read_env, uuid_of,
+                     write_private, Raw)
 from .world import CHILDREN, COUPLES, DEVICES, PERSON_REG_CHILD, PERSONS, PIN, phone_of_child, phone_of_person
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -15,28 +16,20 @@ TABLES = ["sms_log", "rights_request", "verification_code", "visibility_setting"
 TERMS_VERSION = "2026.12-v1"
 
 
-def _env(path: Path) -> dict[str, str]:
-    out = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip() and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            out[k.strip()] = v.strip().strip('"')
-    return out
-
-
-def build(link_key_out: Path) -> Sql:
+def build(link_key_out: Path, *, env_file: Path = ROOT / "member" / ".env") -> Sql:
     sys.path.insert(0, str(ROOT / "member"))
     from app.infrastructure.field_cipher import FieldCipher            # noqa: E402  앱의 칸 암호
     from app.infrastructure.jwt_token_issuer import JwtTokenIssuer      # noqa: E402
     from app.infrastructure.secret_hasher import ScryptSecretHasher     # noqa: E402
     from app.domain.phone_rules import mask_phone                      # noqa: E402
-    env = _env(ROOT / "member" / ".env")
+    env = read_env(env_file)
     search_key = env["SEARCH_HASH_KEY"].encode()
-    cipher = FieldCipher(env["FIELD_ENCRYPTION_KEY"], 1, search_key)
-    hasher = ScryptSecretHasher(search_key, 14)    # SECRET_HASH_COST=14(회원 실행 설정과 같음)
+    cipher = FieldCipher(env["FIELD_ENCRYPTION_KEY"], int(env.get("FIELD_ENCRYPTION_KEY_VERSION", "1")), search_key)
+    hasher = ScryptSecretHasher(search_key, int(env.get("SECRET_HASH_COST", "14")))
     from datetime import UTC, datetime, timedelta
-    issuer = JwtTokenIssuer(env["MEMBER_TOKEN_PRIVATE_KEY"], env["MEMBER_TOKEN_PUBLIC_KEY"], "member-local-1",
-                            "member-service", lambda: datetime.now(UTC))
+    issuer = JwtTokenIssuer(env["MEMBER_TOKEN_PRIVATE_KEY"], env["MEMBER_TOKEN_PUBLIC_KEY"],
+                            env.get("MEMBER_TOKEN_KEY_ID", "member-local-1"),
+                            env.get("MEMBER_TOKEN_ISSUER", "member-service"), lambda: datetime.now(UTC))
 
     s = Sql("member_db", "person", "회원 서비스 테스트 데이터(부부 8쌍 · 부모님 18명 · 자녀 7명 · 권리 요청 45건)")
     s.clear(TABLES)
@@ -172,8 +165,7 @@ def build(link_key_out: Path) -> Sql:
         rows.append([key_id, child_id(ch), hasher.digest(raw), json.dumps(scopes), None, json.dumps([]),
                      ago(hours=-hours), ago(hours=1) if revoked else None])
         raw_lines.append(f"key{no} 자녀{ch}({CHILDREN[ch][0]}) 만료={'지남' if hours < 0 else f'{hours}시간 뒤'}{' 폐기됨' if revoked else ''} {raw}")
-    link_key_out.parent.mkdir(parents=True, exist_ok=True)
-    link_key_out.write_text("\n".join(raw_lines) + "\n", encoding="utf-8")
+    write_private(link_key_out, "\n".join(raw_lines) + "\n")
     s.insert("child_link_key", ["key_id", "child_id", "key_hash", "scopes", "first_device_marker", "verified_device_markers",
                                 "expires_at", "revoked_at"], rows, "자녀 링크 열쇠 7개(유효 4 · 만료 1 · 폐기 1 · 곧 만료 1)")
 

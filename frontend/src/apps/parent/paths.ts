@@ -16,7 +16,7 @@ export const P1 = {
   shelters: (courseId: string) => `/courses/${e(courseId)}/shelters`, // 12
   shelter: (courseId: string, shelterId: string) => `/courses/${e(courseId)}/shelters/${e(shelterId)}`, // 13
   save: (courseId: string) => `/courses/${e(courseId)}/save`, // 14(코스 상세 위 아래 창)
-  download: (courseId: string) => `/courses/${e(courseId)}/download`, // 15
+  download: (courseId: string, outingId?: string) => `/courses/${e(courseId)}/download${outingId ? `?outingId=${e(outingId)}` : ''}`, // 15
   waiting: (outingId: string) => `/outings/${e(outingId)}/waiting`, // 16
   invitation: (outingId: string) => `/invitations/${e(outingId)}`, // 17
   locationConsent: (outingId: string) => `/outings/${e(outingId)}/location-consent`, // 18

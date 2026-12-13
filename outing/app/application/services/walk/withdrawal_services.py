@@ -92,7 +92,8 @@ class ConsentWithdrawnHandler:
         """이미 처리했으면 건너뜀. 처음이면 멈춤 · 표시 · 예약 · 처리 완료를 한 트랜잭션으로, 뒤이어 위치 삭제.
 
         예외: 계약(회원 yaml E-2)의 필수 칸(couple_id · withdrawal_type)이 없거나 철회 종류가 6종 밖이면
-        KeyError · ValueError(삭제하지 않고 다시 받게 둠 → 최대 수신 횟수 뒤 DLQ). 조용히 넘기면 위치 삭제가 빠지므로 막음.
+        KeyError · ValueError(삭제하지 않고 다시 받게 둠 → 최대 수신 횟수 뒤 DLQ).
+        조용히 넘기면 위치 삭제가 빠지므로 막음.
         """
         event_id = str(event["event_id"])
         couple_id = str(event["couple_id"])

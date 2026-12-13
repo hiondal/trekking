@@ -4,7 +4,7 @@ interface SwitchRowProps {
   title: ReactNode
   sub?: ReactNode
   checked: boolean
-  onChange: (next: boolean) => void
+  onChange?: (next: boolean) => void
   disabled?: boolean
 }
 
@@ -16,8 +16,8 @@ export default function SwitchRow({ title, sub, checked, onChange, disabled }: S
       className="switch-row"
       role="switch"
       aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
+      disabled={disabled || !onChange}
+      onClick={() => onChange?.(!checked)}
     >
       <span className="s-main">
         <span className="s-title" style={{ display: 'block' }}>{title}</span>

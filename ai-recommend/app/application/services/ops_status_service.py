@@ -1,5 +1,6 @@
 """운영 상태 확인 흐름(/ready 의존 확인 · /internal/metrics 지표 묶음)."""
 from datetime import datetime
+from typing import Literal
 
 from app.application import config_keys
 from app.application.models import (
@@ -46,9 +47,9 @@ class OpsStatusService:
 
     def check_readiness(self) -> ReadinessResponse:
         """DB · 대기열 연결을 확인함. 둘 다 UP일 때만 READY."""
-        database = "UP" if self.recommend_repo.ping() else "DOWN"
-        queue = "UP" if self.queue.ping() else "DOWN"
-        status = "READY" if database == "UP" and queue == "UP" else "NOT_READY"
+        database: Literal["UP", "DOWN"] = "UP" if self.recommend_repo.ping() else "DOWN"
+        queue: Literal["UP", "DOWN"] = "UP" if self.queue.ping() else "DOWN"
+        status: Literal["READY", "NOT_READY"] = "READY" if database == "UP" and queue == "UP" else "NOT_READY"
         return ReadinessResponse(status=status, checks=ReadinessChecks(database=database, recompute_queue=queue),
                                  checked_at=self.clock.now())
 

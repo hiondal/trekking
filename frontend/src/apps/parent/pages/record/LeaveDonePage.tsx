@@ -1,6 +1,6 @@
 /**
  * 31 남기기 완료. 거리 · 걸음 수로 상을 주는 말 0건.
- * 받은 포인트 줄은 포인트 이력 가운데 이 나들이 뒤 받은 후기 · 사진 포인트만 더해 보여 줌(없으면 줄 없음).
+ * 받은 포인트 줄은 이 나들이에 적립된 후기 · 사진 포인트만 더해 보여 줌(없으면 줄 없음).
  * 아래 단추 둘이 길을 맡아 머리줄에 [뒤로] · [메인] 없음
  */
 import { Link, useParams } from 'react-router-dom'
@@ -8,37 +8,41 @@ import Button from '@/components/common/Button'
 import Icon from '@/components/common/Icon'
 import TopBar from '@/components/common/TopBar'
 import { Cta } from '@/components/common/Text'
-import { duration, toYmdLocal } from '../walk/_parts/format'
+import type { PointHistoryItem } from '@/services/api/outing'
+import { duration } from '../walk/_parts/format'
 import { P1, P2 } from '../walk/_parts/paths'
 import { useOutingLocal } from '../walk/_parts/walkStore'
 import Hero from './_parts/Hero'
 import { HERO_IMAGES } from './_parts/images'
-import { useOutingResult, usePointHistory } from './_parts/useRecord'
+import { useOutingPointHistory, useOutingResult } from './_parts/useRecord'
 
 /** 이 화면에서 더하는 포인트 사유(후기 · 사진) */
-const LEAVE_REASONS = { WALK_REVIEW: '후기', PHOTO: '사진' } as const
+const LEAVE_REASONS = [
+  { reason: 'WALK_REVIEW', label: '후기' },
+  { reason: 'PHOTO', label: '사진' },
+] as const
 
 export default function LeaveDonePage() {
   const { outingId = '' } = useParams()
   const result = useOutingResult(outingId)
   const local = useOutingLocal(outingId)
-  const history = usePointHistory()
+  const expected: PointHistoryItem['reason'][] = []
+  if (local.leftReview) expected.push('WALK_REVIEW')
+  if (local.leftPhoto) expected.push('PHOTO')
+  const history = useOutingPointHistory(outingId, expected)
   const r = result.data
   const course = r?.course_name ?? local.courseName ?? ''
   const localMinutes =
     local.startedAt && local.finishedAt ? (Date.parse(local.finishedAt) - Date.parse(local.startedAt)) / 60000 : null
   const minutes = r ? r.walked_minutes : localMinutes
 
-  const day = r?.outing_date ?? (local.finishedAt ? toYmdLocal(local.finishedAt) : null)
-  const since = local.finishedAt ? Date.parse(local.finishedAt) : null
-  const items = (history.data?.pages.flatMap((p) => p.items) ?? []).filter(
-    (i) =>
-      i.reason in LEAVE_REASONS &&
-      i.points > 0 &&
-      (since != null ? Date.parse(i.earned_at) >= since : day != null && toYmdLocal(i.earned_at) === day),
-  )
-  const pts = items.reduce((a, i) => a + i.points, 0)
-  const what = [...new Set(items.map((i) => LEAVE_REASONS[i.reason as keyof typeof LEAVE_REASONS]))].join(' · ')
+  const items = history.data ?? []
+  const totals = LEAVE_REASONS.map(({ reason, label }) => ({
+    label,
+    points: items.filter((item) => item.reason === reason && item.points > 0).reduce((total, item) => total + item.points, 0),
+  })).filter(({ points }) => points > 0)
+  const pts = totals.reduce((total, item) => total + item.points, 0)
+  const what = totals.map(({ label }) => label).join(' · ')
 
   return (
     <div className="scr white" aria-label="남기기 완료">

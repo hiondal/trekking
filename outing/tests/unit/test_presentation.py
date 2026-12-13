@@ -1,10 +1,13 @@
 """표현 계층 시험: 서비스를 대역으로 바꿔 경로 · 인증 · 오류 변환 · 성공 코드를 확인."""
 
 from datetime import UTC, datetime
+from sqlite3 import PARSE_DECLTYPES, converters
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from app.application.models import ApiConfig
 from app.application.models.cheerpoint import CheerSendResponse
@@ -17,7 +20,10 @@ from app.application.models.common import (
     unauthorized,
 )
 from app.application.models.walk import HealthResponse, ReadinessResponse, RestSignalResponse
+from app.application.services.cheerpoint_services import CheerQueryService
 from app.bootstrap import load_api_config
+from app.infrastructure.cheerpoint.mariadb_point_ledger import MariaDbPointLedger
+from app.infrastructure.mariadb_unit_of_work import MariaDbUnitOfWork
 from app.presentation.api import create_app
 
 NOW = datetime(2026, 12, 12, tzinfo=UTC)
@@ -140,12 +146,51 @@ def test_business_and_dependency_errors_are_mapped():
 def test_query_parameter_ranges_are_enforced():
     client, _ = build(
         cheer_query=SimpleNamespace(
-            history=lambda c, page, size: {"page": page, "size": size, "has_next": False, "items": []}
+            history=lambda c, page, size, outing_id: {"page": page, "size": size, "has_next": False, "items": []}
         )
     )
     assert client.get("/points/history?size=51", headers=BEARER).status_code == 400
     assert client.get("/points/history?page=-1", headers=BEARER).status_code == 400
+    assert client.get("/points/history?outing_id=bad-id", headers=BEARER).status_code == 400
     assert client.get("/points/history?page=2&size=10", headers=BEARER).json()["page"] == 2
+
+
+def test_point_history_filters_before_paging_and_preserves_couple_scope(tmp_path, monkeypatch):
+    """브라우저 공용 DB와 분리된 시험 표에서 실제 조회 SQL을 확인함."""
+    other_outing = "3f6c1a2e-8b4d-4e7a-9c21-5d0b7e4a9f11"
+    other_couple = "3f6c1a2e-8b4d-4e7a-9c21-5d0b7e4a9f12"
+    unknown = "3f6c1a2e-8b4d-4e7a-9c21-5d0b7e4a9f13"
+    monkeypatch.setitem(converters, "POINT_TIMESTAMP", lambda value: datetime.fromisoformat(value.decode()))
+    engine = create_engine(f"sqlite:///{tmp_path / 'points.db'}", connect_args={"detect_types": PARSE_DECLTYPES})
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE point_entry (entry_id TEXT, couple_id TEXT, outing_id TEXT, reason TEXT,
+                unique_key TEXT, points INTEGER, capped INTEGER, earned_at POINT_TIMESTAMP)
+        """))
+        conn.execute(
+            text("INSERT INTO point_entry VALUES (:i, :c, :o, :r, :i, :p, 0, :t)"),
+            [
+                {"i": "1", "c": "c1", "o": OUTING, "r": "WALK_REVIEW", "p": 5, "t": "2026-12-12 00:00:00"},
+                {"i": "2", "c": "c1", "o": OUTING, "r": "PHOTO", "p": 5, "t": "2026-12-12 01:00:00"},
+                {"i": "3", "c": "c1", "o": other_outing, "r": "CHILD_CHEER", "p": 10, "t": "2026-12-13 00:00:00"},
+                {"i": "4", "c": "c2", "o": other_couple, "r": "PHOTO", "p": 5, "t": "2026-12-14 00:00:00"},
+            ],
+        )
+    ledger = MariaDbPointLedger(MariaDbUnitOfWork(engine))
+    query = CheerQueryService(outings=Mock(), cheers=Mock(), points=ledger, config=Mock())
+    client, _ = build(cheer_query=query)
+    assert client.get("/points/history", params={"outing_id": OUTING}).status_code == 401
+    response = client.get("/points/history?size=1", headers=BEARER)
+    assert response.status_code == 200 and response.json()["has_next"]
+    assert [item["reason"] for item in response.json()["items"]] == ["CHILD_CHEER"]
+    scoped = client.get("/points/history", params={"outing_id": OUTING}, headers=BEARER)
+    assert scoped.status_code == 200 and scoped.json()["has_next"] is False
+    assert [(item["reason"], item["points"]) for item in scoped.json()["items"]] == [("PHOTO", 5), ("WALK_REVIEW", 5)]
+    second = client.get("/points/history", params={"outing_id": OUTING, "page": 1, "size": 1}, headers=BEARER)
+    assert second.status_code == 200 and second.json()["items"] == scoped.json()["items"][1:]
+    for outing_id in (other_couple, unknown):
+        empty = client.get("/points/history", params={"outing_id": outing_id}, headers=BEARER)
+        assert empty.status_code == 200 and empty.json()["items"] == [] and empty.json()["has_next"] is False
 
 
 def test_child_link_and_admin_routes_use_their_own_claims():

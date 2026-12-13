@@ -290,7 +290,7 @@ status
 ```
 
 ## 환경변수
-- AI_RUNTIME: Claude Code
+- AI_RUNTIME: Codex
 - NPD_PLUGIN_DIR: ~/plugins/npd
 - PROJECT_DIR: ~/workspace/trekking
 
@@ -302,7 +302,18 @@ status
 
 ## 워크플로우 진행상황
 - create: Done
+### deploy-compose
+- 진행 모드: 자동 진행
+- BACKEND_STACK: PYTHON
+- CLOUD: AWS
+- VM_HOST: trekking
+- ACCESS_MODE: HTTPS, WEB_PORT: 80, SSL_DOMAIN: 13.124.48.44.nip.io
+- PUBLIC_URL: https://13.124.48.44.nip.io
+- 서비스: 회원 · 코스 · 나들이 · AI 추천 · 프론트엔드 · MariaDB · moto, MCP 제외(소스 없음)
+- VM 기존 교육관리 컨테이너 9개 중지(사용자 지시), 80·443 사용 가능 확인
+- 마지막 완료 Phase/Step: Phase 2 / Step 3 (Dockerfile 3종, Compose · HTTPS · nginx 구성 검사 통과)
 ### develop
+- 상태: Done (2026-12-13)
 - 진행 모드: 자동 진행 (2026-12-11 03:11 사용자 지시 '설계 끝나면 바로 개발 시작해 끝까지'. 사용자 취침 중이라 Phase 0 값은  
   클로니가 설계서 권장값으로 결정)
 - 개발 범위: HLA 14.1 Phase 1-0(앱 부분: 운영자 로그인 · 역할, 설정 표) · 1-1(바깥 연결 · 폴백 · 규칙 추천) ·  
@@ -310,10 +321,18 @@ status
   /npd:deploy · 물리 설계 몫), 1-4 안정화 · 앱 장터 심사, 1-5 C 스토리, Phase 2 · 3
 - 화면 범위 결정: 부모님 앱(ADR-013 React Native)은 이번 개발에서 React(Vite) 모바일 웹으로 구현(develop 가이드 플랫폼이  
   REACT · VUE · FLUTTER뿐, 자동 브라우저 시험 가능). 배경 위치 · 앱 푸시 · 네이버 지도 SDK는 웹 대체로 구현하고 Final Report에 기록
-- 마지막 완료 Phase/Step: Phase 3/Step 4 (프로토타입 커버리지 — 가디언 3회차: 화면 53/53, 기능 356/403(88.3%), 연결 FAIL 0,  
+- 마지막 완료 Phase/Step: Phase 5/Step 1 (로컬 서비스 중지 확인, DB 볼륨 유지, `README.md` · 실행 도구 2개 작성.)
+- 이전 Phase 4/Step 3 (최종 보고서 `docs/develop/test/final-report.md`. 외부 연동 17종과 미검증 범위 명시.)
+- 이전 Phase 4/Step 2 (제품 재시험 2건 통과. 피오·도그냥 치명·중대·회귀 의심 0건. 특보 안내 및 중단 뒤 출발 차단 개선.)
+- 이전 Phase 4/Step 1 (브라우저 54건 중 통과 10 · 부분 39 · 미검증 5 · 실패 0, 재시험 3회.  
+  두 휴대폰 출발, 배우자 마침 대기, 후기·사진과 포인트 표시 확인. `docs/develop/test/e2etest-4.md` 참조.)
+- 이전 Phase 3/Step 4 (프로토타입 커버리지 — 가디언 3회차: 화면 53/53, 기능 356/403(88.3%), 연결 FAIL 0,  
   Critical 0 · Major 1 · Minor 9. 루프 상한 3회 도달 → Known Gaps 기록(prototype-coverage-3.md). 수정: 데브-프론트(연동) ·  
   데브-백(결함수정 · 통합) — 부부 이름 띄어쓰기 허용(클로니 결정), I-19 서버 결함 아님(두 분 모두 마침 필요), 작업자 정지 · 시험 정리 범위 수정.  
-  Phase 3 스텁 게이트 0 · 0 · 0. 권역 6개(사용자 결정 2026-12-12, I-09 닫음 · 새 권역 코스 각 1개). 다음: Phase 4/Step 1 브라우저 시험(I-21 ~ I-24 포함))
+  Phase 3 스텁 게이트 0 · 0 · 0. 권역 6개(사용자 결정 2026-12-12, I-09 닫음 · 새 권역 코스 각 1개). 커밋 b89f96e.  
+  Phase 4/Step 1 시작 후 사용자 지시로 중단(2026-12-12 08시 무렵), 2026-12-13에 브라우저 시험부터 재개함.)
+- 재개 검증: Python 단위 시험 434건 · 위치·기록 등 서버 보완 통합 시험 12건 통과.  
+  대표 43/53 화면의 접근성 검사와 수정 뒤 확장 재시험 34화면·37상태 axe 위반 0건 기록.
 - 이전 Phase 3/Step 3 (API 시험 — 가디언 89 → 90 API · 820건, Major 2(자녀 열쇠로 코스 부모 창구 통과 ·  
   폐기 열쇠 통과) · Minor 9 → 데브-백(결함수정) 수정 후 재실행 821건 통과 807 · 실패 3(D-11 명세 빈틈) → 클로니 명세 보완 후  
   t3 136/136. 공공데이터 3종 실호출 성공 · 필드 대조(데브-백(공공데이터)), 기상특보 키 미등록. RAG 두루누비 교체 0/19(수도권 코스 없음))

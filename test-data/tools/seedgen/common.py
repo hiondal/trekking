@@ -2,6 +2,30 @@
 from __future__ import annotations
 
 import math
+import os
+import tempfile
+from pathlib import Path
+
+
+def read_env(path: Path) -> dict[str, str]:
+    """환경파일의 값을 현재 프로세스 환경에 섞지 않고 읽음."""
+    from dotenv import dotenv_values
+
+    with path.open(encoding="utf-8") as stream:
+        return {key: value for key, value in dotenv_values(stream=stream, interpolate=False).items() if value is not None}
+
+
+def write_private(path: Path, text: str) -> None:
+    """비밀 출력은 권한 0600인 파일에 쓴 뒤 원자적으로 교체함."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class Raw(str):

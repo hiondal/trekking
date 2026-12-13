@@ -10,15 +10,17 @@ import { Badge } from '@/components/common/Text'
 import { acknowledgeRestAlert, confirmStillWalking } from '@/services/api/outing'
 import { toApiFailure } from '@/services/api/apiError'
 import { useUiStore } from '@/store'
-import { clock, distanceText, duration, SMALL_BTN } from './_parts/format'
-import { nearEnd, sunsetFor } from './_parts/routeModel'
+import { clock, distanceText, SMALL_BTN } from './_parts/format'
+import { nearEnd } from './_parts/routeModel'
 import { P2 } from './_parts/paths'
-import { Dialog, Sheet } from './_parts/Overlay'
+import { Dialog } from './_parts/Overlay'
 import { finishWalk, setPaused } from './_parts/walkActions'
 import { useOutingStatus, useWalkData } from './_parts/useWalkData'
+import { useSunsetAdvisory } from './_parts/useSunsetAdvisory'
 import { useWalkEngine } from './_parts/useWalkEngine'
 import WalkMap, { SHELTER_MARKER, type MapMarker } from './_parts/WalkMap'
-import { NextRest, SunLine, WalkGrid, WalkStatus } from './_parts/WalkParts'
+import { NextRest, SunLine, SunsetAlert, WalkGrid, WalkStatus } from './_parts/WalkParts'
+import { WalkSettingsButton, WalkSettingsSheet } from './_parts/WalkSettings'
 import { useOutingLocal, useWalkStore } from './_parts/walkStore'
 
 export default function WalkPage({ finishDialog = false }: { finishDialog?: boolean }) {
@@ -32,19 +34,19 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
   const signal = useWalkStore((s) => s.signal)
   const locating = useWalkStore((s) => s.locating)
   const denied = useWalkStore((s) => s.locationDenied)
-  const lastSentAt = useWalkStore((s) => s.lastSentAt)
+  const leftCourse = useWalkStore((s) => s.offTrack.length > 0)
   const asked = useWalkStore((s) => s.stillWalkingAsked)
   const setStore = useWalkStore((s) => s.set)
   const showToast = useUiStore((s) => s.showToast)
-  const [settings, setSettings] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [arrived, setArrived] = useState(false)
   const [busy, setBusy] = useState(false)
   const [arriving, setArriving] = useState(false)
 
   const { model, me, fix, next, nextMinutes, policy } = data
-  const sunset = model ? sunsetFor(model.bundle, new Date()) : null
+  const offRoute = leftCourse && !!fix && !local.paused
+  const sunset = useSunsetAdvisory(model, local.paused || denied ? null : me)
   const loc = local.paused ? 'paused' : denied ? 'denied' : !fix || locating ? 'searching' : 'on'
-  const mine = outing.data?.participants.find((p) => p.relation === 'ME')
 
   const finish = async (type: 'ARRIVAL' | 'MIDWAY') => {
     setBusy(true)
@@ -106,7 +108,23 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
     : []
 
   let bannerNode = null
-  if (banner?.kind === 'restSoon') {
+  if (offRoute) {
+    bannerNode = (
+      <div className="banner warn float-banner" role="alert">
+        <Icon name="route" />
+        <div className="b-main">
+          <div className="b-title">길에서 벗어났어요</div>
+          <div className="b-action">
+            <button type="button" className="link-btn" style={{ color: 'inherit' }} onClick={() => navigate(P2.path(outingId, 'back'))}>
+              돌아가는 길 보기 <Icon name="chevron" />
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  } else if (sunset?.goDown) {
+    bannerNode = <SunsetAlert advisory={sunset} outingId={outingId} />
+  } else if (banner?.kind === 'restSoon') {
     bannerNode = (
       <div className="banner solid-rest float-banner" role="alert">
         <Icon name="bench" />
@@ -140,35 +158,6 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
         </div>
       </div>
     )
-  } else if (banner?.kind === 'down') {
-    bannerNode = (
-      <div className="banner warn float-banner" role="alert">
-        <Icon name="sunset" />
-        <div className="b-main">
-          <div className="b-title">해 지기 전에 내려가요</div>
-          <div className="b-text">내려가는 길 {duration(banner.minutes)}. 지금 내려가면 넉넉해요</div>
-          <div className="b-action">
-            <button type="button" className="link-btn" style={{ color: 'inherit' }} onClick={() => navigate(P2.path(outingId, 'down'))}>
-              내려가는 길 보기 <Icon name="chevron" />
-            </button>
-          </div>
-        </div>
-      </div>
-    )
-  } else if (banner?.kind === 'off') {
-    bannerNode = (
-      <div className="banner warn float-banner" role="alert">
-        <Icon name="route" />
-        <div className="b-main">
-          <div className="b-title">길에서 벗어났어요</div>
-          <div className="b-action">
-            <button type="button" className="link-btn" style={{ color: 'inherit' }} onClick={() => navigate(P2.path(outingId, 'back'))}>
-              돌아가는 길 보기 <Icon name="chevron" />
-            </button>
-          </div>
-        </div>
-      </div>
-    )
   } else if (banner?.kind === 'weak') {
     bannerNode = (
       <div className="banner warn float-banner" role="status">
@@ -193,19 +182,17 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
 
   // 확인 창 · 도착 창이 떠 있는 동안 뒤 화면(큰 단추 넷 포함)은 누를 수도 읽힐 수도 없게 함 → 창 안 단추 이름과 겹치지 않음
   const dialogOpen = arrived || (finishDialog && !arriving && !atEnd)
+  const showSettings = settingsOpen && !dialogOpen
+  const overlayOpen = dialogOpen || showSettings
 
   return (
     <div className="scr" style={{ background: 'var(--surface)' }} aria-label="함께 걷기">
-      <div style={{ display: 'contents' }} inert={dialogOpen || undefined} aria-hidden={dialogOpen || undefined}>
+      <h1 className="sr-only">함께 걷기</h1>
+      <div style={{ display: 'contents' }} inert={overlayOpen || undefined} aria-hidden={overlayOpen || undefined}>
         <WalkStatus
           signal={signal}
           loc={loc}
-          right={
-            <button type="button" className="tb-btn" style={{ minHeight: 48, padding: '0 8px' }} onClick={() => setSettings(true)}>
-              <Icon name="settings" />
-              <span>설정</span>
-            </button>
-          }
+          right={<WalkSettingsButton onClick={() => setSettingsOpen(true)} />}
         />
         <div className="walk-map">
           {model ? <WalkMap route={model.route} split={me} markers={markers} label={`${model.bundle.course_name} 그림 지도`} /> : null}
@@ -219,72 +206,15 @@ export default function WalkPage({ finishDialog = false }: { finishDialog?: bool
           )}
           {sunset ? (
             <SunLine>
-              해 지는 시각 {sunset} · {banner?.kind === 'down' ? '지금 내려가면 넉넉해요' : '내려갈 시간 넉넉해요'}
+              해 지는 시각 {sunset.sunset}
+              {sunset.message && (!sunset.goDown || offRoute) ? ` · ${sunset.message}` : ''}
             </SunLine>
           ) : null}
           <WalkGrid outingId={outingId} restDistanceM={data.nextDistanceM} />
         </div>
       </div>
 
-      {settings ? (
-        <Sheet label="걷는 중 설정" onClose={() => setSettings(false)}>
-          <h2>걷는 중 설정</h2>
-          <div className="list flat" style={{ margin: '0 -20px' }}>
-            <button
-              type="button"
-              className="row"
-              onClick={() => {
-                void setPaused(outingId, !local.paused)
-                setSettings(false)
-              }}
-            >
-              <span className="ibox">
-                <Icon name={local.paused ? 'locate' : 'pause'} />
-              </span>
-              <span className="row-main">
-                <span className="row-title" style={{ display: 'block' }}>
-                  {local.paused ? '내 위치 다시 켜기' : '내 위치 잠깐 멈추기'}
-                </span>
-                <span className="row-sub" style={{ display: 'block' }}>
-                  {local.paused ? '켜면 다음 쉴곳을 다시 알려 드려요' : '다시 켤 때까지 위치를 쓰지 않아요'}
-                </span>
-              </span>
-            </button>
-            <div className="row">
-              <span className="ibox">
-                <Icon name="eye" />
-              </span>
-              <span className="row-main">
-                <span className="row-title" style={{ display: 'block' }}>
-                  배우자에게 내 위치 {mine?.location_visible_to_partner ? '보임' : '안 보임'}
-                </span>
-                <span className="row-sub" style={{ display: 'block' }}>
-                  함께 시작할 때 정한 대로예요
-                </span>
-              </span>
-            </div>
-            <div className="row">
-              <span className="ibox">
-                <Icon name="eye" />
-              </span>
-              <span className="row-main">
-                <span className="row-title" style={{ display: 'block' }}>
-                  글씨 크기
-                </span>
-                <span className="row-sub" style={{ display: 'block' }}>
-                  휴대폰 설정의 글씨 크기를 따라요
-                </span>
-              </span>
-            </div>
-          </div>
-          {lastSentAt ? <p className="body-sm sub mt-8">마지막 위치 확인 {clock(lastSentAt)}</p> : null}
-          <div className="mt-16">
-            <Button kind="secondary" onClick={() => setSettings(false)}>
-              닫기
-            </Button>
-          </div>
-        </Sheet>
-      ) : null}
+      {showSettings ? <WalkSettingsSheet outingId={outingId} onClose={() => setSettingsOpen(false)} /> : null}
 
       {finishDialog && !arrived && !arriving && !atEnd ? (
         asked ? (

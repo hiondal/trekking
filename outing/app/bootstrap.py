@@ -211,7 +211,9 @@ def assemble(settings: Settings, overrides: Overrides | None = None) -> Assembly
     key_status = overrides.key_status or (member_client if isinstance(member_client, HttpMemberClient) else None)
     api = ServiceContainer(
         auth=AuthService(
-            JwtTokenVerifier(settings.token_public_key.get_secret_value(), settings.token_issuer, settings.service_name),
+            JwtTokenVerifier(
+                settings.token_public_key.get_secret_value(), settings.token_issuer, settings.service_name,
+            ),
             key_status,
         ),
         health=HealthService(

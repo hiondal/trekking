@@ -15,7 +15,8 @@ import { Cta, Headline, SectionTitle } from '@/components/common/Text'
 import { dateShort, duration } from './_parts/format'
 import type { LatLng } from './_parts/geo'
 import { P2, type PathKind } from './_parts/paths'
-import { minutesToShelter, minutesUntil, pathDown, pathToShelter, sunsetFor } from './_parts/routeModel'
+import { minutesToShelter, pathDown, pathToShelter } from './_parts/routeModel'
+import { useSunsetAdvisory } from './_parts/useSunsetAdvisory'
 import { useWalkData } from './_parts/useWalkData'
 import { useWalkEngine } from './_parts/useWalkEngine'
 import WalkMap, { SHELTER_MARKER, type MapExtra, type MapMarker } from './_parts/WalkMap'
@@ -112,7 +113,7 @@ export default function PathPage() {
     }
   }
 
-  const sunset = model ? sunsetFor(model.bundle, new Date()) : null
+  const sunset = useSunsetAdvisory(kind === 'down' ? model : null, me)
   let body
   if (!model) {
     body = <Banner tone="warn" icon="download" title="이 길 정보를 아직 받지 않았어요" />
@@ -165,8 +166,7 @@ export default function PathPage() {
         {kind === 'down' && sunset ? (
           <div className="mt-16">
             <SunLine>
-              해 지는 시각 {sunset} ·{' '}
-              {minutesUntil(sunset, new Date()) > (minutes ?? 0) ? '지금 내려가면 넉넉해요' : '서둘러 내려가요'}
+              해 지는 시각 {sunset.sunset}{sunset.message ? ` · ${sunset.message}` : ''}
             </SunLine>
           </div>
         ) : null}

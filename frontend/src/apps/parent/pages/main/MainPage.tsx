@@ -10,9 +10,9 @@ import { useUiStore } from '@/store'
 import { WEATHER_LABEL, dateLabel, isoDate, josa, parseDate, timeLabel } from '../../format'
 import { P1 } from '../../paths'
 
-function Hero({ to, photo, badge, title, text, meta, label }: { to: string; photo?: string | null; badge?: ReactNode; title: string; text: string; meta?: ReactNode; label: string }) {
+function Hero({ to, photo, badge, title, text, meta }: { to: string; photo?: string | null; badge?: ReactNode; title: string; text: string; meta?: ReactNode }) {
   return (
-    <Link className="hero-card" to={to} aria-label={label} style={{ display: 'block', color: 'inherit' }}>
+    <Link className="hero-card" to={to} style={{ display: 'block', color: 'inherit' }}>
       <div className="hero-img" style={photo ? { backgroundImage: `url("${photo}")` } : undefined}>
         {badge}
       </div>
@@ -76,6 +76,7 @@ export default function MainPage() {
 
   const r = rec.data
   const weather = r?.weather
+  const severeWeather = weather?.has_severe_warning
   const request = requests.data?.requests[0]
   const savedItems = saved.data?.items ?? []
   const next = upcoming(savedItems)
@@ -136,7 +137,6 @@ export default function MainPage() {
     recBlock = (
       <Hero
         to={P1.course(top.course_id)}
-        label={`${top.course_name} 자세히 보기`}
         photo={top.photo_url}
         title={top.course_name}
         text={top.reason_sentence}
@@ -164,9 +164,10 @@ export default function MainPage() {
         </Link>
       </header>
       <div className="scr-body">
+        <h1 className="sr-only">메인</h1>
         <div className="stack">
           <WeatherLine weather={weather} />
-          {weather?.has_severe_warning ? (
+          {severeWeather ? (
             <div className="card rest" style={{ padding: 22 }} role="alert">
               <div className="row-flex" style={{ alignItems: 'flex-start' }}>
                 <span className="ibox rest">
@@ -200,7 +201,6 @@ export default function MainPage() {
             <SectionTitle>다가오는 나들이</SectionTitle>
             <Hero
               to={P1.course(next.course_id)}
-              label={`${next.course_name} 자세히 보기`}
               photo={next.photo_url}
               badge={
                 <Badge tone="solid" icon="calendar">
@@ -221,7 +221,7 @@ export default function MainPage() {
           </>
         ) : null}
 
-        <SectionTitle>오늘 걷기 좋은 길</SectionTitle>
+        <SectionTitle>{severeWeather ? '특보가 지나면 가 볼 길' : '오늘 걷기 좋은 길'}</SectionTitle>
         {recBlock}
 
         <SectionTitle>지난 나들이</SectionTitle>
@@ -241,7 +241,9 @@ export default function MainPage() {
         ) : (
           <div className="card flat" style={{ padding: 20 }}>
             <div className="title-3">아직 함께 걸은 날이 없어요</div>
-            <p className="card-text">첫 나들이를 골라 볼까요? 위의 길이 두 분께 맞는 길이에요</p>
+            <p className="card-text">
+              {severeWeather ? '특보가 지난 뒤 첫 나들이로 갈 길을 골라 보세요' : '첫 나들이를 골라 볼까요? 위의 길이 두 분께 맞는 길이에요'}
+            </p>
           </div>
         )}
 
@@ -270,7 +272,7 @@ export default function MainPage() {
 
         {others.length > 0 ? (
           <>
-            <SectionTitle>다른 추천 길</SectionTitle>
+            <SectionTitle>{severeWeather ? '특보가 지나면 가 볼 다른 길' : '다른 추천 길'}</SectionTitle>
             <div className="list">
               {others.slice(0, 2).map((c) => (
                 <ListRow

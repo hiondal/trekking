@@ -2,11 +2,12 @@
  * 걷는 중 화면 공통 부품(프로토타입 App.walk.*). 큰 단추 넷은 WalkGrid 로만 그림(자리 · 크기 고정)
  */
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '@/components/common/Icon'
 import TopBar from '@/components/common/TopBar'
-import { SMALL_BTN } from './format'
+import { duration, SMALL_BTN } from './format'
 import { P2 } from './paths'
+import type { sunsetAdvisory } from './routeModel'
 import { pressRestSignal } from './walkActions'
 import type { SignalLevel } from './walkStore'
 
@@ -150,6 +151,28 @@ export function SunLine({ children }: { children: ReactNode }) {
     <div className="sun-line">
       <Icon name="sunset" />
       <span>{children}</span>
+    </div>
+  )
+}
+
+/** 지도 위 일몰 안내. 내 위치가 있을 때만 지금 위치에서 내려가는 길을 안내 */
+export function SunsetAlert({ advisory, outingId }: { advisory: NonNullable<ReturnType<typeof sunsetAdvisory>>; outingId: string }) {
+  return (
+    <div className={`banner ${advisory.goDown ? 'warn' : 'info'} float-banner`} role={advisory.goDown ? 'alert' : 'status'}>
+      <Icon name="sunset" />
+      <div className="b-main">
+        <div className="b-title">{advisory.message}</div>
+        {advisory.goDown && advisory.descent != null ? (
+          <>
+            <div className="b-text">내려가는 길 {duration(Math.ceil(advisory.descent))}</div>
+            <div className="b-action">
+              <Link className="link-btn" style={{ color: 'inherit' }} to={P2.path(outingId, 'down')}>
+                내려가는 길 보기 <Icon name="chevron" />
+              </Link>
+            </div>
+          </>
+        ) : null}
+      </div>
     </div>
   )
 }

@@ -171,7 +171,7 @@ class BundleService:
             )
         today = policy.local_today(now)
         months = int(policy.value("shelter_recheck_months"))
-        shelters = []
+        shelters: list[dict[str, Any]] = []
         for s in sorted(course.shelters, key=lambda x: x.order):
             if s.shelter_type == ShelterType.TOILET and s.availability == ShelterAvailability.UNAVAILABLE:
                 continue

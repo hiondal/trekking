@@ -49,6 +49,42 @@ async function withStore<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) =>
 
 export const courseBundleKey = (courseId: string) => `course:${courseId}`
 export const CONFIG_BUNDLE_KEY = 'config'
+const courseDownloadKey = (courseId: string) => `download:${courseId}`
+
+interface PendingDownload {
+  key: string
+  attemptId: string
+}
+
+/** 실제 묶음과 분리해 둔 받기 상태. 화면을 닫거나 전파가 끊겨도 남음 */
+export async function hasUnfinishedCourseDownload(courseId: string): Promise<boolean> {
+  return !!(await withStore<PendingDownload>('readonly', (s) => s.get(courseDownloadKey(courseId))))
+}
+
+/** 이번 시도를 기록하고 앞서 완료하지 못한 시도가 있었는지 확인 */
+export async function beginCourseDownload(courseId: string, attemptId: string): Promise<boolean> {
+  const key = courseDownloadKey(courseId)
+  const previous = await withStore<PendingDownload>('readwrite', (s) => {
+    const req = s.get(key)
+    req.onsuccess = () => s.put({ key, attemptId } satisfies PendingDownload)
+    return req
+  })
+  return !!previous
+}
+
+/** 지금 시도에 해당하는 표시만 지움. 다른 받기 상태가 남았으면 true */
+export async function clearCourseDownload(courseId: string, attemptId: string): Promise<boolean> {
+  const key = courseDownloadKey(courseId)
+  const previous = await withStore<PendingDownload>('readwrite', (s) => {
+    const req = s.get(key)
+    req.onsuccess = () => {
+      const current = req.result as PendingDownload | undefined
+      if (current?.attemptId === attemptId) s.delete(key)
+    }
+    return req
+  })
+  return !!previous && previous.attemptId !== attemptId
+}
 
 export async function readBundle<T>(key: string): Promise<StoredBundle<T> | null> {
   const v = await withStore<StoredBundle<T>>('readonly', (s) => s.get(key))

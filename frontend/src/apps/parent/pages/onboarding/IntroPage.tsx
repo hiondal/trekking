@@ -84,7 +84,7 @@ export default function IntroPage() {
           </p>
         </div>
         <div className="spacer" style={{ minHeight: 20 }} />
-        <div className="dots" aria-label={`3장 중 ${i + 1}장째`}>
+        <div className="dots" role="img" aria-label={`3장 중 ${i + 1}장째`}>
           {[0, 1, 2].map((k) => (
             <i key={k} className={k === i ? 'on' : ''} />
           ))}

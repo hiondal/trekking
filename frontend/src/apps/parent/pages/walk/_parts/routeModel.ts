@@ -4,6 +4,7 @@
  * 예상 시간 = 표준시간 × (1 + 가중치). 휴대폰은 판정 기준 분의 체력 단계를 모르므로
  * 설정 묶음 가중치 가운데 가장 큰 값(가장 느린 걸음 기준)을 씀 — 둘 중 약한 쪽 기준 원칙
  */
+import walkSafety from '@/config/walkSafety.json'
 import type { components as CourseC } from '@/types/generated/course'
 import {
   cumulativeM,
@@ -144,6 +145,26 @@ export function minutesUntil(hhmm: string, now: Date): number {
   const d = new Date(now)
   d.setHours(h, mi, 0, 0)
   return (d.getTime() - now.getTime()) / 60000
+}
+
+/** UFR-WALK-100의 일몰 1시간 알림과 30분 하산 여유를 판정 */
+export function sunsetAdvisory(model: RouteModel, me: RoutePosition | null, now: Date) {
+  const sunset = sunsetFor(model.bundle, now)
+  if (!sunset) return null
+  const left = minutesUntil(sunset, now)
+  if (!Number.isFinite(left)) return null
+  const descent = me && model.route.length > 1 && model.minuteAt.some((minutes) => minutes > 0) ? pathDown(model, me).minutes : null
+  const remaining = Math.max(0, Math.ceil(left))
+  const afterSunset = left <= 0
+  const tooLate = descent != null && descent >= left
+  const { sunsetNoticeMinutes, descentBufferMinutes } = walkSafety
+  const goDown = left <= descentBufferMinutes || (descent != null && left - descent < descentBufferMinutes)
+  const message = afterSunset ? '해가 졌어요'
+    : tooLate ? '해 지기 전에 내려가기 어려워요'
+    : goDown ? '해 지기 전에 내려가요'
+    : left <= sunsetNoticeMinutes ? `해 지기까지 ${remaining}분`
+    : null
+  return { sunset, descent, goDown, message }
 }
 
 export function toYmd(d: Date): string {

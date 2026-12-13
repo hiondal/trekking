@@ -109,20 +109,23 @@ export function Stat({ label, value, unit }: { label: ReactNode; value: ReactNod
 export function ResultBlock({
   icon = 'checkCircle',
   tone = '',
+  headingLevel = 1,
   title,
   text,
 }: {
   icon?: IconName
   tone?: '' | 'rest' | 'warn' | 'danger'
+  headingLevel?: 1 | 2
   title: ReactNode
   text?: ReactNode
 }) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h1'
   return (
     <div className="result">
       <div className={`r-icon ${tone}`.trim()}>
         <Icon name={icon} />
       </div>
-      <h1>{title}</h1>
+      <Heading>{title}</Heading>
       {text ? <p>{text}</p> : null}
     </div>
   )

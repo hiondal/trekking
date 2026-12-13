@@ -7,7 +7,7 @@ import os
 import struct
 from pathlib import Path
 
-from .common import Sql, ago, child_id, couple_id, course_id, kst_date, outing_id, person_id, pseudonym, uuid_of
+from .common import Sql, ago, child_id, couple_id, course_id, kst_date, outing_id, person_id, pseudonym, read_env, uuid_of
 from .common import route_points
 from .world import COURSES, PERSONS
 
@@ -22,20 +22,15 @@ POLICY = {"rest_signal.bundle_seconds": 60, "rest_alert.reminder_minutes": 5, "i
 VIS = {1: {"d": ["OUTING_FINISHED", "REST_COUNT"]}}   # 자녀 공개 범위는 아래에서 직접 만듦
 
 
-def _env(path: Path) -> dict[str, str]:
-    out = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip() and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            out[k.strip()] = v.strip().strip('"')
-    return out
-
-
-def _location_cipher():
+def _location_cipher(env_file: Path):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    key_b64 = _env(ROOT / ".env")["LOCATION_ENCRYPTION_KEY"]
-    key_id = b"local-v1"
-    aead = AESGCM(base64.b64decode(key_b64))
+
+    env = read_env(env_file)
+    key = base64.b64decode(env["LOCATION_ENCRYPTION_KEY"], validate=True)
+    key_id = env.get("LOCATION_ENCRYPTION_KEY_ID", "local-v1").encode()
+    if len(key) != 32 or len(key_id) > 16:
+        raise ValueError("LOCATION_ENCRYPTION_KEY는 32바이트, LOCATION_ENCRYPTION_KEY_ID는 16바이트 이하여야 함")
+    aead = AESGCM(key)
 
     def enc(lat: float, lng: float) -> bytes:
         nonce = os.urandom(12)
@@ -44,8 +39,8 @@ def _location_cipher():
     return enc
 
 
-def build() -> tuple[Sql, list[tuple]]:
-    enc = _location_cipher()
+def build(*, env_file: Path = ROOT / ".env") -> tuple[Sql, list[tuple]]:
+    enc = _location_cipher(env_file)
     s = Sql("outing_db", "outing", "나들이 서비스 테스트 데이터(부부 1 끝난 나들이 42 · 부부 2 진행 중 · 부부 7 · 8 대기)")
     s.clear(TABLES)
     s.lines.insert(2, "-- truncate: admin_action_log location_audit   (삭제 금지 트리거가 있는 추가 전용 표는 load.py가 트랜잭션 앞에서 TRUNCATE)")

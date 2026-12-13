@@ -1,6 +1,7 @@
 /**
  * 27 나들이 결과. 결과(코스 · 날짜 · 걸은 시간 · 거리)가 먼저, 남기기는 고를 때만.
- * 서버 기록이 저장 중(202)이거나 전파가 없으면 휴대폰 안 기록으로 먼저 보여 줌. 못 잰 값은 '-'.
+ * 서버 기록이 저장 중(202)이거나 전파가 없으면 휴대폰 안 기록으로 먼저 보여 줌. 202면 서버 안내 문장을 띠로 보여 줌
+ * (한 분만 마쳤으면 '배우자가 마칠 때까지 기다려요'), 두 분 모두 마쳐 200이 오면 결과로 바뀜. 못 잰 값은 '-'.
  * 걷기가 끝나 [뒤로]는 없음. [다 남겼어요] · [나중에 남기기] 모두 30으로
  */
 import { useEffect } from 'react'
@@ -25,6 +26,8 @@ export default function ResultPage() {
   const local = useOutingLocal(outingId)
   const partner = usePartnerTitle()
   const r = result.data
+  /** 202: 서버 안내 문장(배우자가 마칠 때까지 기다려요 · 기록을 저장하고 있어요) */
+  const pending = result.pending
 
   const finishType = r?.finish_type ?? local.finishType
   const mid = r ? !r.completed_to_end : finishType === 'MIDWAY'
@@ -68,9 +71,13 @@ export default function ResultPage() {
             {date ? ` · ${dateLong(date)}` : ''}
           </p>
         </div>
-        {result.isFetching && !r ? (
+        {pending ? (
+          <div className="mt-12">
+            <Banner tone="info" icon="clock" title={pending.message} text="휴대폰 안 기록으로 먼저 보여 드려요" />
+          </div>
+        ) : result.isFetching && !r ? (
           <p className="body-sm sub" role="status" style={{ margin: '0 4px' }}>
-            기록을 저장하고 있어요. 휴대폰 안 기록으로 먼저 보여 드려요
+            기록을 불러오고 있어요. 휴대폰 안 기록으로 먼저 보여 드려요
           </p>
         ) : null}
         <div className="card mt-12" style={{ display: 'grid', gridTemplateColumns: '1fr 1px 1fr', gap: 16, padding: '18px 20px' }}>
